@@ -13,13 +13,23 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Copy, Check, Users, Link2, Globe, Lock, UserPlus } from "lucide-react";
+import {
+  Copy,
+  Check,
+  Users,
+  Link2,
+  Globe,
+  Lock,
+  UserPlus,
+  TriangleAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import type { Location } from "@/types/location";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import {
+  getShareVisibilityWarning,
   isLocationVisibility,
   type LocationVisibility,
 } from "@/lib/location-visibility";
@@ -40,7 +50,8 @@ export function ShareLocationDialog({
   const { user } = useAuth();
   // Initialize visibility from the location's current visibility (from userSave)
   const savedVisibility = location?.userSave?.visibility;
-  const currentVisibility = isLocationVisibility(savedVisibility)
+  const isSavedVisibilityValid = isLocationVisibility(savedVisibility);
+  const currentVisibility = isSavedVisibilityValid
     ? savedVisibility
     : "private";
   const [visibility, setVisibility] =
@@ -50,6 +61,7 @@ export function ShareLocationDialog({
   const [savedSnapshot, setSavedSnapshot] = useState({
     visibility: currentVisibility,
     version: location?.userSave?.visibilityVersion,
+    confirmed: isSavedVisibilityValid,
   });
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -63,15 +75,24 @@ export function ShareLocationDialog({
     setSavedSnapshot({
       visibility: currentVisibility,
       version: location?.userSave?.visibilityVersion,
+      confirmed: isSavedVisibilityValid,
     });
     setNeedsRefresh(false);
   }, [
     currentVisibility,
+    isSavedVisibilityValid,
     location?.id,
     location?.userSave?.visibilityVersion,
   ]);
 
   if (!location) return null;
+
+  // Link access follows the saved visibility, not the unsaved selection.
+  const shareWarning = getShareVisibilityWarning(
+    needsRefresh || !savedSnapshot.confirmed
+      ? undefined
+      : savedSnapshot.visibility,
+  );
 
   // Generate shareable link
   const getShareLink = () => {
@@ -117,6 +138,7 @@ export function ShareLocationDialog({
         setSavedSnapshot({
           visibility: save.visibility,
           version: save.visibilityVersion,
+          confirmed: true,
         });
         setVisibility(save.visibility);
         setNeedsRefresh(false);
@@ -286,9 +308,29 @@ export function ShareLocationDialog({
                   )}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Your Visibility Settings Sets Link Access
-              </p>
+              {shareWarning ? (
+                <div
+                  role="note"
+                  className="flex gap-2 rounded-lg border border-warning/20 bg-warning/10 p-3"
+                >
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                  />
+                  <div className="text-sm">
+                    <p className="font-semibold text-warning">
+                      {shareWarning.title}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {shareWarning.message}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Your Visibility Settings Sets Link Access
+                </p>
+              )}
             </div>
           </TabsContent>
 

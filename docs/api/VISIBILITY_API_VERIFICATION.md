@@ -72,6 +72,12 @@ Signed-out location pages omit contact person, phone, entry point and permit
 details. The legacy `/shared/{locationId}` page and its metadata require at
 least one save visible to the viewer.
 
+Share URLs open only for viewers the save's visibility allows. Before sharing a
+`private`, `following` or unrecognized-visibility save, the web share dialog and
+iOS share buttons warn that recipients may not be able to open the link; iOS
+requires "Share Anyway" to continue. Unrecognized visibility is never treated as
+`public`.
+
 Existing share URLs and unsigned ImageKit files are not capability-secure.
 Revocable links and signed images, including avatars and banners, are separate
 rollout phases. Do not enable ImageKit's unsigned-request restriction until
