@@ -15,6 +15,7 @@ import {
   addRateLimitHeaders,
 } from "@/lib/rate-limit";
 import { attachPhotoSizes } from "@/lib/storage";
+import { isLocationVisibility } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
 
 /**
@@ -284,7 +285,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Extract UserSave fields from body
-    const { tags, isFavorite, personalRating, color } = body;
+    const { tags, isFavorite, personalRating, color, visibility } = body;
+
+    if (visibility !== undefined && !isLocationVisibility(visibility)) {
+      return apiError("Invalid visibility value", 400, "INVALID_VISIBILITY");
+    }
 
     // Validate tags if provided (before entering transaction)
     if (tags && Array.isArray(tags)) {
@@ -380,6 +385,7 @@ export async function POST(request: NextRequest) {
           isFavorite: isFavorite || false,
           personalRating: personalRating || undefined,
           color: color || undefined,
+          ...(visibility !== undefined && { visibility }),
         },
         include: {
           location: {

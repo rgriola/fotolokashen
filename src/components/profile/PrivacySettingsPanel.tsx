@@ -27,7 +27,6 @@ interface PrivacySettings {
   profileVisibility: "public" | "followers" | "private";
   showInSearch: boolean;
   showLocation: boolean;
-  showSavedLocations: "public" | "followers" | "private";
   allowFollowRequests: boolean;
 }
 
@@ -36,24 +35,18 @@ export default function PrivacySettingsPanel() {
     profileVisibility: "public",
     showInSearch: true,
     showLocation: true,
-    showSavedLocations: "public",
     allowFollowRequests: true,
   });
   const [originalSettings, setOriginalSettings] = useState<PrivacySettings>({
     profileVisibility: "public",
     showInSearch: true,
     showLocation: true,
-    showSavedLocations: "public",
     allowFollowRequests: true,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [changes, setChanges] = useState<string[]>([]);
-
-  useEffect(() => {
-    fetchSettings();
-  }, []);
 
   const fetchSettings = async () => {
     try {
@@ -64,7 +57,6 @@ export default function PrivacySettingsPanel() {
           profileVisibility: data.user.profileVisibility || "public",
           showInSearch: data.user.showInSearch ?? true,
           showLocation: data.user.showLocation ?? true,
-          showSavedLocations: data.user.showSavedLocations || "public",
           allowFollowRequests: data.user.allowFollowRequests ?? true,
         };
         setSettings(fetchedSettings);
@@ -77,6 +69,10 @@ export default function PrivacySettingsPanel() {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchSettings();
+  }, []);
 
   // Track changes
   useEffect(() => {
@@ -95,9 +91,6 @@ export default function PrivacySettingsPanel() {
         `Show Location: ${settings.showLocation ? "Yes" : "No"}`,
       );
     }
-    if (settings.showSavedLocations !== originalSettings.showSavedLocations) {
-      changedFields.push(`Saved Locations: ${settings.showSavedLocations}`);
-    }
     if (settings.allowFollowRequests !== originalSettings.allowFollowRequests) {
       changedFields.push(
         `Allow Follow Requests: ${settings.allowFollowRequests ? "Yes" : "No"}`,
@@ -110,12 +103,10 @@ export default function PrivacySettingsPanel() {
     settings.profileVisibility,
     settings.showInSearch,
     settings.showLocation,
-    settings.showSavedLocations,
     settings.allowFollowRequests,
     originalSettings.profileVisibility,
     originalSettings.showInSearch,
     originalSettings.showLocation,
-    originalSettings.showSavedLocations,
     originalSettings.allowFollowRequests,
   ]);
 
@@ -316,59 +307,9 @@ export default function PrivacySettingsPanel() {
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="showSavedLocations">
-              Saved locations visibility
-            </Label>
-            <Select
-              value={settings.showSavedLocations}
-              onValueChange={(value: "public" | "followers" | "private") =>
-                setSettings({ ...settings, showSavedLocations: value })
-              }
-            >
-              <SelectTrigger id="showSavedLocations">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="public">
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4" />
-                    <div>
-                      <div className="font-medium">Public</div>
-                      <div className="text-xs text-muted-foreground">
-                        Anyone can see your saved locations
-                      </div>
-                    </div>
-                  </div>
-                </SelectItem>
-                <SelectItem value="followers">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4" />
-                    <div>
-                      <div className="font-medium">Followers Only</div>
-                      <div className="text-xs text-muted-foreground">
-                        Only followers can see
-                      </div>
-                    </div>
-                  </div>
-                </SelectItem>
-                <SelectItem value="private">
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-4 w-4" />
-                    <div>
-                      <div className="font-medium">Private</div>
-                      <div className="text-xs text-muted-foreground">
-                        Only you can see
-                      </div>
-                    </div>
-                  </div>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-sm text-muted-foreground">
-              Control who can see your locations.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Saved location visibility is set on each location.
+          </p>
         </CardContent>
       </Card>
 
@@ -396,13 +337,6 @@ export default function PrivacySettingsPanel() {
               <span className="text-muted-foreground">Location visible:</span>
               <Badge variant={settings.showLocation ? "default" : "secondary"}>
                 {settings.showLocation ? "Yes" : "No"}
-              </Badge>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Saved locations:</span>
-              <Badge variant="outline" className="gap-1">
-                {getVisibilityIcon(settings.showSavedLocations)}
-                {settings.showSavedLocations}
               </Badge>
             </div>
           </div>

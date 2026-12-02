@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
-import jwt from "jsonwebtoken";
+import { getPageViewerId } from "@/lib/page-auth";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
 // import { getImageKitUrl } from '@/lib/storage';
@@ -13,22 +12,7 @@ import { ProfileStats } from "@/components/profile/ProfileStats";
 import PrivateProfileMessage from "@/components/profile/PrivateProfileMessage";
 import { UserLocationsGrid } from "@/components/profile/UserLocationsGrid";
 
-const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret-for-development";
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
-
-async function getCurrentUserId(): Promise<number | null> {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("auth_token")?.value;
-
-    if (!token) return null;
-
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number };
-    return decoded.userId;
-  } catch {
-    return null;
-  }
-}
 
 interface UserProfilePageProps {
   params: Promise<{ username: string }>;
@@ -55,7 +39,6 @@ async function getUserByUsername(username: string) {
       // Privacy settings
       profileVisibility: true,
       showLocation: true,
-      showSavedLocations: true,
       allowFollowRequests: true,
       city: true,
       country: true,
@@ -124,67 +107,6 @@ async function canViewProfile(
   return { canView: true };
 }
 
-// Check if current user can view saved locations
-async function canViewLocations(
-  profileUserId: number,
-  currentUserId: number | null,
-  showSavedLocations: string,
-  isFollowing: boolean,
-): Promise<boolean> {
-  // Owner can always view own locations
-  if (currentUserId === profileUserId) {
-    return true;
-  }
-
-  // Public locations visible to everyone
-  if (showSavedLocations === "public") {
-    return true;
-  }
-
-  // Followers-only: check if following
-  if (showSavedLocations === "followers" && isFollowing) {
-    return true;
-  }
-
-  // Private or not authorized
-  return false;
-}
-
-// No longer used - locations are fetched client-side via API in UserLocationsGrid
-// async function getUserPublicLocations(userId: number, limit: number = 6) {
-//   return await prisma.userSave.findMany({
-//     where: {
-//       userId,
-//       visibility: 'public',
-//     },
-//     include: {
-//       location: {
-//         select: {
-//           id: true,
-//           name: true,
-//           address: true,
-//           lat: true,
-//           lng: true,
-//           type: true,
-//           photos: {
-//             where: {
-//               isPrimary: true,
-//             },
-//             take: 1,
-//             select: {
-//               imagekitFilePath: true,
-//             },
-//           },
-//         },
-//       },
-//     },
-//     orderBy: {
-//       savedAt: 'desc',
-//     },
-//     take: limit,
-//   });
-// }
-
 export async function generateMetadata({
   params,
 }: UserProfilePageProps): Promise<Metadata> {
@@ -225,7 +147,7 @@ export default async function UserProfilePage({
   }
 
   // Get current logged-in user to check if viewing own profile
-  const currentUserId = await getCurrentUserId();
+  const currentUserId = await getPageViewerId();
   const isOwnProfile = currentUserId === user.id;
 
   // Check privacy settings
@@ -250,29 +172,6 @@ export default async function UserProfilePage({
       />
     );
   }
-
-  // Check if user is following (for locations privacy)
-  const isFollowing = currentUserId
-    ? !!(await prisma.userFollow.findUnique({
-        where: {
-          followerId_followingId: {
-            followerId: currentUserId,
-            followingId: user.id,
-          },
-        },
-      }))
-    : false;
-
-  // Check if current user can view saved locations
-  const canViewSavedLocations = await canViewLocations(
-    user.id,
-    currentUserId,
-    user.showSavedLocations,
-    isFollowing,
-  );
-
-  // Only fetch locations if user has permission
-  // const locations = canViewSavedLocations ? await getUserPublicLocations(user.id) : [];
 
   const displayName =
     user.firstName && user.lastName
@@ -380,31 +279,11 @@ export default async function UserProfilePage({
           </div>
 
           {/* Locations Grid (client-side, with Load More) */}
-          {canViewSavedLocations ? (
-            <UserLocationsGrid
-              username={user.username}
-              displayName={displayName}
-              googleMapsApiKey={GOOGLE_MAPS_API_KEY}
-            />
-          ) : (
-            <div className="text-center py-12 bg-card rounded-lg border">
-              <div className="flex flex-col items-center gap-3">
-                <div className="rounded-full bg-muted p-3">
-                  <span className="text-2xl">🔒</span>
-                </div>
-                <div>
-                  <p className="font-semibold mb-1">
-                    Saved Locations are Private
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {user.showSavedLocations === "followers"
-                      ? `Follow @${user.username} to see their saved locations`
-                      : `@${user.username}'s saved locations are private`}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
+          <UserLocationsGrid
+            username={user.username}
+            displayName={displayName}
+            googleMapsApiKey={GOOGLE_MAPS_API_KEY}
+          />
         </div>
       </div>
     </div>

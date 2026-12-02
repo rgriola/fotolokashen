@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import SharedLocationClient from "./SharedLocationClient";
 import { getPhotoUrl } from "@/lib/storage";
+import { getPageViewerId } from "@/lib/page-auth";
+import { visibleLocationSaves } from "@/lib/location-visibility";
 
 interface SharedLocationPageProps {
   params: Promise<{ id: string }>;
@@ -19,9 +21,18 @@ export async function generateMetadata({
     return { title: "Location Not Found | fotolokashen" };
   }
 
-  const location = await prisma.location.findUnique({
-    where: { id: locationId },
+  const viewerId = await getPageViewerId();
+  const location = await prisma.location.findFirst({
+    where: {
+      id: locationId,
+      savedBy: { some: visibleLocationSaves(viewerId) },
+    },
     include: {
+      savedBy: {
+        where: { visibility: "public" },
+        select: { id: true },
+        take: 1,
+      },
       photos: {
         where: { isPrimary: true },
         take: 1,
@@ -31,6 +42,13 @@ export async function generateMetadata({
 
   if (!location) {
     return { title: "Location Not Found | fotolokashen" };
+  }
+
+  if (location.savedBy.length === 0) {
+    return {
+      title: `${location.name} | fotolokashen`,
+      robots: { index: false, follow: false },
+    };
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://fotolokashen.com";
@@ -69,8 +87,12 @@ export default async function SharedLocationPage({
     notFound();
   }
 
-  const location = await prisma.location.findUnique({
-    where: { id: locationId },
+  const viewerId = await getPageViewerId();
+  const location = await prisma.location.findFirst({
+    where: {
+      id: locationId,
+      savedBy: { some: visibleLocationSaves(viewerId) },
+    },
     include: {
       photos: {
         orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],

@@ -48,20 +48,18 @@ export function UserLocationsGrid({
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [hasMore, setHasMore] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // Initial fetch and load more
   const fetchLocations = async (pageNum: number) => {
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await fetch(
         `/api/v1/users/${username}/locations?page=${pageNum}&limit=${PAGE_SIZE}`,
       );
       if (!res.ok) {
-        console.error("Failed to fetch locations:", res.statusText);
-        setHasMore(false);
-        setLoading(false);
-        setInitialLoading(false);
-        return;
+        throw new Error(`Failed to fetch locations (${res.status})`);
       }
       const data = await res.json();
       if (data.locations) {
@@ -74,10 +72,11 @@ export function UserLocationsGrid({
           return [...prev, ...newLocations];
         });
         setHasMore(data.pagination.hasMore);
+        setPage(pageNum);
       }
     } catch (error) {
       console.error("Error fetching locations:", error);
-      setHasMore(false);
+      setLoadError(true);
     } finally {
       setLoading(false);
       setInitialLoading(false);
@@ -96,11 +95,10 @@ export function UserLocationsGrid({
   // Load more handler
   const handleLoadMore = () => {
     const nextPage = page + 1;
-    setPage(nextPage);
     fetchLocations(nextPage);
   };
 
-  if (initialLoading) {
+  if (initialLoading || (loading && locations.length === 0)) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
@@ -115,6 +113,22 @@ export function UserLocationsGrid({
             </div>
           </div>
         ))}
+      </div>
+    );
+  }
+
+  if (loadError && locations.length === 0) {
+    return (
+      <div className="text-center py-12 bg-card rounded-lg border" role="alert">
+        <p className="text-muted-foreground">Could not load locations.</p>
+        <Button
+          variant="outline"
+          className="mt-4"
+          onClick={() => fetchLocations(1)}
+          disabled={loading}
+        >
+          Retry
+        </Button>
       </div>
     );
   }
@@ -197,6 +211,11 @@ export function UserLocationsGrid({
           );
         })}
       </div>
+      {loadError && (
+        <p className="text-center text-sm text-destructive mt-4" role="alert">
+          Could not load more locations. Please try again.
+        </p>
+      )}
       {hasMore && (
         <div className="flex justify-center mt-6">
           <Button onClick={handleLoadMore} disabled={loading}>

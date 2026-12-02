@@ -12,8 +12,8 @@ import { attachPhotoSizes } from "@/lib/storage";
 
 /**
  * GET /api/v1/locations/friends
- * Get locations from users the current user follows
- * Respects privacy settings (visibility and showSavedLocations)
+ * Get public locations from users the viewer follows, and "following"
+ * locations whose owners follow the viewer.
  * Requires authentication
  */
 export async function GET(request: NextRequest) {
@@ -42,29 +42,6 @@ export async function GET(request: NextRequest) {
       return apiError("Invalid cursor", 400, "INVALID_CURSOR");
     }
 
-    // Get all users that current user follows
-    const following = await prisma.userFollow.findMany({
-      where: {
-        followerId: currentUserId,
-      },
-      select: {
-        followingId: true,
-      },
-    });
-
-    const followingIds = following.map((f) => f.followingId);
-
-    if (followingIds.length === 0) {
-      // User doesn't follow anyone, return empty array
-      return apiResponse({
-        locations: [],
-        total: 0,
-        limit: limit,
-        hasMore: false,
-        nextCursor: null,
-      });
-    }
-
     // Build location filter with proper typing
     interface LocationFilter {
       type?: string;
@@ -90,24 +67,18 @@ export async function GET(request: NextRequest) {
       return apiError(e as string, 400, "INVALID_BOUNDS");
     }
 
-    // Query UserSaves from followed users with privacy enforcement
+    // Each branch checks the direction of the follow relationship explicitly.
     const friendsLocations = await prisma.userSave.findMany({
       where: {
-        userId: { in: followingIds },
+        userId: { not: currentUserId },
         OR: [
-          // Public visibility (regardless of showSavedLocations)
           {
             visibility: "public",
-            user: {
-              showSavedLocations: { in: ["public", "followers"] },
-            },
+            user: { followers: { some: { followerId: currentUserId } } },
           },
-          // Followers visibility (only if user allows followers to see saves)
           {
-            visibility: "followers",
-            user: {
-              showSavedLocations: "followers",
-            },
+            visibility: "following",
+            user: { following: { some: { followingId: currentUserId } } },
           },
         ],
         ...(Object.keys(locationFilter).length > 0 && {
@@ -187,13 +158,15 @@ export async function GET(request: NextRequest) {
       user: save.user,
     }));
 
-    return apiResponse({
+    const response = apiResponse({
       locations: flatLocations,
       total: flatLocations.length,
       limit: limit,
       hasMore: hasMore,
       nextCursor: nextCursor,
     });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: unknown) {
     console.error("Error fetching friends locations:", error);
     return apiError("Failed to fetch friends locations", 500, "FETCH_ERROR");

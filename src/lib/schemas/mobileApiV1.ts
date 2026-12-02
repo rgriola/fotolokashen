@@ -93,6 +93,7 @@ export const socialLocationSchema = z
     caption: z.string().nullable(),
     savedAt: z.string(), // ISO 8601
     visibility: z.string(),
+    visibilityVersion: z.number().int().nonnegative(),
     location: nestedLocationSchema,
   })
   .strict();

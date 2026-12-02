@@ -91,16 +91,17 @@ export const LocationCard = memo(function LocationCard({
 
   // Helper function to get visibility icon
   const getVisibilityIcon = () => {
-    const visibility = userSave?.visibility || "public";
+    const visibility = userSave?.visibility;
+    if (!visibility) return null;
     switch (visibility) {
       case "public":
         return <Globe className="w-3 h-3 ml-1.5" />;
       case "private":
         return <Lock className="w-3 h-3 ml-1.5" />;
-      case "followers":
+      case "following":
         return <Users className="w-3 h-3 ml-1.5" />;
       default:
-        return <Globe className="w-3 h-3 ml-1.5" />;
+        return <Lock className="w-3 h-3 ml-1.5" />;
     }
   };
 

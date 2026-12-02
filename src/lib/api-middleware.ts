@@ -140,8 +140,12 @@ export type AuthResult = {
  * Verifies JWT token and attaches user data to request
  */
 export async function requireAuth(request: NextRequest): Promise<AuthResult> {
-  const token = extractToken(request);
+  return authenticateToken(extractToken(request));
+}
 
+export async function authenticateToken(
+  token: string | null,
+): Promise<AuthResult> {
   if (!token) {
     return {
       authorized: false,
@@ -162,6 +166,8 @@ export async function requireAuth(request: NextRequest): Promise<AuthResult> {
     const session = await prisma.session.findFirst({
       where: {
         token: token,
+        userId: decoded.userId,
+        isActive: true,
         expiresAt: { gte: new Date() }, // Session not expired
       },
     });

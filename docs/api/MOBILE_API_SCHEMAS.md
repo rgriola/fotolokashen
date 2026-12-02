@@ -1,5 +1,18 @@
 # Mobile API Response Schemas (v1)
 
+Existing-save visibility changes require `expectedVisibilityVersion` from the
+returned save's `visibilityVersion`. Both location PATCH and the dedicated
+visibility PATCH reject missing versions with 428 and stale versions with
+409 `VISIBILITY_CONFLICT`. Location-ID PATCH also requires `expectedUserSaveId`
+from the returned `userSave.id` (positive safe integer): missing 428, invalid 400,
+mismatch 409. This prevents a deleted/recreated version-0 save from accepting an
+old request. The dedicated save-ID visibility PATCH needs no extra identity field.
+An exhausted Int version returns 409 instead of overflowing.
+Never automatically replay privacy changes after
+a timeout/conflict: explicitly refresh, show the current setting and let the
+user confirm again. New saves start at version 0 without a precondition.
+See [Visibility API](VISIBILITY_API_VERIFICATION.md).
+
 **Last Updated**: February 23, 2026  
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
 
@@ -104,16 +117,25 @@ Used in: `/api/v1/users/{username}/locations`
   "id": number,           // UserSave.id (NOT Location.id)
   "caption": string | null,
   "savedAt": string,      // ISO 8601
-  "visibility": string,   // "public" (only public locations returned)
+  "visibility": string,   // "public", "private" (owner only), or "following"
+  "visibilityVersion": number, // Nonnegative concurrency version for this save
   "location": {
     // Location object structure above
   }
 }
 ```
 
+Signed-out and unrelated viewers receive only public saves. A signed-in viewer
+also receives `following` saves when the save's owner follows that viewer; the
+owner receives their own private saves. Responses are `private, no-store`.
+
 ### Map Social Location Object (Friends/Public Map)
 
 Used in: `/api/v1/locations/public`, `/api/v1/locations/friends`
+
+The friends feed contains public saves from users the viewer follows and
+`following` saves from users who follow the viewer. It excludes private saves
+and the viewer's own saves, and is `private, no-store`.
 
 ```typescript
 {

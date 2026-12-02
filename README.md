@@ -243,7 +243,7 @@ fotolokashen/
 - Follow/unfollow users
 - Public user profiles with saved locations
 - User search with autocomplete
-- Privacy controls (public, followers-only, private)
+- Profile privacy controls and per-location Public, Private, or People I Follow visibility
 
 ### Onboarding System
 
@@ -272,7 +272,7 @@ fotolokashen/
 - **Email Verification**: Required, 30-minute token expiration
 - **Rate Limiting**: Upstash Redis (distributed, survives serverless cold starts) — strict limits on login/reset, moderate on register, in-memory fallback for local dev
 - **DB Transactions**: Location creation (Location + UserSave + Photos) wrapped in `prisma.$transaction()` — atomic, no orphaned records
-- **Privacy Enforcement**: `searchByLocation()` only surfaces `public` and `unlisted` saves — private saves never exposed
+- **Privacy Enforcement**: `searchByLocation()` surfaces public saves and People I Follow saves whose owners follow the viewer
 - **Virus Scanning**: ClamAV integration for all file uploads
 - **XSS Protection**: DOMPurify + `sanitizeUserInput()` strips HTML tags, control chars, and URLs from all free-text fields
 - **SQL Injection**: Prisma ORM with parameterized queries

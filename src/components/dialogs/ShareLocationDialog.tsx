@@ -19,6 +19,10 @@ import { TOAST } from "@/lib/constants/messages";
 import type { Location } from "@/types/location";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import {
+  isLocationVisibility,
+  type LocationVisibility,
+} from "@/lib/location-visibility";
 
 interface ShareLocationDialogProps {
   open: boolean;
@@ -26,7 +30,6 @@ interface ShareLocationDialogProps {
   location: Location | null;
 }
 
-type VisibilityType = "public" | "private" | "followers";
 type ShareMethodType = "link" | "users";
 
 export function ShareLocationDialog({
@@ -36,23 +39,37 @@ export function ShareLocationDialog({
 }: ShareLocationDialogProps) {
   const { user } = useAuth();
   // Initialize visibility from the location's current visibility (from userSave)
-  const currentVisibility =
-    (location?.userSave?.visibility as VisibilityType) || "public";
+  const savedVisibility = location?.userSave?.visibility;
+  const currentVisibility = isLocationVisibility(savedVisibility)
+    ? savedVisibility
+    : "private";
   const [visibility, setVisibility] =
-    useState<VisibilityType>(currentVisibility);
+    useState<LocationVisibility>(currentVisibility);
   const [shareMethod, setShareMethod] = useState<ShareMethodType>("link");
   const [copied, setCopied] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState({
+    visibility: currentVisibility,
+    version: location?.userSave?.visibilityVersion,
+  });
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   // Track if visibility has changed from the saved value
-  const hasChanged =
-    visibility !== (location?.userSave?.visibility || "public");
+  const hasChanged = visibility !== savedSnapshot.visibility;
 
   // Update visibility when location changes (after reload)
   useEffect(() => {
-    if (location?.userSave?.visibility) {
-      setVisibility(location.userSave.visibility as VisibilityType);
-    }
-  }, [location?.userSave?.visibility]);
+    setVisibility(currentVisibility);
+    setSavedSnapshot({
+      visibility: currentVisibility,
+      version: location?.userSave?.visibilityVersion,
+    });
+    setNeedsRefresh(false);
+  }, [
+    currentVisibility,
+    location?.id,
+    location?.userSave?.visibilityVersion,
+  ]);
 
   if (!location) return null;
 
@@ -76,21 +93,57 @@ export function ShareLocationDialog({
   };
 
   const handleUpdateVisibility = async () => {
+    setIsUpdating(true);
     try {
-      // Use UserSave ID (not Location ID) - the API updates the UserSave visibility
-      const userSaveId = location.userSave?.id || location.id;
+      const userSaveId = location.userSave?.id;
+      if (!userSaveId) {
+        throw new Error("Cannot update visibility without a saved location.");
+      }
+      if (needsRefresh || savedSnapshot.version === undefined) {
+        const refreshed = await fetch(`/api/locations/${userSaveId}`, {
+          cache: "no-store",
+        });
+        const data = await refreshed.json();
+        if (!refreshed.ok)
+          throw new Error(data.error || "Failed to refresh visibility.");
+        const save = data.userSave;
+        if (
+          !isLocationVisibility(save?.visibility) ||
+          !Number.isSafeInteger(save?.visibilityVersion) ||
+          save.visibilityVersion < 0
+        ) {
+          throw new Error("Could not load the current visibility version.");
+        }
+        setSavedSnapshot({
+          visibility: save.visibility,
+          version: save.visibilityVersion,
+        });
+        setVisibility(save.visibility);
+        setNeedsRefresh(false);
+        toast.info(
+          "Visibility refreshed. Review it and select your change again.",
+        );
+        return;
+      }
 
       const response = await fetch(
         `/api/v1/locations/${userSaveId}/visibility`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visibility }),
+          body: JSON.stringify({
+            visibility,
+            expectedVisibilityVersion: savedSnapshot.version,
+          }),
         },
       );
 
       if (response.ok) {
-        toast.success(TOAST.SHARING.VISIBILITY_UPDATED(visibility));
+        toast.success(
+          TOAST.SHARING.VISIBILITY_UPDATED(
+            visibility === "following" ? "People I Follow" : visibility,
+          ),
+        );
         // Reload the page to reflect changes
         window.location.reload();
         onOpenChange(false);
@@ -99,12 +152,17 @@ export function ShareLocationDialog({
         throw new Error(errorData.error || "Failed to update visibility");
       }
     } catch (error) {
+      // A timeout may already have committed. Refresh only on an explicit action,
+      // then require another selection; never replay a privacy change automatically.
+      setNeedsRefresh(true);
       const errorMessage =
         error instanceof Error
           ? error.message
           : TOAST.SHARING.VISIBILITY_FAILED;
       toast.error(errorMessage);
       console.error("Visibility update error:", error);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -116,10 +174,10 @@ export function ShareLocationDialog({
       description: "Everyone Can See This",
     },
     {
-      value: "followers",
+      value: "following",
       icon: Users,
-      label: "Followers",
-      description: "Only People You Follow",
+      label: "People I Follow",
+      description: "People you follow can see this when signed in",
     },
     {
       value: "private",
@@ -172,8 +230,9 @@ export function ShareLocationDialog({
                     <button
                       key={option.value}
                       onClick={() => setVisibility(option.value)}
+                      aria-pressed={isSelected}
                       className={cn(
-                        "flex flex-col items-center justify-center gap-2 p-3 rounded-lg border-2 transition-colors text-center",
+                        "flex min-w-0 flex-col items-center justify-center gap-2 p-3 rounded-lg border-2 transition-colors text-center",
                         isSelected
                           ? "border-success bg-success/10 dark:bg-success/10 flex-2"
                           : "border-border hover:border-primary/50 flex-1",
@@ -248,15 +307,27 @@ export function ShareLocationDialog({
         </Tabs>
 
         <DialogFooter>
+          {needsRefresh && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Refresh visibility and review the current setting before retrying.
+            </p>
+          )}
           {shareMethod === "link" && (
             <Button
               onClick={handleUpdateVisibility}
-              disabled={!hasChanged}
+              disabled={
+                isUpdating ||
+                (!hasChanged &&
+                  !needsRefresh &&
+                  savedSnapshot.version !== undefined)
+              }
               className={cn(
                 hasChanged && "bg-success hover:bg-success/90 text-white",
               )}
             >
-              Update Visibility
+              {needsRefresh || savedSnapshot.version === undefined
+                ? "Refresh Visibility"
+                : "Update Visibility"}
             </Button>
           )}
         </DialogFooter>

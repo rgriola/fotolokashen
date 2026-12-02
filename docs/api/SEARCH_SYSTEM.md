@@ -257,8 +257,7 @@ Find users who saved the same location (for future use).
 **Features:**
 
 - Excludes current user
-- Only shows public/unlisted saves (respects privacy)
-- Includes save date context
+- Shows public saves and `following` saves whose owners follow the viewer
 
 **Example:**
 
@@ -356,13 +355,12 @@ The test suite covers:
 
 - All user searches are public (no authentication required)
 - Only non-deleted users appear in results (`deletedAt IS NULL`)
-- Location-based search respects visibility settings (public/unlisted only)
+- Location-based search respects per-save visibility and follow direction
 
 ### Future Enhancements (Day 7)
 
 - Authenticated search with follow status context
 - Privacy settings: "hide from search" option
-- Visibility controls: public, followers-only, private
 - Block list integration
 
 ## Integration with UI (Day 6)

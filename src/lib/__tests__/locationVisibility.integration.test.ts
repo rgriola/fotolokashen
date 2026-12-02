@@ -1,0 +1,1018 @@
+import { randomUUID } from "node:crypto";
+import jwt from "jsonwebtoken";
+import { PrismaClient, type Location, type User } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const databaseUrl = process.env.VISIBILITY_TEST_DATABASE_URL;
+
+describe.skipIf(!databaseUrl)(
+  "location visibility (isolated PostgreSQL)",
+  () => {
+    let db: PrismaClient;
+    let owner: User;
+    let viewer: User;
+    let reverseViewer: User;
+    let noFollowsViewer: User;
+    let reverseOwner: User;
+    let publicLocation: Location;
+    let followingLocation: Location;
+    let privateLocation: Location;
+    let reverseFollowingLocation: Location;
+    let reversePublicLocation: Location;
+    let viewerToken: string;
+    let ownerToken: string;
+    let reverseViewerToken: string;
+    let noFollowsToken: string;
+    let cookieToken: string | null = null;
+    let getProfileLocations: typeof import("@/app/api/v1/users/[username]/locations/route").GET;
+    let getFriendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
+    let getLocationPhotos: typeof import("@/app/api/locations/[id]/photos/route").GET;
+    let updateVisibility: typeof import("@/app/api/v1/locations/[id]/visibility/route").PATCH;
+    let updateProfile: typeof import("@/app/api/v1/users/me/route").PATCH;
+    let createShare: typeof import("@/app/api/locations/[id]/share/route").POST;
+    let createLocation: typeof import("@/app/api/locations/route").POST;
+    let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
+    let locationPage: typeof import("@/app/[username]/locations/[id]/page").default;
+    let locationMetadata: typeof import("@/app/[username]/locations/[id]/page").generateMetadata;
+    let sharedPage: typeof import("@/app/shared/[id]/page").default;
+    let sharedMetadata: typeof import("@/app/shared/[id]/page").generateMetadata;
+    let searchByLocation: typeof import("@/lib/search-utils").searchByLocation;
+    const testSecret = "isolated-visibility-test-secret";
+    const createdUserIds: number[] = [];
+
+    function request(
+      path: string,
+      token?: string,
+      init?: ConstructorParameters<typeof NextRequest>[1],
+    ) {
+      const headers = new Headers(init?.headers);
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      return new NextRequest(`http://localhost${path}`, { ...init, headers });
+    }
+
+    async function createUser(label: string) {
+      const username = `${label}_${randomUUID().slice(0, 8)}`;
+      const user = await db.user.create({
+        data: {
+          username,
+          email: `${username}@example.test`,
+          passwordHash: "test-only",
+        },
+      });
+      createdUserIds.push(user.id);
+      return user;
+    }
+
+    async function sessionFor(user: User, active = true) {
+      const token = jwt.sign({ userId: user.id }, testSecret, {
+        expiresIn: "1h",
+        jwtid: randomUUID(),
+      });
+      await db.session.create({
+        data: {
+          token,
+          userId: user.id,
+          isActive: active,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+      return token;
+    }
+
+    async function saveLocation(user: User, name: string, visibility: string) {
+      const location = await db.location.create({
+        data: {
+          name,
+          placeId: randomUUID(),
+          lat: 1,
+          lng: 1,
+          createdBy: user.id,
+          contactPerson: "Private Contact",
+          contactPhone: "555-0100",
+          entryPoint: "Private Entrance",
+          permitRequired: true,
+          permitCost: 23,
+        },
+      });
+      await db.userSave.create({
+        data: { userId: user.id, locationId: location.id, visibility },
+      });
+      return location;
+    }
+
+    async function profileLocations(token?: string) {
+      return getProfileLocations(
+        request(`/api/v1/users/${owner.username}/locations`, token),
+        { params: Promise.resolve({ username: owner.username }) },
+      );
+    }
+
+    async function renderLocation(location: Location, token: string | null) {
+      cookieToken = token;
+      return renderToStaticMarkup(
+        await locationPage({
+          params: Promise.resolve({
+            username: owner.username,
+            id: String(location.id),
+          }),
+        }),
+      );
+    }
+
+    beforeAll(async () => {
+      const url = new URL(databaseUrl!);
+      if (
+        url.hostname !== "127.0.0.1" ||
+        url.pathname !== "/fotolokashen_visibility_test"
+      ) {
+        throw new Error(
+          "Visibility tests require the disposable loopback test database",
+        );
+      }
+
+      process.env.JWT_SECRET = testSecret;
+      db = new PrismaClient({ datasourceUrl: databaseUrl });
+      vi.doMock("@/lib/prisma", () => ({ default: db }));
+      vi.doMock("next/headers", () => ({
+        cookies: async () => ({
+          get: () => (cookieToken ? { value: cookieToken } : undefined),
+        }),
+      }));
+      vi.doMock("next/navigation", () => ({
+        notFound: () => {
+          throw new Error("NOT_FOUND");
+        },
+      }));
+      vi.doMock("@/lib/rate-limit", () => ({
+        rateLimit: async () => ({ allowed: true }),
+        RateLimitPresets: { LENIENT: {} },
+        addRateLimitHeaders: () => {},
+      }));
+      ({ GET: getProfileLocations } =
+        await import("@/app/api/v1/users/[username]/locations/route"));
+      ({ GET: getFriendsLocations } =
+        await import("@/app/api/v1/locations/friends/route"));
+      ({ GET: getLocationPhotos } =
+        await import("@/app/api/locations/[id]/photos/route"));
+      ({ PATCH: updateVisibility } =
+        await import("@/app/api/v1/locations/[id]/visibility/route"));
+      ({ PATCH: updateProfile } = await import("@/app/api/v1/users/me/route"));
+      ({ POST: createShare } =
+        await import("@/app/api/locations/[id]/share/route"));
+      ({ POST: createLocation } = await import("@/app/api/locations/route"));
+      ({ PATCH: updateLocation } =
+        await import("@/app/api/locations/[id]/route"));
+      ({ default: locationPage, generateMetadata: locationMetadata } =
+        await import("@/app/[username]/locations/[id]/page"));
+      ({ default: sharedPage, generateMetadata: sharedMetadata } =
+        await import("@/app/shared/[id]/page"));
+      ({ searchByLocation } = await import("@/lib/search-utils"));
+
+      [owner, viewer, reverseViewer, noFollowsViewer, reverseOwner] =
+        await Promise.all([
+          createUser("owner"),
+          createUser("viewer"),
+          createUser("reverse"),
+          createUser("target"),
+          createUser("other"),
+        ]);
+      await db.userFollow.createMany({
+        data: [
+          { followerId: owner.id, followingId: viewer.id },
+          { followerId: owner.id, followingId: noFollowsViewer.id },
+          { followerId: reverseViewer.id, followingId: owner.id },
+          { followerId: viewer.id, followingId: reverseOwner.id },
+        ],
+      });
+      [
+        publicLocation,
+        followingLocation,
+        privateLocation,
+        reverseFollowingLocation,
+        reversePublicLocation,
+      ] = await Promise.all([
+        saveLocation(owner, "Owner Public", "public"),
+        saveLocation(owner, "Owner Following", "following"),
+        saveLocation(owner, "Owner Private", "private"),
+        saveLocation(reverseOwner, "Reverse Following", "following"),
+        saveLocation(reverseOwner, "Reverse Public", "public"),
+        saveLocation(viewer, "Viewer Private", "private"),
+      ]);
+      [viewerToken, ownerToken, reverseViewerToken, noFollowsToken] =
+        await Promise.all([
+          sessionFor(viewer),
+          sessionFor(owner),
+          sessionFor(reverseViewer),
+          sessionFor(noFollowsViewer),
+        ]);
+    });
+
+    afterAll(async () => {
+      if (db) {
+        await db.user.deleteMany({ where: { id: { in: createdUserIds } } });
+        await db.$disconnect();
+      }
+      vi.doUnmock("@/lib/prisma");
+      vi.doUnmock("next/headers");
+      vi.doUnmock("next/navigation");
+      vi.doUnmock("@/lib/rate-limit");
+    });
+
+    it("limits profile locations by owner-following-viewer and never shares the cache", async () => {
+      for (const [token, expected] of [
+        [undefined, ["Owner Public"]],
+        [viewerToken, ["Owner Public", "Owner Following"]],
+        [reverseViewerToken, ["Owner Public"]],
+        [ownerToken, ["Owner Public", "Owner Following", "Owner Private"]],
+      ] as const) {
+        const response = await profileLocations(token);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        const body = await response.json();
+        expect(
+          body.locations
+            .map((save: { location: { name: string } }) => save.location.name)
+            .sort(),
+        ).toEqual([...expected].sort());
+        expect(body.pagination.total).toBe(expected.length);
+      }
+    });
+
+    it("shows owner-followed viewers' restricted saves even if they follow nobody", async () => {
+      const response = await getFriendsLocations(
+        request("/api/v1/locations/friends", viewerToken),
+      );
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const body = await response.json();
+      expect(
+        body.locations
+          .map((location: { name: string }) => location.name)
+          .sort(),
+      ).toEqual(["Owner Following", "Reverse Public"]);
+      expect(
+        body.locations.map((location: { id: number }) => location.id),
+      ).toContain(reversePublicLocation.id);
+
+      const noFollowsResponse = await getFriendsLocations(
+        request("/api/v1/locations/friends", noFollowsToken),
+      );
+      const noFollowsBody = await noFollowsResponse.json();
+      expect(
+        noFollowsBody.locations.map(
+          (location: { name: string }) => location.name,
+        ),
+      ).toEqual(["Owner Following"]);
+    });
+
+    it("applies the same relationship direction to search and photo metadata", async () => {
+      expect(
+        (await searchByLocation(followingLocation.id, viewer.id)).map(
+          (u) => u.id,
+        ),
+      ).toContain(owner.id);
+      expect(
+        await searchByLocation(reverseFollowingLocation.id, viewer.id),
+      ).toEqual([]);
+      expect(await searchByLocation(privateLocation.id, viewer.id)).toEqual([]);
+
+      for (const [location, token, expected] of [
+        [followingLocation, viewerToken, 200],
+        [followingLocation, reverseViewerToken, 404],
+        [privateLocation, viewerToken, 404],
+        [privateLocation, ownerToken, 200],
+      ] as const) {
+        const response = await getLocationPhotos(
+          request(`/api/locations/${location.id}/photos`, token),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+        expect(response.status).toBe(expected);
+        if (expected === 200) {
+          expect(response.headers.get("cache-control")).toBe(
+            "private, no-store",
+          );
+        }
+      }
+    });
+
+    it("enforces visibility on web pages and hides sensitive fields when signed out", async () => {
+      const signedOut = await renderLocation(publicLocation, null);
+      for (const sensitive of [
+        "Private Contact",
+        "555-0100",
+        "Private Entrance",
+        "Permit Information",
+      ]) {
+        expect(signedOut).not.toContain(sensitive);
+      }
+      expect(await renderLocation(publicLocation, viewerToken)).toContain(
+        "Private Contact",
+      );
+      expect(await renderLocation(followingLocation, viewerToken)).toContain(
+        "Owner Following",
+      );
+      expect(await renderLocation(privateLocation, ownerToken)).toContain(
+        "Owner Private",
+      );
+      await expect(
+        renderLocation(followingLocation, reverseViewerToken),
+      ).rejects.toThrow("NOT_FOUND");
+      await expect(
+        renderLocation(privateLocation, viewerToken),
+      ).rejects.toThrow("NOT_FOUND");
+
+      cookieToken = viewerToken;
+      const metadata = await locationMetadata({
+        params: Promise.resolve({
+          username: owner.username,
+          id: String(followingLocation.id),
+        }),
+      });
+      expect(metadata.robots).toEqual({ index: false, follow: false });
+    });
+
+    it("protects the legacy shared page, its metadata, and link generation", async () => {
+      const sharedParams = (location: Location) => ({
+        params: Promise.resolve({ id: String(location.id) }),
+      });
+
+      cookieToken = null;
+      expect(
+        (await sharedPage(sharedParams(publicLocation))).props.location.name,
+      ).toBe("Owner Public");
+      await expect(sharedPage(sharedParams(privateLocation))).rejects.toThrow(
+        "NOT_FOUND",
+      );
+      expect((await sharedMetadata(sharedParams(privateLocation))).title).toBe(
+        "Location Not Found | fotolokashen",
+      );
+
+      cookieToken = viewerToken;
+      expect(
+        (await sharedPage(sharedParams(followingLocation))).props.location.name,
+      ).toBe("Owner Following");
+      expect(
+        (await sharedMetadata(sharedParams(followingLocation))).robots,
+      ).toEqual({ index: false, follow: false });
+      await expect(sharedPage(sharedParams(privateLocation))).rejects.toThrow(
+        "NOT_FOUND",
+      );
+
+      cookieToken = reverseViewerToken;
+      await expect(sharedPage(sharedParams(followingLocation))).rejects.toThrow(
+        "NOT_FOUND",
+      );
+      cookieToken = ownerToken;
+      expect(
+        (await sharedPage(sharedParams(privateLocation))).props.location.name,
+      ).toBe("Owner Private");
+
+      for (const [token, expected] of [
+        [undefined, 401],
+        [viewerToken, 404],
+        [ownerToken, 200],
+      ] as const) {
+        const response = await createShare(
+          request(`/api/locations/${privateLocation.id}/share`, token, {
+            method: "POST",
+          }),
+          { params: Promise.resolve({ id: String(privateLocation.id) }) },
+        );
+        expect(response.status).toBe(expected);
+      }
+    });
+
+    it("does not grant access or reveal protected fields to invalid sessions", async () => {
+      const inactiveToken = await sessionFor(viewer, false);
+      const deletedToken = await sessionFor(viewer);
+      await db.session.delete({ where: { token: deletedToken } });
+      const expiredToken = await sessionFor(viewer);
+      await db.session.update({
+        where: { token: expiredToken },
+        data: { expiresAt: new Date(0) },
+      });
+      const mismatchedToken = jwt.sign({ userId: viewer.id }, testSecret, {
+        expiresIn: "1h",
+        jwtid: randomUUID(),
+      });
+      await db.session.create({
+        data: {
+          token: mismatchedToken,
+          userId: owner.id,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+
+      for (const token of [
+        inactiveToken,
+        deletedToken,
+        expiredToken,
+        mismatchedToken,
+      ]) {
+        const response = await profileLocations(token);
+        const body = await response.json();
+        expect(
+          body.locations.map(
+            (save: { location: { name: string } }) => save.location.name,
+          ),
+        ).toEqual(["Owner Public"]);
+        await expect(renderLocation(followingLocation, token)).rejects.toThrow(
+          "NOT_FOUND",
+        );
+        expect(await renderLocation(publicLocation, token)).not.toContain(
+          "Private Contact",
+        );
+      }
+    });
+
+    it("surfaces session-validation failures instead of returning personalized data", async () => {
+      const sessionLookup = vi
+        .spyOn(db.session, "findFirst")
+        .mockRejectedValueOnce(new Error("Database unavailable"));
+      try {
+        const response = await profileLocations(viewerToken);
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({
+          code: "SERVICE_UNAVAILABLE",
+        });
+      } finally {
+        sessionLookup.mockRestore();
+      }
+    });
+
+    it("rejects legacy values instead of silently applying them", async () => {
+      const save = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: publicLocation.id },
+      });
+      for (const value of ["unlisted", "followers", "unknown"]) {
+        const response = await updateVisibility(
+          request(`/api/v1/locations/${save.id}/visibility`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ visibility: value }),
+          }),
+          { params: Promise.resolve({ id: String(save.id) }) },
+        );
+        expect(response.status).toBe(400);
+      }
+      expect(
+        (await db.userSave.findUniqueOrThrow({ where: { id: save.id } }))
+          .visibility,
+      ).toBe("public");
+      const response = await updateVisibility(
+        request(`/api/v1/locations/${save.id}/visibility`, ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            visibility: "following",
+            expectedVisibilityVersion: save.visibilityVersion,
+          }),
+        }),
+        { params: Promise.resolve({ id: String(save.id) }) },
+      );
+      expect(response.status).toBe(200);
+      expect(
+        (await db.userSave.findUniqueOrThrow({ where: { id: save.id } }))
+          .visibility,
+      ).toBe("following");
+    });
+
+    it("creates saves with the selected visibility and defaults to private", async () => {
+      for (const [visibility, expected] of [
+        ["following", "following"],
+        [undefined, "private"],
+      ] as const) {
+        const response = await createLocation(
+          request("/api/locations", ownerToken, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              placeId: randomUUID(),
+              name: "New location",
+              address: "Test address",
+              lat: 1,
+              lng: 1,
+              visibility,
+            }),
+          }),
+        );
+        expect(response.status).toBe(201);
+        expect((await response.json()).userSave).toMatchObject({
+          visibility: expected,
+          visibilityVersion: 0,
+        });
+      }
+
+      const invalid = await createLocation(
+        request("/api/locations", ownerToken, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            placeId: randomUUID(),
+            name: "Invalid location",
+            address: "Test address",
+            lat: 1,
+            lng: 1,
+            visibility: "unlisted",
+          }),
+        }),
+      );
+      expect(invalid.status).toBe(400);
+      expect(
+        await db.location.count({ where: { name: "Invalid location" } }),
+      ).toBe(0);
+    });
+
+    it("updates an existing save through the location editing endpoint", async () => {
+      const location = await saveLocation(owner, "Edit visibility", "private");
+      const save = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: location.id },
+      });
+      const response = await updateLocation(
+        request(`/api/locations/${location.id}`, ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            visibility: "following",
+            expectedVisibilityVersion: 0,
+            expectedUserSaveId: save.id,
+          }),
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      expect(response.status).toBe(200);
+      expect((await response.json()).userSave.visibility).toBe("following");
+      expect(
+        (
+          await db.userSave.findFirstOrThrow({
+            where: { userId: owner.id, locationId: location.id },
+          })
+        ).visibility,
+      ).toBe("following");
+    });
+
+    for (const endpoint of ["location", "visibility"] as const) {
+      async function patchSave(
+        locationId: number,
+        saveId: number,
+        body: Record<string, unknown>,
+      ) {
+        const path =
+          endpoint === "location"
+            ? `/api/locations/${locationId}`
+            : `/api/v1/locations/${saveId}/visibility`;
+        return (endpoint === "location" ? updateLocation : updateVisibility)(
+          request(path, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(endpoint === "location" && { expectedUserSaveId: saveId }),
+              ...body,
+            }),
+          }),
+          {
+            params: Promise.resolve({
+              id: String(endpoint === "location" ? locationId : saveId),
+            }),
+          },
+        );
+      }
+
+      it(`${endpoint}: rejects missing/invalid versions without modifying any fields`, async () => {
+        const location = await saveLocation(owner, "Precondition", "private");
+        const save = await db.userSave.findFirstOrThrow({
+          where: { userId: owner.id, locationId: location.id },
+        });
+        for (const version of [
+          undefined,
+          null,
+          -1,
+          0.5,
+          "0",
+          true,
+          {},
+          Number.MAX_SAFE_INTEGER + 1,
+        ]) {
+          const response = await patchSave(location.id, save.id, {
+            visibility: "public",
+            expectedVisibilityVersion: version,
+            name: "Must not change",
+            caption: "Must not change",
+          });
+          expect(response.status).toBe(version === undefined ? 428 : 400);
+          expect(await response.json()).toMatchObject({
+            code:
+              version === undefined
+                ? "VISIBILITY_VERSION_REQUIRED"
+                : "INVALID_VISIBILITY_VERSION",
+          });
+        }
+        for (const version of [2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+          expect(
+            (
+              await patchSave(location.id, save.id, {
+                visibility: "public",
+                expectedVisibilityVersion: version,
+              })
+            ).status,
+          ).toBe(409);
+        }
+        expect(
+          await db.location.findUniqueOrThrow({ where: { id: location.id } }),
+        ).toEqual(location);
+        expect(
+          await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+        ).toEqual(save);
+      });
+
+      it(`${endpoint}: rejects a timed-out replay and stale writes, including same-value writes`, async () => {
+        const location = await saveLocation(owner, "Retry", "private");
+        const save = await db.userSave.findFirstOrThrow({
+          where: { userId: owner.id, locationId: location.id },
+        });
+        const first = await patchSave(location.id, save.id, {
+          visibility: "public",
+          expectedVisibilityVersion: 0,
+        });
+        expect(first.status).toBe(200);
+        const firstBody = await first.json();
+        expect(
+          endpoint === "location" ? firstBody.userSave : firstBody,
+        ).toMatchObject({
+          visibility: "public",
+          visibilityVersion: 1,
+        });
+        const replay = await patchSave(location.id, save.id, {
+          visibility: "public",
+          expectedVisibilityVersion: 0,
+        });
+        expect(replay.status).toBe(409);
+        expect(await replay.json()).toMatchObject({
+          code: "VISIBILITY_CONFLICT",
+        });
+        // An explicit retry uses the version freshly fetched by the client.
+        const refreshed = await db.userSave.findUniqueOrThrow({
+          where: { id: save.id },
+        });
+        expect(
+          (
+            await patchSave(location.id, save.id, {
+              visibility: "private",
+              expectedVisibilityVersion: refreshed.visibilityVersion,
+            })
+          ).status,
+        ).toBe(200);
+        expect(
+          (
+            await patchSave(location.id, save.id, {
+              visibility: "public",
+              expectedVisibilityVersion: 1,
+            })
+          ).status,
+        ).toBe(409);
+        expect(
+          await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+        ).toMatchObject({
+          visibility: "private",
+          visibilityVersion: 2,
+        });
+      });
+
+      it(`${endpoint}: treats an exhausted Int version as a conflict without overflow`, async () => {
+        const location = await saveLocation(
+          owner,
+          "Exhausted version",
+          "private",
+        );
+        const save = await db.userSave.findFirstOrThrow({
+          where: { userId: owner.id, locationId: location.id },
+        });
+        const exhausted = await db.userSave.update({
+          where: { id: save.id },
+          data: { visibilityVersion: 2_147_483_647 },
+        });
+        const response = await patchSave(location.id, save.id, {
+          visibility: "public",
+          expectedVisibilityVersion: 2_147_483_647,
+          name: "Must not change",
+          caption: "Must not change",
+        });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({
+          code: "VISIBILITY_CONFLICT",
+        });
+        expect(
+          await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+        ).toEqual(exhausted);
+        expect(
+          await db.location.findUniqueOrThrow({ where: { id: location.id } }),
+        ).toEqual(location);
+      });
+
+      it(`${endpoint}: an older in-flight request cannot overwrite a newer committed privacy change`, async () => {
+        const location = await saveLocation(owner, "Out of order", "following");
+        const save = await db.userSave.findFirstOrThrow({
+          where: { userId: owner.id, locationId: location.id },
+        });
+        let resume!: () => void;
+        let reached!: () => void;
+        const paused = new Promise<void>((resolve) => {
+          reached = resolve;
+        });
+        const barrier = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        // Delay only the older request after its real database read. The newer
+        // request commits first; no ORM writes or transactions are mocked.
+        const delaySnapshot = async <T>(snapshot: T) => {
+          reached();
+          await barrier;
+          return snapshot;
+        };
+        const locationRead = db.location.findUnique.bind(db.location);
+        const saveRead = db.userSave.findUnique.bind(db.userSave);
+        const read =
+          endpoint === "location"
+            ? vi
+                .spyOn(db.location, "findUnique")
+                .mockImplementationOnce(((args) =>
+                  locationRead(args).then(
+                    delaySnapshot,
+                  )) as typeof db.location.findUnique)
+            : vi
+                .spyOn(db.userSave, "findUnique")
+                .mockImplementationOnce(((args) =>
+                  saveRead(args).then(
+                    delaySnapshot,
+                  )) as typeof db.userSave.findUnique);
+        let older: Promise<Response> | undefined;
+        try {
+          older = patchSave(location.id, save.id, {
+            visibility: "public",
+            expectedVisibilityVersion: 0,
+            name: "Stale name",
+          });
+          await paused;
+          expect(
+            (
+              await patchSave(location.id, save.id, {
+                visibility: "private",
+                expectedVisibilityVersion: 0,
+              })
+            ).status,
+          ).toBe(200);
+          resume();
+          expect((await older).status).toBe(409);
+          expect(
+            await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+          ).toMatchObject({
+            visibility: "private",
+            visibilityVersion: 1,
+          });
+          expect(
+            (
+              await db.location.findUniqueOrThrow({
+                where: { id: location.id },
+              })
+            ).name,
+          ).toBe("Out of order");
+        } finally {
+          resume();
+          await older;
+          read.mockRestore();
+        }
+      });
+    }
+
+    it("rolls back all location and save metadata on a visibility conflict", async () => {
+      const location = await saveLocation(owner, "Atomic rollback", "private");
+      const save = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: location.id },
+      });
+      const response = await updateLocation(
+        request(`/api/locations/${location.id}`, ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            visibility: "public",
+            expectedVisibilityVersion: 1,
+            expectedUserSaveId: save.id,
+            name: "Must roll back",
+            address: "Must roll back",
+            details: "Must roll back",
+            caption: "Must roll back",
+            tags: ["rollback"],
+            isFavorite: true,
+            color: "#123456",
+            personalRating: 5,
+          }),
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "VISIBILITY_CONFLICT",
+      });
+      expect(
+        await db.location.findUniqueOrThrow({ where: { id: location.id } }),
+      ).toEqual(location);
+      expect(
+        await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+      ).toEqual(save);
+
+      const metadataOnly = await updateLocation(
+        request(`/api/locations/${location.id}`, ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ caption: "Metadata only" }),
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      expect(metadataOnly.status).toBe(200);
+      expect((await metadataOnly.json()).userSave).toMatchObject({
+        caption: "Metadata only",
+        visibilityVersion: 0,
+      });
+    });
+
+    it("allows exactly one competing write across the two endpoints", async () => {
+      const location = await saveLocation(
+        owner,
+        "Competing writes",
+        "following",
+      );
+      const save = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: location.id },
+      });
+      const responses = await Promise.all([
+        updateLocation(
+          request(`/api/locations/${location.id}`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visibility: "public",
+              expectedVisibilityVersion: 0,
+              expectedUserSaveId: save.id,
+              name: "Winner's name",
+            }),
+          }),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        ),
+        updateVisibility(
+          request(`/api/v1/locations/${save.id}/visibility`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visibility: "private",
+              expectedVisibilityVersion: 0,
+            }),
+          }),
+          { params: Promise.resolve({ id: String(save.id) }) },
+        ),
+      ]);
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 409,
+      ]);
+      expect(
+        await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+      ).toMatchObject({
+        visibility: responses[0].status === 200 ? "public" : "private",
+        visibilityVersion: 1,
+      });
+      expect(
+        (await db.location.findUniqueOrThrow({ where: { id: location.id } }))
+          .name,
+      ).toBe(
+        responses[0].status === 200 ? "Winner's name" : "Competing writes",
+      );
+    });
+
+    it("requires a valid save identity before a location visibility write", async () => {
+      const location = await saveLocation(
+        owner,
+        "Identity precondition",
+        "private",
+      );
+      const save = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: location.id },
+      });
+      for (const expectedUserSaveId of [
+        undefined,
+        null,
+        0,
+        -1,
+        0.5,
+        "1",
+        false,
+        {},
+        Number.MAX_SAFE_INTEGER + 1,
+      ]) {
+        const response = await updateLocation(
+          request(`/api/locations/${location.id}`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visibility: "public",
+              expectedVisibilityVersion: 0,
+              expectedUserSaveId,
+              name: "Must not change",
+              caption: "Must not change",
+            }),
+          }),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+        expect(response.status).toBe(
+          expectedUserSaveId === undefined ? 428 : 400,
+        );
+        expect(await response.json()).toMatchObject({
+          code:
+            expectedUserSaveId === undefined
+              ? "USER_SAVE_ID_REQUIRED"
+              : "INVALID_USER_SAVE_ID",
+        });
+      }
+      expect(
+        await db.location.findUniqueOrThrow({ where: { id: location.id } }),
+      ).toEqual(location);
+      expect(
+        await db.userSave.findUniqueOrThrow({ where: { id: save.id } }),
+      ).toEqual(save);
+    });
+
+    it("does not apply an old save's version-zero visibility choice to its replacement", async () => {
+      const location = await saveLocation(owner, "Recreated save", "private");
+      const oldSave = await db.userSave.findFirstOrThrow({
+        where: { userId: owner.id, locationId: location.id },
+      });
+      const delayedBody = {
+        visibility: "public",
+        expectedVisibilityVersion: oldSave.visibilityVersion,
+        expectedUserSaveId: oldSave.id,
+        name: "Stale name",
+        caption: "Stale caption",
+        isFavorite: true,
+      };
+      await db.userSave.delete({ where: { id: oldSave.id } });
+      const replacement = await db.userSave.create({
+        data: {
+          userId: owner.id,
+          locationId: location.id,
+          visibility: "private",
+        },
+      });
+      expect(replacement.id).not.toBe(oldSave.id);
+      expect(replacement.visibilityVersion).toBe(0);
+      const response = await updateLocation(
+        request(`/api/locations/${location.id}`, ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(delayedBody),
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "VISIBILITY_CONFLICT",
+      });
+      expect(
+        await db.location.findUniqueOrThrow({ where: { id: location.id } }),
+      ).toEqual(location);
+      expect(
+        await db.userSave.findUniqueOrThrow({ where: { id: replacement.id } }),
+      ).toEqual(replacement);
+    });
+
+    it("rejects obsolete account-wide updates while preserving other privacy settings", async () => {
+      const legacy = await updateProfile(
+        request("/api/v1/users/me", ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            showSavedLocations: "private",
+            showLocation: false,
+          }),
+        }),
+      );
+      expect(legacy.status).toBe(400);
+      expect(await legacy.json()).toMatchObject({ code: "SETTING_REMOVED" });
+      expect(
+        (await db.user.findUniqueOrThrow({ where: { id: owner.id } }))
+          .showLocation,
+      ).toBe(true);
+
+      const current = await updateProfile(
+        request("/api/v1/users/me", ownerToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ showLocation: false }),
+        }),
+      );
+      expect(current.status).toBe(200);
+      expect(
+        (await db.user.findUniqueOrThrow({ where: { id: owner.id } }))
+          .showLocation,
+      ).toBe(false);
+    });
+  },
+);

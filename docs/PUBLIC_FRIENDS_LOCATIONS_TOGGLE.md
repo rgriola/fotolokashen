@@ -1,5 +1,8 @@
 # Public & Friends Locations Toggle Implementation Plan
 
+> Historical plan: the friends feed now uses per-save visibility and both
+> follow directions. See [Location Visibility](./api/VISIBILITY_API_VERIFICATION.md).
+
 **Created**: February 15, 2026  1:19pm
 
 **Status**: Planning  

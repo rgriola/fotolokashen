@@ -153,12 +153,13 @@ Get paginated list of user's public locations.
 
 ## Privacy & Visibility
 
-Only locations with `visibility: 'public'` are returned via the API.
+Location visibility is per save:
+- `public`: Visible to everyone
+- `private`: Visible only to the save's owner
+- `following`: Visible to the owner and signed-in people the owner follows
 
-Visibility levels:
-- `public`: Visible to everyone, appears in API responses
-- `unlisted`: Accessible via direct link only (future)
-- `private`: Only visible to the owner (not returned by API)
+The user locations API filters results for the current viewer and uses
+`Cache-Control: private, no-store`. See [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
 
 ---
 

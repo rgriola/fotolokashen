@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
-import jwt from "jsonwebtoken";
+import { getPageViewerId } from "@/lib/page-auth";
+import { visibleLocationSaves } from "@/lib/location-visibility";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
 import Image from "next/image";
@@ -23,24 +23,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret-for-development";
-
 interface PublicLocationPageProps {
   params: Promise<{ username: string; id: string }>;
-}
-
-async function getCurrentUserId(): Promise<number | null> {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("auth_token")?.value;
-
-    if (!token) return null;
-
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number };
-    return decoded.userId;
-  } catch {
-    return null;
-  }
 }
 
 async function getUserByUsername(username: string) {
@@ -61,12 +45,16 @@ async function getUserByUsername(username: string) {
   });
 }
 
-async function getPublicLocation(userId: number, locationId: number) {
+async function getVisibleLocation(
+  userId: number,
+  locationId: number,
+  viewerId: number | null,
+) {
   return await prisma.userSave.findFirst({
     where: {
       userId,
       locationId,
-      visibility: "public",
+      ...visibleLocationSaves(viewerId),
     },
     include: {
       location: {
@@ -105,7 +93,11 @@ export async function generateMetadata({
     };
   }
 
-  const save = await getPublicLocation(user.id, parseInt(id, 10));
+  const save = await getVisibleLocation(
+    user.id,
+    parseInt(id, 10),
+    await getPageViewerId(),
+  );
 
   if (!save) {
     return {
@@ -117,6 +109,13 @@ export async function generateMetadata({
     user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`
       : user.username;
+
+  if (save.visibility !== "public") {
+    return {
+      title: `${save.location.name} - ${displayName}'s Location`,
+      robots: { index: false, follow: false },
+    };
+  }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://fotolokashen.com";
   const pageUrl = `${appUrl}/${user.username}/locations/${save.location.id}`;
@@ -153,8 +152,7 @@ export default async function PublicLocationPage({
 }: PublicLocationPageProps) {
   const { username, id } = await params;
 
-  // Public saves are viewable by anyone with the link, logged in or not
-  const currentUserId = await getCurrentUserId();
+  const currentUserId = await getPageViewerId();
 
   const user = await getUserByUsername(username);
 
@@ -162,7 +160,11 @@ export default async function PublicLocationPage({
     notFound();
   }
 
-  const save = await getPublicLocation(user.id, parseInt(id, 10));
+  const save = await getVisibleLocation(
+    user.id,
+    parseInt(id, 10),
+    currentUserId,
+  );
 
   if (!save) {
     notFound();
@@ -341,7 +343,8 @@ export default async function PublicLocationPage({
         )}
 
         {/* Additional Location Information */}
-        {(save.location.productionNotes || save.location.entryPoint) && (
+        {(save.location.productionNotes ||
+          (currentUserId !== null && save.location.entryPoint)) && (
           <div className="mb-6 p-4 bg-muted/50 rounded-lg border">
             <div className="flex items-center gap-2 mb-2">
               <Info className="w-4 h-4 text-muted-foreground" />
@@ -350,7 +353,7 @@ export default async function PublicLocationPage({
             {save.location.productionNotes && (
               <p className="text-sm mb-2">{save.location.productionNotes}</p>
             )}
-            {save.location.entryPoint && (
+            {currentUserId !== null && save.location.entryPoint && (
               <div className="text-sm">
                 <span className="text-muted-foreground">Entry Point: </span>
                 {save.location.entryPoint}
@@ -405,56 +408,58 @@ export default async function PublicLocationPage({
         )}
 
         {/* Contact Information */}
-        {(save.location.contactPerson || save.location.contactPhone) && (
-          <div className="mb-6 p-4 bg-muted/50 rounded-lg border">
-            <div className="flex items-center gap-2 mb-2">
-              <Phone className="w-4 h-4 text-muted-foreground" />
-              <p className="text-sm font-semibold">Contact Information</p>
-            </div>
-            {save.location.contactPerson && (
-              <div className="text-sm mb-2">
-                <span className="text-muted-foreground">Contact: </span>
-                {save.location.contactPerson}
+        {currentUserId !== null &&
+          (save.location.contactPerson || save.location.contactPhone) && (
+            <div className="mb-6 p-4 bg-muted/50 rounded-lg border">
+              <div className="flex items-center gap-2 mb-2">
+                <Phone className="w-4 h-4 text-muted-foreground" />
+                <p className="text-sm font-semibold">Contact Information</p>
               </div>
-            )}
-            {save.location.contactPhone && (
-              <div className="text-sm">
-                <span className="text-muted-foreground">Phone: </span>
-                <a
-                  href={`tel:${save.location.contactPhone}`}
-                  className="hover:underline"
-                >
-                  {save.location.contactPhone}
-                </a>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Permit Requirements */}
-        {(save.location.permitRequired || save.location.permitCost) && (
-          <div className="mb-6 p-4 bg-muted/50 rounded-lg border">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertCircle className="w-4 h-4 text-muted-foreground" />
-              <p className="text-sm font-semibold">Permit Information</p>
-            </div>
-            {save.location.permitRequired && (
-              <div className="text-sm mb-2 flex items-center gap-2">
-                <Badge variant="outline" className="text-xs">
-                  Permit Required
-                </Badge>
-              </div>
-            )}
-            {save.location.permitCost !== null &&
-              save.location.permitCost !== undefined && (
-                <div className="text-sm flex items-center gap-1">
-                  <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span className="text-muted-foreground">Cost: </span>$
-                  {save.location.permitCost}
+              {save.location.contactPerson && (
+                <div className="text-sm mb-2">
+                  <span className="text-muted-foreground">Contact: </span>
+                  {save.location.contactPerson}
                 </div>
               )}
-          </div>
-        )}
+              {save.location.contactPhone && (
+                <div className="text-sm">
+                  <span className="text-muted-foreground">Phone: </span>
+                  <a
+                    href={`tel:${save.location.contactPhone}`}
+                    className="hover:underline"
+                  >
+                    {save.location.contactPhone}
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
+        {/* Permit Requirements */}
+        {currentUserId !== null &&
+          (save.location.permitRequired || save.location.permitCost) && (
+            <div className="mb-6 p-4 bg-muted/50 rounded-lg border">
+              <div className="flex items-center gap-2 mb-2">
+                <AlertCircle className="w-4 h-4 text-muted-foreground" />
+                <p className="text-sm font-semibold">Permit Information</p>
+              </div>
+              {save.location.permitRequired && (
+                <div className="text-sm mb-2 flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs">
+                    Permit Required
+                  </Badge>
+                </div>
+              )}
+              {save.location.permitCost !== null &&
+                save.location.permitCost !== undefined && (
+                  <div className="text-sm flex items-center gap-1">
+                    <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
+                    <span className="text-muted-foreground">Cost: </span>$
+                    {save.location.permitCost}
+                  </div>
+                )}
+            </div>
+          )}
 
         {/* Restrictions */}
         {save.location.restrictions && (

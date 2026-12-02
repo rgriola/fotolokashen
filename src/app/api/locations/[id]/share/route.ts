@@ -1,10 +1,15 @@
 import { NextRequest } from "next/server";
-import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import {
+  apiResponse,
+  apiError,
+  authErrorResponse,
+  requireAuth,
+} from "@/lib/api-middleware";
+import prisma from "@/lib/prisma";
 
 /**
  * POST /api/locations/[id]/share
- * Generate a shareable link for a location
- * PLACEHOLDER: Full implementation deferred to future phase
+ * Generate a link subject to the location's current visibility.
  */
 export async function POST(
   request: NextRequest,
@@ -12,18 +17,32 @@ export async function POST(
 ) {
   try {
     const authResult = await requireAuth(request);
+    if (!authResult.authorized || !authResult.user) {
+      return authErrorResponse(authResult);
+    }
+
     const { id } = await params;
-
-    // For now, just generate a simple URL
-    // TODO: Implement short URL generation, tracking, SMS/email sharing
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const shareUrl = `${appUrl}/shared/${id}`;
-
-    return apiResponse({
-      shareUrl,
-      message:
-        "Share link generated (placeholder - full implementation coming soon)",
+    const locationId = Number(id);
+    if (!Number.isSafeInteger(locationId) || locationId < 1) {
+      return apiError("Invalid location ID", 400, "VALIDATION_ERROR");
+    }
+    const save = await prisma.userSave.findFirst({
+      where: { userId: authResult.user.id, locationId },
+      select: { id: true },
     });
+    if (!save) {
+      return apiError("Location not found", 404, "NOT_FOUND");
+    }
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const shareUrl = `${appUrl}/shared/${locationId}`;
+
+    const response = apiResponse({
+      shareUrl,
+      message: "Access depends on the location's visibility.",
+    });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: any) {
     if (error.message === "UNAUTHORIZED") {
       return apiError("Authentication required", 401, "UNAUTHORIZED");

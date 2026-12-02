@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import type { Location } from "@/types/location";
+import type { LocationVisibility } from "@/lib/location-visibility";
 
-interface UpdateLocationData {
+interface UpdateLocationFields {
   id: number;
   name?: string;
   address?: string;
@@ -26,6 +27,20 @@ interface UpdateLocationData {
   color?: string;
   photos?: any[];
 }
+
+type UpdateLocationData = UpdateLocationFields &
+  (
+    | {
+        visibility?: never;
+        expectedVisibilityVersion?: never;
+        expectedUserSaveId?: never;
+      }
+    | {
+        visibility: LocationVisibility;
+        expectedVisibilityVersion: number;
+        expectedUserSaveId: number;
+      }
+  );
 
 export function useUpdateLocation() {
   const queryClient = useQueryClient();

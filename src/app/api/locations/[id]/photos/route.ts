@@ -1,7 +1,13 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import {
+  apiResponse,
+  apiError,
+  authErrorResponse,
+  requireAuth,
+} from "@/lib/api-middleware";
 import { getImageKitUrl, getPhotoVariants } from "@/lib/storage";
+import { visibleLocationSaves } from "@/lib/location-visibility";
 
 /**
  * GET /api/locations/[id]/photos
@@ -16,7 +22,7 @@ export async function GET(
     // Require authentication
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
-      return apiError("Authentication required", 401);
+      return authErrorResponse(authResult);
     }
 
     const { id } = await params;
@@ -25,9 +31,11 @@ export async function GET(
       return apiError("Invalid location ID", 400);
     }
 
-    // Verify location exists
-    const location = await prisma.location.findUnique({
-      where: { id: locationId },
+    const location = await prisma.location.findFirst({
+      where: {
+        id: locationId,
+        savedBy: { some: visibleLocationSaves(authResult.user.id) },
+      },
     });
 
     if (!location) {
@@ -102,6 +110,8 @@ export async function GET(
         totalPages,
       },
     });
+
+    response.headers.set("Cache-Control", "private, no-store");
 
     // Add pagination headers
     response.headers.set("X-Total-Count", total.toString());

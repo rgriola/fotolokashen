@@ -3,6 +3,8 @@ import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
 import { getPhotoUrl } from "@/lib/storage";
+import { getPageViewerId } from "@/lib/page-auth";
+import { visibleLocationSaves } from "@/lib/location-visibility";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -28,11 +30,11 @@ async function getUserByUsername(username: string) {
   });
 }
 
-async function getUserPublicLocations(userId: number) {
+async function getUserLocations(userId: number, viewerId: number | null) {
   return await prisma.userSave.findMany({
     where: {
       userId,
-      visibility: "public",
+      ...visibleLocationSaves(viewerId),
     },
     include: {
       location: {
@@ -94,7 +96,7 @@ export default async function UserLocationsPage({
     notFound();
   }
 
-  const locations = await getUserPublicLocations(user.id);
+  const locations = await getUserLocations(user.id, await getPageViewerId());
   const displayName =
     user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`

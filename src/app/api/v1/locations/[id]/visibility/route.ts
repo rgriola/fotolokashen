@@ -6,6 +6,12 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { isLocationVisibility } from "@/lib/location-visibility";
+import {
+  visibilityVersionError,
+  VisibilityConflictError,
+  updateVersionedVisibility,
+} from "@/lib/visibility-concurrency";
 
 export async function PATCH(
   req: NextRequest,
@@ -24,13 +30,18 @@ export async function PATCH(
     const { visibility } = body;
 
     // Validate visibility value
-    if (
-      !visibility ||
-      !["public", "private", "followers"].includes(visibility)
-    ) {
+    if (!isLocationVisibility(visibility)) {
       return apiError(
-        "Invalid visibility value. Must be public, private, or followers",
+        "Invalid visibility value. Must be public, private, or following",
         400,
+      );
+    }
+    const versionError = visibilityVersionError(body.expectedVisibilityVersion);
+    if (versionError) {
+      return apiError(
+        versionError.message,
+        versionError.status,
+        versionError.code,
       );
     }
 
@@ -51,24 +62,25 @@ export async function PATCH(
     }
 
     // Update visibility
-    const updatedSave = await prisma.userSave.update({
-      where: {
-        id: parseInt(id),
-      },
-      data: {
-        visibility,
-      },
-      select: {
-        id: true,
-        visibility: true,
-      },
-    });
+    const updatedSave = await prisma.$transaction((tx) =>
+      updateVersionedVisibility(
+        tx,
+        userSave.id,
+        user.id,
+        body.expectedVisibilityVersion,
+        { visibility },
+      ),
+    );
 
     return apiResponse({
       success: true,
       visibility: updatedSave.visibility,
+      visibilityVersion: updatedSave.visibilityVersion,
     });
   } catch (error) {
+    if (error instanceof VisibilityConflictError) {
+      return apiError(error.message, 409, "VISIBILITY_CONFLICT");
+    }
     console.error("Error updating visibility:", error);
     return apiError("Failed to update visibility", 500);
   }

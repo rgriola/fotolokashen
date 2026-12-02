@@ -49,6 +49,22 @@ on every push to `main`. See [Applying a Migration to Production](#applying-a-mi
 
 ## Complete Workflow
 
+### Visibility concurrency rollout (December 2026)
+
+`20261202010000_visibility_optimistic_concurrency` is additive and follows
+`20261202000000_consolidate_location_visibility`. Apply it before promoting the
+new server and regenerate Prisma Client. Existing saves receive version `0`.
+It does not alter visibility. No development/production databases are modified
+by the regression tests; use only the disposable loopback test database.
+
+Coordinate web/iOS releases: explicit existing-save visibility writes now need
+`expectedVisibilityVersion` (plus `expectedUserSaveId` for location-ID PATCH)
+and old clients receive 428. Quiesce privacy writes
+on old server instances during promotion (they bypass version increments).
+Do not roll back to unconditional writers while keeping privacy edits enabled.
+See [visibility API and rollout](../api/VISIBILITY_API_VERIFICATION.md) for conflict
+handling and the earlier consolidation migration's independent backup/audit gates.
+
 ### 1. Make Schema Changes Locally
 
 ```prisma
@@ -126,6 +142,13 @@ harmless no-op on pushes that contain no migrations.
 The job uses `concurrency: migrate-production` with `cancel-in-progress: false`.
 A cancelled migration is recorded as failed and blocks every later
 `migrate deploy` until resolved by hand, so runs queue rather than interrupt.
+
+**Location visibility migration:** A push containing
+`20261202000000_consolidate_location_visibility` automatically changes
+production. Do not push until the rollout and independent backup are approved.
+Run the visibility audit against the target database first, and coordinate the
+new server and iOS releases; old clients can still submit removed visibility
+values. See [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
 
 ### Manual fallback
 

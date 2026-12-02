@@ -1,5 +1,6 @@
 import { PublicUser } from "./user";
 import { Photo } from "./photo";
+import type { LocationVisibility } from "@/lib/location-visibility";
 export type { Photo } from "./photo"; // Single source of truth — see types/photo.ts
 
 export interface Location {
@@ -84,7 +85,9 @@ export interface UserSave {
   color: string | null; // Hex color like "#FF5733"
 
   // Privacy
-  visibility: "public" | "private" | "followers";
+  visibility: LocationVisibility;
+  // Owner saves include this; read-only social projections may omit it.
+  visibilityVersion?: number;
 
   location?: Location;
 

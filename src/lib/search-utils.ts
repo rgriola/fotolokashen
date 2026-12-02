@@ -5,6 +5,7 @@
 
 import prisma from "./prisma";
 import { Prisma } from "@prisma/client";
+import { visibleLocationSaves } from "./location-visibility";
 
 export interface SearchResult {
   id: number;
@@ -296,9 +297,7 @@ export async function searchByLocation(
       savedLocations: {
         some: {
           locationId,
-          // Only show users with public or unlisted saves
-          // (followers-only and private excluded for privacy)
-          visibility: { in: ["public", "unlisted"] },
+          ...visibleLocationSaves(currentUserId),
         },
       },
     },

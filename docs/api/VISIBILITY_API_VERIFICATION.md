@@ -1,356 +1,122 @@
-# Visibility System API Verification
+# Location Visibility
 
-**Date:** January 21, 2026  
-**Status:** ✅ CONFIRMED WORKING
+Location visibility is set on each saved location:
 
-## Summary
+| Value | Audience |
+| --- | --- |
+| `public` | Everyone, including signed-out visitors |
+| `private` | The save's owner only |
+| `following` | The owner and people the owner follows, when signed in |
 
-The visibility system is properly implemented and saves to the database. The API endpoint `/api/v1/locations/[id]/visibility` correctly updates the `visibility` field in the `UserSave` table.
+`following` is directional: if Alice follows Bob, Bob can see Alice's
+`following` saves; Alice cannot see Bob's unless Bob also follows Alice. Profile
+privacy and its `followers` option remain separate. The old account-wide
+`showSavedLocations` setting no longer controls saved locations.
 
-## Database Schema
+`PATCH /api/v1/locations/{userSaveId}/visibility` and
+`PATCH /api/locations/{locationId}` accept only the three values above.
+Old `unlisted` and `followers` values are rejected. Requests to change the
+removed account-wide setting return an explicit error rather than succeeding
+without changing access.
 
-### UserSave Model (Prisma Schema)
+## Optimistic concurrency
 
-```prisma
-model UserSave {
-  id             Int       @id @default(autoincrement())
-  userId         Int
-  locationId     Int
-  savedAt        DateTime  @default(now())
-  color          String?
-  isFavorite     Boolean   @default(false)
-  personalRating Float?
-  caption        String?
-  tags           Json?
-  visitedAt      DateTime?
-  visibility     String    @default("private")  // ✅ 'public', 'unlisted', 'private', 'followers'
-  location       Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+Each owner save response includes `userSave.visibilityVersion`, initially `0`.
+The profile save wrapper also includes `visibilityVersion`. Both visibility
+PATCH endpoints require a precondition whenever `visibility` is supplied:
 
-  @@unique([userId, locationId])
-  @@index([locationId])
-  @@index([visibility])  // ✅ Indexed for filtering
-  @@map("user_saves")
-}
+```json
+{ "visibility": "private", "expectedVisibilityVersion": 0 }
 ```
 
-**Key Points:**
-- ✅ Field exists: `visibility` (String)
-- ✅ Default value: `"private"`
-- ✅ Indexed for performance
-- ✅ Allows: 'public', 'private', 'followers', 'unlisted'
+For `PATCH /api/locations/{locationId}`, also send
+`"expectedUserSaveId": 123` using the returned `userSave.id`. It must be a positive
+JSON safe integer. Missing IDs return **428 `USER_SAVE_ID_REQUIRED`**, malformed
+IDs return **400 `INVALID_USER_SAVE_ID`**, and a different current save ID returns
+**409 `VISIBILITY_CONFLICT`** without persisting any metadata. This fences a
+delayed request from a deleted save against a replacement save starting at version
+`0`. The dedicated v1 visibility endpoint already fences identity by its save-ID
+path and does not require this additional body field. The web share dialog uses
+that dedicated endpoint; the general web update type requires both preconditions
+for explicit visibility changes.
 
-## API Endpoint
+The version must be a nonnegative JSON safe integer (not a string or `null`).
+Missing versions return **428 `VISIBILITY_VERSION_REQUIRED`**; malformed versions
+return **400 `INVALID_VISIBILITY_VERSION`**. A stale version returns
+**409 `VISIBILITY_CONFLICT`**, with a user-visible refresh/retry message.
+An exhausted PostgreSQL Int version (`2147483647`) also returns a controlled
+conflict rather than overflowing or wrapping.
+The conditional database update increments the version even for a same-value
+write. Replaying a request after a timeout cannot overwrite a newer choice.
+`PATCH /api/v1/locations/{userSaveId}/visibility` returns
+`{ "success": true, "visibility": "private", "visibilityVersion": 1 }`;
+the general location PATCH returns the updated version in `userSave`.
 
-### PATCH `/api/v1/locations/[id]/visibility`
+The general location PATCH commits its location metadata, save fields and photo
+changes in one transaction. A visibility conflict leaves all these fields
+unchanged. Metadata-only PATCH requests do not require or increment the version.
+`POST /api/locations` only creates new location/save records (no upsert); new
+saves start at version `0`, without a precondition, and honor explicit visibility.
+There are no other application visibility-write paths.
 
-**Location:** `/src/app/api/v1/locations/[id]/visibility/route.ts`
+On a conflict or uncertain timeout, do **not** automatically reapply the privacy
+change. On explicit user retry, refresh the save with
+`GET /api/locations/{userSaveId}`, display its current setting/version, and require
+the user to select/confirm a new change. The web share dialog follows this flow.
 
-**Implementation:**
+The friends feed includes public saves from users the viewer follows and
+`following` saves from users who follow the viewer. Viewer-specific location
+lists and photo metadata use `Cache-Control: private, no-store`. Pages and APIs
+validate the live session and active account before granting signed-in access.
+Signed-out location pages omit contact person, phone, entry point and permit
+details. The legacy `/shared/{locationId}` page and its metadata require at
+least one save visible to the viewer.
 
-```typescript
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const authResult = await requireAuth(req);
-    const { id } = await params;
-    const body = await req.json();
-    const { visibility } = body;
+Existing share URLs and unsigned ImageKit files are not capability-secure.
+Revocable links and signed images, including avatars and banners, are separate
+rollout phases. Do not enable ImageKit's unsigned-request restriction until
+those phases and the required iOS update are complete. A `Location` and its
+photos can also be shared by multiple saves, so a separate public save can
+expose shared location content; resolving that ownership issue is a follow-up.
 
-    // ✅ Validates visibility value
-    if (!visibility || !['public', 'private', 'followers'].includes(visibility)) {
-      return apiError('Invalid visibility value', 400);
-    }
+## Migration and deployment
 
-    // ✅ Gets UserSave record
-    const userSave = await prisma.userSave.findUnique({
-      where: { id: parseInt(id) },
-    });
+After the consolidation migration below, apply the **new**
+`20261202010000_visibility_optimistic_concurrency` migration. It adds
+`user_saves.visibilityVersion INTEGER NOT NULL DEFAULT 0` and a nonnegative
+CHECK constraint; existing saves initialize to `0`. It does not change visibility.
+Regenerate Prisma Client before building. Apply the migration before promoting
+the new server; coordinate web/iOS updates because legacy clients omitting the
+precondition now receive 428 instead of changing visibility. Prevent old server
+instances from accepting privacy writes during promotion: their unconditional
+writes do not increment the version and would bypass concurrency protection.
+Keep the column/constraint on code rollback, and disable privacy writes rather
+than restoring an old unconditional writer. All future visibility writers,
+including maintenance tools, must use conditional version checks/increments.
 
-    if (!userSave) {
-      return apiError('Location not found', 404);
-    }
+`20261202000000_consolidate_location_visibility` converts existing `unlisted`
+and `followers` saves to `private`, and adds a database check for the three
+supported values. In one transaction it locks the affected tables, rejects
+unknown values or account settings whose removal could broaden access, records
+the previous values of every changed save in
+`location_visibility_migration_backup`, checks the conversion count, and adds
+the constraint. The legacy account column remains for migration and rollback.
 
-    // ✅ Verifies ownership
-    if (userSave.userId !== user.id) {
-      return apiError('Forbidden', 403);
-    }
-
-    // ✅ Updates visibility in database
-    const updatedSave = await prisma.userSave.update({
-      where: { id: parseInt(id) },
-      data: { visibility },
-      select: { id: true, visibility: true },
-    });
-
-    return apiResponse({
-      success: true,
-      visibility: updatedSave.visibility,
-    });
-  } catch (error) {
-    console.error('Error updating visibility:', error);
-    return apiError('Failed to update visibility', 500);
-  }
-}
-```
-
-**Security:**
-- ✅ Authentication required
-- ✅ Ownership verification
-- ✅ Input validation
-- ✅ Proper error handling
-
-## TypeScript Types
-
-### UserSave Interface
-
-**Location:** `/src/types/location.ts`
-
-```typescript
-export interface UserSave {
-    id: number
-    userId: number
-    locationId: number
-    savedAt: Date
-    caption: string | null
-    tags: string[] | null
-    isFavorite: boolean
-    personalRating: number | null
-    visitedAt: Date | null
-    color: string | null
-    visibility: 'public' | 'private' | 'followers'  // ✅ Typed
-    location?: Location
-}
-```
-
-## ShareLocationDialog Component
-
-### Current Implementation
-
-**Location:** `/src/components/dialogs/ShareLocationDialog.tsx`
-
-**Visibility Options:**
-
-```typescript
-const visibilityOptions = [
-  {
-    value: 'public',
-    icon: Globe,
-    label: 'Public',
-    description: 'Everyone Can See This'
-  },
-  {
-    value: 'followers',
-    icon: Users,
-    label: 'Followers',
-    description: 'Only People You Follow'
-  },
-  {
-    value: 'private',
-    icon: Lock,
-    label: 'Private',
-    description: 'Only You Can See This'
-  }
-] as const;
-```
-
-**Update Handler:**
-
-```typescript
-const handleUpdateVisibility = async () => {
-  try {
-    const userSaveId = location.userSave?.id || location.id;
-    
-    const response = await fetch(`/api/v1/locations/${userSaveId}/visibility`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visibility }),
-    });
-
-    if (response.ok) {
-      toast.success(`Location visibility updated to ${visibility}`);
-      window.location.reload();  // Reloads to reflect changes
-      onOpenChange(false);
-    }
-  } catch (error) {
-    toast.error(errorMessage);
-  }
-};
-```
-
-**Features:**
-- ✅ Initializes from current visibility: `location.userSave?.visibility`
-- ✅ Validates before sending
-- ✅ Shows success/error toasts
-- ✅ Reloads page to reflect changes
-- ✅ Green highlight for selected option
-- ✅ Horizontal layout (50% active, 50% split between others)
-
-## Data Flow
-
-### 1. Initial Load
-
-```
-Map Page → Fetch UserSaves → Include visibility field → Display in dialog
-```
-
-### 2. Update Flow
-
-```
-User clicks option → Update local state → Click "Update Visibility" button
-  → POST /api/v1/locations/[id]/visibility
-  → Prisma updates user_saves.visibility
-  → Success response
-  → Page reloads
-  → Fresh data loaded with new visibility
-```
-
-### 3. Display Flow
-
-```
-UserSave.visibility → Dialog reads current value → Pre-selects option → Shows green
-```
-
-## Verification Steps
-
-### ✅ Confirmed Working
-
-1. **Database Schema**
-   - `visibility` field exists in `user_saves` table
-   - Default value is `'private'`
-   - Field is indexed
-
-2. **API Endpoint**
-   - Route exists at `/api/v1/locations/[id]/visibility/route.ts`
-   - Validates input ('public', 'private', 'followers')
-   - Updates database via Prisma
-   - Returns success response
-
-3. **Frontend Integration**
-   - ShareLocationDialog reads `location.userSave.visibility`
-   - Dialog shows current selection with green highlight
-   - Update button calls API
-   - Success toast shown
-   - Page reloads to reflect changes
-
-4. **Type Safety**
-   - TypeScript types match database schema
-   - `visibility: 'public' | 'private' | 'followers'`
-
-## Testing Recommendations
-
-### Manual Testing
-
-1. **Create a new location**
-   - Check default visibility is 'private'
-   - Verify in database: `SELECT visibility FROM user_saves WHERE id = ?`
-
-2. **Change visibility to 'public'**
-   - Open ShareLocationDialog
-   - Select "Public" option (should turn green)
-   - Click "Update Visibility"
-   - Check success toast
-   - Verify page reloads
-   - Open dialog again - should show "Public" selected
-
-3. **Change visibility to 'followers'**
-   - Select "Followers" option
-   - Update and verify
-
-4. **Change visibility to 'private'**
-   - Select "Private" option
-   - Update and verify
-
-### Database Verification
-
-```sql
--- Check a specific location's visibility
-SELECT id, user_id, location_id, visibility, saved_at 
-FROM user_saves 
-WHERE id = [user_save_id];
-
--- Check all visibilities for a user
-SELECT id, visibility, COUNT(*) as count
-FROM user_saves
-WHERE user_id = [user_id]
-GROUP BY visibility;
-
--- Verify index exists
-SELECT indexname, indexdef 
-FROM pg_indexes 
-WHERE tablename = 'user_saves' 
-AND indexname LIKE '%visibility%';
-```
-
-### API Testing
+Before deploying, run the read-only audit against the **intended** database:
 
 ```bash
-# Test update visibility
-curl -X PATCH 'http://localhost:3000/api/v1/locations/123/visibility' \
-  -H 'Content-Type: application/json' \
-  -H 'Cookie: session_token=...' \
-  -d '{"visibility": "public"}'
-
-# Expected response:
-{
-  "success": true,
-  "visibility": "public"
-}
+./node_modules/.bin/dotenv -e .env.local -- node scripts/audit-location-visibility.mjs
 ```
 
-## Known Issues
+The audit lists aggregate visibility and account-setting counts, and exits
+unsuccessfully if unknown values or potentially exposed saves exist. Resolve
+any reported cases before migration. The audit never changes data.
 
-### ⚠️ Potential Issue: API Response Missing Visibility
-
-**Issue:** The GET endpoint `/api/v1/users/[username]/locations` doesn't include `visibility` in the response.
-
-**File:** `/src/app/api/v1/users/[username]/locations/route.ts`
-
-**Current Response:**
-
-```typescript
-const formattedLocations = locations.map((save) => ({
-  id: save.id,
-  caption: save.caption,
-  savedAt: save.savedAt.toISOString(),
-  location: { ... },
-  // ❌ visibility field not included
-}));
-```
-
-**Impact:**
-- When fetching locations, visibility is NOT returned
-- Dialog may not pre-select correct option
-- Users may need to reload after first setting visibility
-
-**Recommendation:** Add visibility to response:
-
-```typescript
-const formattedLocations = locations.map((save) => ({
-  id: save.id,
-  caption: save.caption,
-  savedAt: save.savedAt.toISOString(),
-  visibility: save.visibility,  // ✅ Add this
-  location: { ... },
-}));
-```
-
-## Conclusion
-
-✅ **The visibility system is working correctly:**
-
-1. ✅ Database field exists and is indexed
-2. ✅ API endpoint validates and saves to database
-3. ✅ ShareLocationDialog reads and updates visibility
-4. ✅ TypeScript types are correct
-5. ✅ UI shows green highlight for selected option
-6. ⚠️ Consider adding visibility to GET response for better UX
-
-**Next Steps:**
-1. Test manually by changing visibility settings
-2. Verify in database that changes persist
-3. Consider adding visibility to GET /users/[username]/locations response
-4. Add unit tests for API endpoint
-5. Add E2E tests for dialog workflow
+**A push to `main` triggers the production migration automatically.** Before
+pushing, obtain approval, take and verify an independent database backup, audit
+production, and coordinate the database, server and iOS releases. In the gap
+between database migration and server promotion, old code or clients can attempt
+removed settings and receive errors; prevent old privacy-setting writes during
+the transition. The migration's backup table is a targeted rollback aid, not
+an independent database backup. Reconcile any changes made after migration
+before restoring old values; do not blindly overwrite newer visibility choices.

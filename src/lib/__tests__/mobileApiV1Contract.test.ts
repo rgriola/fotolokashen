@@ -133,6 +133,7 @@ const sampleUserLocationsResponse = {
       caption: "Loved this",
       savedAt: "2026-04-15T10:00:00.000Z",
       visibility: "public",
+      visibilityVersion: 0,
       location: {
         id: 42,
         placeId: "ChIJloc42",

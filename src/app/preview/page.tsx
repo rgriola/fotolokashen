@@ -93,6 +93,7 @@ export default function PreviewPage() {
               tags: string[] | null;
               color: string | null;
               visibility: string;
+              visibilityVersion: number;
               location: Location;
             }) => ({
               ...userSave.location,
@@ -108,6 +109,7 @@ export default function PreviewPage() {
                 tags: userSave.tags,
                 color: userSave.color,
                 visibility: userSave.visibility,
+                visibilityVersion: userSave.visibilityVersion,
               },
             }),
           );

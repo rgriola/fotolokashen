@@ -60,7 +60,7 @@ model User {
   profileVisibility            String                   @default("public") // public, followers, private
   showInSearch                 Boolean                  @default(true)
   showLocation                 Boolean                  @default(true)
-  showSavedLocations           String                   @default("public") // public, followers, private
+  showSavedLocations           String                   @default("public") // Legacy value retained for migration/rollback; location visibility is per save.
   allowFollowRequests          Boolean                  @default(true)
   // Onboarding Tracking
   onboardingCompleted          Boolean                  @default(false) @map("onboarding_completed")
@@ -184,13 +184,14 @@ model UserSave {
   caption        String? // User's personal caption/note for this location
   tags           Json?
   visitedAt      DateTime?
-  visibility     String    @default("private") // 'public', 'unlisted', 'private'
+  visibility     String    @default("private") // 'public', 'private', 'following'
+  visibilityVersion Int    @default(0)
   location       Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, locationId])
   @@index([locationId])
-  @@index([visibility]) // For filtering public/unlisted locations
+  @@index([visibility]) // For filtering visible locations
   // Hot path: GET /api/locations (own saves filtered by visibility, ordered by savedAt)
   @@index([userId, visibility, savedAt])
   // Hot path: /api/v1/locations/{public,friends} (visibility filter + savedAt ordering)
@@ -198,6 +199,14 @@ model UserSave {
   // Hot path: location detail / friends-on-map (lookup saves of a location filtered by visibility)
   @@index([locationId, visibility])
   @@map("user_saves")
+}
+
+model LocationVisibilityMigrationBackup {
+  userSaveId         Int      @id @map("user_save_id")
+  previousVisibility String   @map("previous_visibility")
+  backedUpAt         DateTime @default(now()) @map("backed_up_at")
+
+  @@map("location_visibility_migration_backup")
 }
 
 model Session {

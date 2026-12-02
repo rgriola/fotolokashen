@@ -1,5 +1,9 @@
 # Privacy Enforcement Implementation
 
+> Historical implementation notes: saved-location visibility is now per save.
+> The `showSavedLocations` gate described below has been removed. See
+> [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md) for current behavior.
+
 **Status**: ✅ Complete (Day 8 - Phase 2A)  
 **Date**: January 13, 2026  
 **Related**: [Privacy Settings](./PRIVACY_SETTINGS.md), [Day 8-9 Plan](../planning/PHASE_2A_DAY_8_9_PLAN.md)

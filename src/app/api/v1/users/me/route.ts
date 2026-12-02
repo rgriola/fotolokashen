@@ -47,7 +47,6 @@ export async function GET(request: NextRequest) {
         profileVisibility: true,
         showInSearch: true,
         showLocation: true,
-        showSavedLocations: true,
         allowFollowRequests: true,
         // Onboarding fields
         onboardingCompleted: true,
@@ -108,6 +107,14 @@ export async function PATCH(request: NextRequest) {
 
     const body = await request.json();
 
+    if ("showSavedLocations" in body) {
+      return apiError(
+        "Saved location visibility is now set per location. Update your app to change it.",
+        400,
+        "SETTING_REMOVED",
+      );
+    }
+
     // Define allowed fields for update
     const allowedFields = [
       "firstName",
@@ -124,7 +131,6 @@ export async function PATCH(request: NextRequest) {
       "profileVisibility",
       "showInSearch",
       "showLocation",
-      "showSavedLocations",
       "allowFollowRequests",
     ];
 
@@ -165,18 +171,6 @@ export async function PATCH(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "Invalid profileVisibility value" },
-        { status: 400 },
-      );
-    }
-
-    if (
-      updateData.showSavedLocations &&
-      !["public", "followers", "private"].includes(
-        updateData.showSavedLocations as string,
-      )
-    ) {
-      return NextResponse.json(
-        { error: "Invalid showSavedLocations value" },
         { status: 400 },
       );
     }
@@ -227,7 +221,6 @@ export async function PATCH(request: NextRequest) {
         profileVisibility: true,
         showInSearch: true,
         showLocation: true,
-        showSavedLocations: true,
         allowFollowRequests: true,
         updatedAt: true,
       },

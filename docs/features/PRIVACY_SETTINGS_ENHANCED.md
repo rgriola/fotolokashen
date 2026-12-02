@@ -1,5 +1,8 @@
 # Privacy Settings - Implementation Summary
 
+> Historical implementation notes: saved-location visibility is now set per
+> location. See [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
+
 **Date:** January 14, 2026  
 **Status:** ✅ FULLY IMPLEMENTED & ENHANCED
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
@@ -87,6 +88,14 @@ export async function POST(
       );
     }
 
+    const extensionByMimeType: Record<string, string> = {
+      "image/jpeg": "jpg",
+      "image/jpg": "jpg",
+      "image/png": "png",
+      "image/heic": "heic",
+      "image/heif": "heif",
+    };
+
     // Validate file size using global constant
     const maxSizeMB = FILE_SIZE_LIMITS.PHOTO;
     if (size && size > maxSizeMB * 1024 * 1024) {
@@ -94,9 +103,7 @@ export async function POST(
     }
 
     // Generate unique filename
-    const timestamp = Date.now();
-    const extension = filename.split(".").pop() || "jpg";
-    const serverFileName = `photo_${timestamp}.${extension}`;
+    const serverFileName = `photo_${randomUUID()}.${extensionByMimeType[mimeType.toLowerCase()]}`;
 
     // Create pending photo record in database
     const photo = await prisma.photo.create({

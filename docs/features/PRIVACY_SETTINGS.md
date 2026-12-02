@@ -1,5 +1,9 @@
 # Privacy & Visibility Settings
 
+> Historical implementation notes: the saved-location setting described below
+> has been removed. See [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md)
+> for current behavior.
+
 **Phase 2A - Day 7**: User privacy controls and visibility management
 
 ## Overview

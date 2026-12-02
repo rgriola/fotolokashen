@@ -1,5 +1,8 @@
 # Day 4 Testing Guide
 
+> Historical test instructions: do not run the legacy `unlisted` visibility
+> updates below. See [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
+
 ## Testing Checklist for Mobile APIs
 
 ### ✅ Prerequisites

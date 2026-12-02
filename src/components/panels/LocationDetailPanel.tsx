@@ -83,16 +83,17 @@ export function LocationDetailPanel({
       : DEFAULT_MARKER_COLOR);
 
   const getVisibilityIcon = () => {
-    const visibility = location.userSave?.visibility || "public";
+    const visibility = location.userSave?.visibility;
+    if (!visibility) return null;
     switch (visibility) {
       case "public":
         return <Globe className="w-3 h-3 ml-1.5" />;
       case "private":
         return <Lock className="w-3 h-3 ml-1.5" />;
-      case "followers":
+      case "following":
         return <Users className="w-3 h-3 ml-1.5" />;
       default:
-        return <Globe className="w-3 h-3 ml-1.5" />;
+        return <Lock className="w-3 h-3 ml-1.5" />;
     }
   };
 

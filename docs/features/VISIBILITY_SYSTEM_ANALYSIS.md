@@ -1,5 +1,8 @@
 # Location Visibility System - Analysis & Implementation Plan
 
+> Historical analysis, not the current visibility contract. See
+> [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
+
 ## Current State Analysis
 
 ### ✅ What Exists

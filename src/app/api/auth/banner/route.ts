@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
 import {
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
       // Upload to ImageKit
       const uploadResult = await uploadToImageKit({
         file: buffer,
-        fileName: `banner-${authResult.user.id}-${Date.now()}`,
+        fileName: `banner-${randomUUID()}`,
         folder: getImageKitFolder(`users/${authResult.user.id}/banners`),
         tags: ["banner", `user-${authResult.user.id}`],
       });

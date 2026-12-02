@@ -1,18 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { apiError } from "@/lib/api-middleware";
+import { apiError, authErrorResponse, requireAuth } from "@/lib/api-middleware";
 import { getPhotoVariants } from "@/lib/storage";
+import { visibleLocationSaves } from "@/lib/location-visibility";
 import { normalizeUsername } from "@/lib/username-utils";
 
 /**
  * GET /api/v1/users/:username/locations
- * Get paginated public locations for a user (mobile API)
+ * Get paginated locations visible to the current viewer.
  */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ username: string }> },
 ) {
   try {
+    const authResult = await requireAuth(request);
+    if (!authResult.authorized && authResult.status === 503) {
+      return authErrorResponse(authResult);
+    }
+    const viewerId = authResult.authorized
+      ? (authResult.user?.id ?? null)
+      : null;
     const { username } = await params;
     const cleanUsername = username.startsWith("@")
       ? username.slice(1)
@@ -42,20 +50,17 @@ export async function GET(
       return apiError("User not found", 404, "USER_NOT_FOUND");
     }
 
-    // Get total count (for pagination metadata)
+    const where = {
+      userId: user.id,
+      ...visibleLocationSaves(viewerId),
+    };
+
     const totalCount = await prisma.userSave.count({
-      where: {
-        userId: user.id,
-        visibility: "public",
-      },
+      where,
     });
 
-    // Fetch public locations
     const locations = await prisma.userSave.findMany({
-      where: {
-        userId: user.id,
-        visibility: "public",
-      },
+      where,
       include: {
         location: {
           include: {
@@ -79,6 +84,7 @@ export async function GET(
       caption: save.caption,
       savedAt: save.savedAt.toISOString(),
       visibility: save.visibility, // Added visibility field
+      visibilityVersion: save.visibilityVersion,
       location: {
         id: save.location.id,
         placeId: save.location.placeId,
@@ -116,10 +122,7 @@ export async function GET(
     };
 
     const response = NextResponse.json(responseData, { status: 200 });
-    response.headers.set(
-      "Cache-Control",
-      "public, s-maxage=30, stale-while-revalidate=60",
-    );
+    response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-API-Version", "1.0");
     response.headers.set("X-Total-Count", totalCount.toString());
     response.headers.set("X-Page", page.toString());

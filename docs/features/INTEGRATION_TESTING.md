@@ -1,5 +1,35 @@
 # Integration Testing Guide
 
+## Current visibility regression suite (PostgreSQL)
+
+`src/lib/__tests__/locationVisibility.integration.test.ts` exercises real
+PostgreSQL authorization and visibility concurrency, including both PATCH
+endpoints, timed-out replays, stale/out-of-order writes, simultaneous competing
+writes, missing/invalid version and save-identity preconditions, deleted/recreated
+version-0 saves, exhausted Int versions, creation at version 0, and transactional
+metadata rollback. It retains the Phase 2 privacy tests.
+
+Use an independently initialized **disposable** PostgreSQL database on loopback,
+named `fotolokashen_visibility_test`. Never use development/production databases.
+With that disposable server already running, substitute its user/port below:
+
+```bash
+DATABASE_URL=postgresql://TEST_USER@127.0.0.1:TEST_PORT/fotolokashen_visibility_test \
+  npx prisma migrate deploy
+npx prisma generate
+VISIBILITY_TEST_DATABASE_URL=postgresql://TEST_USER@127.0.0.1:TEST_PORT/fotolokashen_visibility_test \
+  npx vitest run src/lib/__tests__/locationVisibility.integration.test.ts \
+  'src/app/api/locations/[id]/route.test.ts' \
+  src/lib/__tests__/mobileApiV1Contract.test.ts
+```
+
+The integration suite skips without `VISIBILITY_TEST_DATABASE_URL` and refuses
+non-loopback hosts or other database names. Fixtures use random identifiers and
+are removed afterward; it never resets a database.
+
+> Historical test scenarios: saved-location visibility is now per save. See
+> [Location Visibility](../api/VISIBILITY_API_VERIFICATION.md).
+
 **Status**: ✅ Complete (Day 9 - Phase 2A)  
 **Date**: January 13, 2026  
 **Related**: [Privacy Enforcement](../features/PRIVACY_ENFORCEMENT.md), [Day 8-9 Plan](../planning/PHASE_2A_DAY_8_9_PLAN.md)

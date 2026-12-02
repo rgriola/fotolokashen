@@ -1,0 +1,65 @@
+import type { Prisma } from "@prisma/client";
+
+export function visibilityVersionError(value: unknown) {
+  if (value === undefined) {
+    return {
+      message: "Refresh this location before changing its visibility.",
+      status: 428,
+      code: "VISIBILITY_VERSION_REQUIRED",
+    };
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    return {
+      message: "expectedVisibilityVersion must be a nonnegative safe integer.",
+      status: 400,
+      code: "INVALID_VISIBILITY_VERSION",
+    };
+  }
+  return null;
+}
+
+export function visibilitySaveIdError(value: unknown) {
+  if (value === undefined) {
+    return {
+      message: "Refresh this saved location before changing its visibility.",
+      status: 428,
+      code: "USER_SAVE_ID_REQUIRED",
+    };
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return {
+      message: "expectedUserSaveId must be a positive safe integer.",
+      status: 400,
+      code: "INVALID_USER_SAVE_ID",
+    };
+  }
+  return null;
+}
+
+export class VisibilityConflictError extends Error {
+  constructor() {
+    super(
+      "Visibility changed since you loaded this location. Refresh and retry your change.",
+    );
+  }
+}
+
+// Keep the conditional write and returned version in the caller's transaction.
+export async function updateVersionedVisibility(
+  tx: Prisma.TransactionClient,
+  id: number,
+  userId: number,
+  expectedVisibilityVersion: number,
+  data: Prisma.UserSaveUpdateManyMutationInput,
+) {
+  // An exhausted Int version cannot be incremented, and larger versions cannot match.
+  if (expectedVisibilityVersion >= 2_147_483_647) {
+    throw new VisibilityConflictError();
+  }
+  const updated = await tx.userSave.updateMany({
+    where: { id, userId, visibilityVersion: expectedVisibilityVersion },
+    data: { ...data, visibilityVersion: { increment: 1 } },
+  });
+  if (updated.count !== 1) throw new VisibilityConflictError();
+  return tx.userSave.findUniqueOrThrow({ where: { id } });
+}

@@ -4,6 +4,13 @@ import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
 import { attachPhotoSizes, deleteFromImageKit } from "@/lib/storage";
+import { isLocationVisibility } from "@/lib/location-visibility";
+import {
+  visibilityVersionError,
+  visibilitySaveIdError,
+  VisibilityConflictError,
+  updateVersionedVisibility,
+} from "@/lib/visibility-concurrency";
 
 /**
  * GET /api/locations/[id]
@@ -108,6 +115,33 @@ export async function PATCH(
     const id = parseInt(idParam);
     const body = await request.json();
 
+    if (
+      body.visibility !== undefined &&
+      !isLocationVisibility(body.visibility)
+    ) {
+      return apiError("Invalid visibility value", 400, "INVALID_VISIBILITY");
+    }
+    if (body.visibility !== undefined) {
+      const versionError = visibilityVersionError(
+        body.expectedVisibilityVersion,
+      );
+      if (versionError) {
+        return apiError(
+          versionError.message,
+          versionError.status,
+          versionError.code,
+        );
+      }
+      const saveIdError = visibilitySaveIdError(body.expectedUserSaveId);
+      if (saveIdError) {
+        return apiError(
+          saveIdError.message,
+          saveIdError.status,
+          saveIdError.code,
+        );
+      }
+    }
+
     // Get the location
     const location = await prisma.location.findUnique({
       where: { id },
@@ -126,90 +160,6 @@ export async function PATCH(
       );
     }
 
-    // Update location with audit trail
-    const updatedLocation = await prisma.location.update({
-      where: { id },
-      data: {
-        // Basic info
-        ...(body.name && { name: sanitizeUserInput(body.name) }),
-        ...(body.address && { address: sanitizeUserInput(body.address) }),
-        ...(body.type && { type: body.type }),
-        ...(body.rating !== undefined && { rating: body.rating }),
-        // Address components
-        ...(body.street !== undefined && {
-          street: sanitizeUserInput(body.street),
-        }),
-        ...(body.number !== undefined && {
-          number: sanitizeUserInput(body.number),
-        }),
-        ...(body.city !== undefined && { city: sanitizeUserInput(body.city) }),
-        ...(body.state !== undefined && {
-          state: sanitizeUserInput(body.state),
-        }),
-        ...(body.zipcode !== undefined && {
-          zipcode: sanitizeUserInput(body.zipcode),
-        }),
-        // Production details
-        ...(body.productionDate !== undefined && {
-          productionDate: body.productionDate
-            ? new Date(body.productionDate)
-            : null,
-        }),
-        ...(body.productionNotes !== undefined && {
-          productionNotes: sanitizeUserInput(body.productionNotes),
-        }),
-        ...(body.entryPoint !== undefined && {
-          entryPoint: sanitizeUserInput(body.entryPoint),
-        }),
-        ...(body.parking !== undefined && {
-          parking: sanitizeUserInput(body.parking),
-        }),
-        ...(body.access !== undefined && {
-          access: sanitizeUserInput(body.access),
-        }),
-        ...(body.indoorOutdoor !== undefined && {
-          indoorOutdoor: body.indoorOutdoor,
-        }),
-        // Location details (free-text notes from iOS CreateLocationView)
-        ...(body.details !== undefined && {
-          details: body.details
-            ? sanitizeUserInput(body.details).slice(0, 500)
-            : null,
-        }),
-        // Metadata
-        ...(body.isPermanent !== undefined && {
-          isPermanent: body.isPermanent,
-        }),
-        // Location group: pass groupId to link, null to unlink
-        ...(body.groupId !== undefined && { groupId: body.groupId }),
-        // Audit trail
-        lastModifiedBy: user.id,
-        lastModifiedAt: new Date(),
-      },
-      include: {
-        creator: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-        lastModifier: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
-    });
-
-    // Update UserSave fields if provided
-    let userSave = null;
     const hasUserSaveUpdates =
       body.tags !== undefined ||
       body.isFavorite !== undefined ||
@@ -217,28 +167,119 @@ export async function PATCH(
       body.color !== undefined ||
       body.visibility !== undefined ||
       body.caption !== undefined;
+    const existingUserSave = hasUserSaveUpdates
+      ? await prisma.userSave.findFirst({
+          where: { userId: user.id, locationId: id },
+        })
+      : null;
+    if (body.visibility !== undefined && !existingUserSave) {
+      return apiError("Saved location not found", 404, "NOT_FOUND");
+    }
+    if (
+      body.visibility !== undefined &&
+      existingUserSave?.id !== body.expectedUserSaveId
+    ) {
+      throw new VisibilityConflictError();
+    }
 
-    if (hasUserSaveUpdates) {
-      // Find user's save for this location
-      const existingUserSave = await prisma.userSave.findFirst({
-        where: {
-          userId: user.id,
-          locationId: id,
+    const result = await prisma.$transaction(async (tx) => {
+      // All metadata and photos must roll back if the visibility precondition fails.
+      await tx.location.update({
+        where: { id },
+        data: {
+          // Basic info
+          ...(body.name && { name: sanitizeUserInput(body.name) }),
+          ...(body.address && { address: sanitizeUserInput(body.address) }),
+          ...(body.type && { type: body.type }),
+          ...(body.rating !== undefined && { rating: body.rating }),
+          // Address components
+          ...(body.street !== undefined && {
+            street: sanitizeUserInput(body.street),
+          }),
+          ...(body.number !== undefined && {
+            number: sanitizeUserInput(body.number),
+          }),
+          ...(body.city !== undefined && {
+            city: sanitizeUserInput(body.city),
+          }),
+          ...(body.state !== undefined && {
+            state: sanitizeUserInput(body.state),
+          }),
+          ...(body.zipcode !== undefined && {
+            zipcode: sanitizeUserInput(body.zipcode),
+          }),
+          // Production details
+          ...(body.productionDate !== undefined && {
+            productionDate: body.productionDate
+              ? new Date(body.productionDate)
+              : null,
+          }),
+          ...(body.productionNotes !== undefined && {
+            productionNotes: sanitizeUserInput(body.productionNotes),
+          }),
+          ...(body.entryPoint !== undefined && {
+            entryPoint: sanitizeUserInput(body.entryPoint),
+          }),
+          ...(body.parking !== undefined && {
+            parking: sanitizeUserInput(body.parking),
+          }),
+          ...(body.access !== undefined && {
+            access: sanitizeUserInput(body.access),
+          }),
+          ...(body.indoorOutdoor !== undefined && {
+            indoorOutdoor: body.indoorOutdoor,
+          }),
+          // Location details (free-text notes from iOS CreateLocationView)
+          ...(body.details !== undefined && {
+            details: body.details
+              ? sanitizeUserInput(body.details).slice(0, 500)
+              : null,
+          }),
+          // Metadata
+          ...(body.isPermanent !== undefined && {
+            isPermanent: body.isPermanent,
+          }),
+          // Location group: pass groupId to link, null to unlink
+          ...(body.groupId !== undefined && { groupId: body.groupId }),
+          // Audit trail
+          lastModifiedBy: user.id,
+          lastModifiedAt: new Date(),
+        },
+        include: {
+          creator: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          lastModifier: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
         },
       });
 
-      if (process.env.NODE_ENV !== "production") {
-        console.log("[PATCH /api/locations] UserSave lookup:", {
-          userId: user.id,
-          locationId: id,
-          found: !!existingUserSave,
-        });
-      }
+      // Update UserSave fields if provided
+      let userSave = null;
+      if (hasUserSaveUpdates) {
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[PATCH /api/locations] UserSave lookup:", {
+            userId: user.id,
+            locationId: id,
+            found: !!existingUserSave,
+          });
+        }
 
-      if (existingUserSave) {
-        userSave = await prisma.userSave.update({
-          where: { id: existingUserSave.id },
-          data: {
+        if (existingUserSave) {
+          const data = {
             ...(body.tags !== undefined && {
               tags: body.tags ? sanitizeArray(body.tags) : body.tags,
             }),
@@ -255,128 +296,147 @@ export async function PATCH(
             ...(body.caption !== undefined && {
               caption: sanitizeUserInput(body.caption),
             }),
-          },
-        });
-        if (process.env.NODE_ENV !== "production") {
-          console.log("[PATCH /api/locations] UserSave updated:", {
-            id: userSave.id,
-          });
-        }
-      } else {
-        console.error(
-          "[PATCH /api/locations] UserSave NOT FOUND for userId:",
-          user.id,
-          "locationId:",
-          id,
-        );
-      }
-    }
-
-    // Handle photo updates if provided
-    if (body.photos && Array.isArray(body.photos)) {
-      // Separate new photos from existing photos
-      const newPhotos = body.photos.filter((photo: any) => !photo.id);
-      const existingPhotos = body.photos.filter((photo: any) => photo.id);
-
-      // Update existing photos (caption, isPrimary, etc.)
-      for (const photo of existingPhotos) {
-        await prisma.photo.update({
-          where: { id: photo.id },
-          data: {
-            caption: photo.caption ? sanitizeUserInput(photo.caption) : null,
-            isPrimary: photo.isPrimary || false,
-          },
-        });
-      }
-
-      // Create new photos
-      if (newPhotos.length > 0) {
-        // Dedupe: drop entries with the same imagekitFileId within the payload
-        // AND drop any that already exist on this location (e.g. client retried).
-        const seenFileIds = new Set<string>();
-        const candidates = newPhotos.filter((photo: any) => {
-          const fileId: string | undefined = photo?.imagekitFileId;
-          if (!fileId) return false;
-          if (seenFileIds.has(fileId)) return false;
-          seenFileIds.add(fileId);
-          return true;
-        });
-
-        let photosToCreate = candidates;
-        if (candidates.length > 0) {
-          const existing = await prisma.photo.findMany({
-            where: {
-              locationId: location.id,
-              imagekitFileId: {
-                in: candidates.map((p: any) => p.imagekitFileId),
-              },
-            },
-            select: { imagekitFileId: true },
-          });
-          const existingIds = new Set(existing.map((p) => p.imagekitFileId));
-          photosToCreate = candidates.filter(
-            (p: any) => !existingIds.has(p.imagekitFileId),
+          };
+          userSave =
+            body.visibility !== undefined
+              ? await updateVersionedVisibility(
+                  tx,
+                  body.expectedUserSaveId,
+                  user.id,
+                  body.expectedVisibilityVersion,
+                  data,
+                )
+              : await tx.userSave.update({
+                  where: { id: existingUserSave.id },
+                  data,
+                });
+          if (process.env.NODE_ENV !== "production") {
+            console.log("[PATCH /api/locations] UserSave updated:", {
+              id: userSave.id,
+            });
+          }
+        } else {
+          console.error(
+            "[PATCH /api/locations] UserSave NOT FOUND for userId:",
+            user.id,
+            "locationId:",
+            id,
           );
         }
+      }
 
-        if (photosToCreate.length > 0) {
-          await prisma.photo.createMany({
-            data: photosToCreate.map((photo: any, index: number) => ({
-              locationId: location.id, // Link to user's specific location
-              placeId: location.placeId,
-              userId: user.id,
-              imagekitFileId: photo.imagekitFileId,
-              imagekitFilePath: photo.imagekitFilePath,
-              originalFilename: photo.originalFilename,
-              fileSize: photo.fileSize,
-              mimeType: photo.mimeType,
-              width: photo.width,
-              height: photo.height,
-              isPrimary:
-                index === 0 && body.photos.length === photosToCreate.length, // Only set primary if all submitted photos are new uniques
+      // Handle photo updates if provided
+      if (body.photos && Array.isArray(body.photos)) {
+        // Separate new photos from existing photos
+        const newPhotos = body.photos.filter((photo: any) => !photo.id);
+        const existingPhotos = body.photos.filter((photo: any) => photo.id);
+
+        // Update existing photos (caption, isPrimary, etc.)
+        for (const photo of existingPhotos) {
+          await tx.photo.update({
+            where: { id: photo.id },
+            data: {
               caption: photo.caption ? sanitizeUserInput(photo.caption) : null,
-            })),
+              isPrimary: photo.isPrimary || false,
+            },
           });
         }
+
+        // Create new photos
+        if (newPhotos.length > 0) {
+          // Dedupe: drop entries with the same imagekitFileId within the payload
+          // AND drop any that already exist on this location (e.g. client retried).
+          const seenFileIds = new Set<string>();
+          const candidates = newPhotos.filter((photo: any) => {
+            const fileId: string | undefined = photo?.imagekitFileId;
+            if (!fileId) return false;
+            if (seenFileIds.has(fileId)) return false;
+            seenFileIds.add(fileId);
+            return true;
+          });
+
+          let photosToCreate = candidates;
+          if (candidates.length > 0) {
+            const existing = await tx.photo.findMany({
+              where: {
+                locationId: location.id,
+                imagekitFileId: {
+                  in: candidates.map((p: any) => p.imagekitFileId),
+                },
+              },
+              select: { imagekitFileId: true },
+            });
+            const existingIds = new Set(existing.map((p) => p.imagekitFileId));
+            photosToCreate = candidates.filter(
+              (p: any) => !existingIds.has(p.imagekitFileId),
+            );
+          }
+
+          if (photosToCreate.length > 0) {
+            await tx.photo.createMany({
+              data: photosToCreate.map((photo: any, index: number) => ({
+                locationId: location.id, // Link to user's specific location
+                placeId: location.placeId,
+                userId: user.id,
+                imagekitFileId: photo.imagekitFileId,
+                imagekitFilePath: photo.imagekitFilePath,
+                originalFilename: photo.originalFilename,
+                fileSize: photo.fileSize,
+                mimeType: photo.mimeType,
+                width: photo.width,
+                height: photo.height,
+                isPrimary:
+                  index === 0 && body.photos.length === photosToCreate.length, // Only set primary if all submitted photos are new uniques
+                caption: photo.caption
+                  ? sanitizeUserInput(photo.caption)
+                  : null,
+              })),
+            });
+          }
+        }
       }
-    }
 
-    // Fetch updated location with photos to return
-    const finalLocation = await prisma.location.findUnique({
-      where: { id },
-      include: {
-        creator: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            firstName: true,
-            lastName: true,
+      // Fetch updated location with photos to return
+      const finalLocation = await tx.location.findUnique({
+        where: { id },
+        include: {
+          creator: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          lastModifier: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
           },
         },
-        lastModifier: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
-    });
+      });
 
-    // Fetch photos separately (Photo model uses placeId, not locationId FK)
-    const photos = await prisma.photo.findMany({
-      where: { placeId: location.placeId },
-      orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
-    });
+      // Fetch photos separately (Photo model uses placeId, not locationId FK)
+      const photos = await tx.photo.findMany({
+        where: { placeId: location.placeId },
+        orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
+      });
 
-    return apiResponse({
-      location: { ...finalLocation, photos: photos.map(attachPhotoSizes) },
-      userSave,
+      return {
+        location: { ...finalLocation, photos: photos.map(attachPhotoSizes) },
+        userSave,
+      };
     });
+    return apiResponse(result);
   } catch (error: any) {
+    if (error instanceof VisibilityConflictError) {
+      return apiError(error.message, 409, "VISIBILITY_CONFLICT");
+    }
     if (error.message === "UNAUTHORIZED") {
       return apiError("Authentication required", 401, "UNAUTHORIZED");
     }

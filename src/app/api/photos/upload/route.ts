@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
 import { uploadToImageKit, getPhotoVariants } from "@/lib/storage";
@@ -261,19 +262,19 @@ export async function POST(request: NextRequest) {
     switch (uploadType) {
       case "avatar":
         uploadFolder = FOLDER_PATHS.userAvatars(user.id);
-        fileName = `avatar-${user.id}-${Date.now()}.jpg`;
+        fileName = `avatar-${randomUUID()}.jpg`;
         break;
       case "banner":
         uploadFolder = FOLDER_PATHS.userAvatars(user.id).replace(
           "/avatars",
           "/banners",
         );
-        fileName = `banner-${user.id}-${Date.now()}.jpg`;
+        fileName = `banner-${randomUUID()}.jpg`;
         break;
       case "location":
       default:
         uploadFolder = FOLDER_PATHS.userPhotos(user.id);
-        fileName = `photo-${Date.now()}-${file.name.replace(/\s+/g, "-").replace(/\.[^/.]+$/, "")}.jpg`;
+        fileName = `photo-${randomUUID()}.jpg`;
     }
 
     // 10. Upload to ImageKit (with processed buffer)

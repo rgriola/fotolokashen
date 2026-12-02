@@ -1,11 +1,15 @@
 # Privacy Settings Guide
 
-**Last Updated:** January 13, 2026  
+**Last Updated:** December 2, 2026
+
 **For:** fotolokashen Users
 
 ## 📖 Overview
 
-fotolokashen gives you complete control over your privacy. This guide explains each privacy setting, what it does, and who can see what based on your choices.
+This guide explains profile privacy and who can view each saved location.
+Location photos currently use unsigned URLs, and shared location records may
+also appear through another person's public save. Avoid sharing sensitive
+images until those protections are updated.
 
 ## 🔒 Privacy Settings Explained
 
@@ -78,44 +82,18 @@ User searches for "John Smith"
 
 ### 3. Saved Locations Privacy
 
-**What it controls:** Who can see your saved locations on your profile
+Choose visibility separately for each saved location:
 
-**Options:**
-- **Public** (Default) - Everyone can see your saved locations
-- **Followers** - Only your followers can see your saved locations
-- **Private** - Only you can see your saved locations
+- **Public** - Anyone can view it, including visitors who are signed out.
+- **Private** - Only you can view your save.
+- **People I Follow** - You and people you follow can view your save. They must
+  be signed in.
 
-**What people see:**
-
-| Setting | Not Following | Following You | You (Owner) |
-|---------|--------------|--------------|-------------|
-| Public | All public locations | All public locations | All locations |
-| Followers | Privacy message | All public locations | All locations |
-| Private | Privacy message | Privacy message | All locations |
-
-**Privacy message shows:**
-```
-🔒 Saved Locations are Private
-[For Followers setting]: Follow @yourname to see their saved locations
-[For Private setting]: @yourname's saved locations are private
-```
-
-**How it works:**
-- This setting only affects the locations section on your profile
-- Individual location visibility (public/private per location) is separate
-- When set to "Followers", only public locations are shown to followers
-- When set to "Private", even you see your locations on the profile (but can access via /locations page)
-
-**Example:**
-You have 50 saved locations (30 public, 20 private):
-- **Public setting:** Others see your 30 public locations on your profile
-- **Followers setting:** Followers see your 30 public locations, others see privacy message
-- **Private setting:** Nobody sees locations on your profile, only you can via /locations page
-
-**Best for:**
-- **Public:** Share your favorite places with everyone
-- **Followers:** Share with your network only
-- **Private:** Keep your locations completely private
+For example, if you follow Alex, Alex can see your People I Follow locations.
+Alex following you does not grant access unless you also follow Alex.
+New saves default to Private. There is no account-wide saved-locations setting.
+Profile visibility is separate: making your profile private does not make
+your public saves private.
 
 ---
 
@@ -166,7 +144,7 @@ You have 50 saved locations (30 public, 20 private):
 **Important notes:**
 - Disabling this doesn't remove existing followers (they stay followers)
 - You can still follow other people when this is disabled
-- Existing followers retain access to followers-only content
+- Existing followers retain access to followers-only profiles
 
 **Best for:**
 - **Enabled:** Want to grow your network, accept new followers
@@ -182,12 +160,13 @@ For users who want complete privacy:
 ```
 ✅ Profile Visibility: Private
 ☐ Show in Search Results: Disabled
-✅ Saved Locations: Private
+✅ Set each saved location to Private
 ☐ Show Location on Profile: Disabled
 ☐ Allow Follow Requests: Disabled
 ```
 
-**Result:** Nobody can see your profile, find you in search, see your locations, know your location, or follow you.
+**Result:** Your profile and saves have the most restrictive settings. See the
+photo and shared-location limitations above.
 
 ---
 
@@ -197,7 +176,7 @@ For users who want maximum visibility:
 ```
 ✅ Profile Visibility: Public
 ✅ Show in Search Results: Enabled
-✅ Saved Locations: Public
+✅ Set selected saved locations to Public
 ✅ Show Location on Profile: Enabled
 ✅ Allow Follow Requests: Enabled
 ```
@@ -207,17 +186,19 @@ For users who want maximum visibility:
 ---
 
 ### Selective Sharing (Recommended)
-For users who want some privacy but still share with followers:
+For users who want to share a profile with followers and locations with people they follow:
 
 ```
 ✅ Profile Visibility: Followers
 ✅ Show in Search Results: Enabled
-✅ Saved Locations: Followers
+✅ Set selected saved locations to People I Follow
 ☐ Show Location on Profile: Disabled
 ✅ Allow Follow Requests: Enabled
 ```
 
-**Result:** Anyone can find you and follow you, but only followers see your profile and saved locations. Your location is private.
+**Result:** Followers can see your profile. People you follow can see those
+saved locations when signed in, even if they do not follow you. Your profile
+city and country are hidden.
 
 ---
 
@@ -227,12 +208,13 @@ For users who want to be found but control access:
 ```
 ✅ Profile Visibility: Followers
 ☐ Show in Search Results: Disabled
-✅ Saved Locations: Followers
+✅ Set selected saved locations to People I Follow
 ☐ Show Location on Profile: Disabled
 ✅ Allow Follow Requests: Enabled
 ```
 
-**Result:** You're not searchable, but people with your direct link can follow you. Only followers see your content.
+**Result:** People with your direct link can follow you. Followers can see your
+profile; people you follow can see the selected saves when signed in.
 
 ---
 
@@ -243,21 +225,23 @@ For users who want to be found but control access:
 3. **Go to Profile Settings** or visit `/profile`
 4. **Scroll to the Privacy section**
 5. **Adjust settings** as desired
-6. **Changes take effect immediately** (no save button needed)
+6. **Save Changes**
+7. To change a saved location, open its sharing controls, select a visibility,
+   and update it
 
-## 🔄 Privacy Changes Take Effect Immediately
+## 🔄 When Privacy Changes Take Effect
 
-When you change a privacy setting, the new rules apply instantly:
+After you save a privacy setting, the new rules apply to subsequent requests:
 
 **Example 1: Making profile private**
 - You change Profile Visibility from "Public" to "Private"
 - Someone viewing your profile right now will need to refresh
 - After refresh, they see the privacy message (unless they're you)
 
-**Example 2: Removing follower access to locations**
-- You change Saved Locations from "Followers" to "Private"
-- Followers viewing your profile see the privacy message immediately
-- Their access is revoked in real-time
+**Example 2: Removing access to a saved location**
+- You change the location from "People I Follow" to "Private"
+- Other people can no longer access that save after refreshing
+- Previously obtained unsigned image URLs may still work
 
 **Example 3: Someone unfollows you**
 - You have Profile Visibility set to "Followers"
@@ -272,7 +256,8 @@ When you change a privacy setting, the new rules apply instantly:
 No, fotolokashen doesn't track profile views. This is for user privacy.
 
 ### If I make my profile private, can people still find my locations on the map?
-No. Your locations are only visible to people who meet your privacy settings. Private profiles mean private content.
+Yes, if a saved location is Public. Profile visibility and each saved location's
+visibility are separate.
 
 ### What happens to my existing followers if I disable "Allow Follow Requests"?
 They remain your followers. This setting only prevents NEW people from following you.
@@ -281,7 +266,8 @@ They remain your followers. This setting only prevents NEW people from following
 Currently, no. But you can make your profile private, which hides it from everyone including followers.
 
 ### If my profile is "Followers-only", can followers see my private locations?
-No. Location visibility (public/private per location) is separate from profile privacy. Followers see your public locations only.
+No. Private saves are owner-only. Followers can see People I Follow saves only
+if you also follow them.
 
 ### Can I block specific users?
 Not yet. This feature is planned for a future update. For now, use privacy settings to control access.
@@ -289,11 +275,8 @@ Not yet. This feature is planned for a future update. For now, use privacy setti
 ### Does "Show in Search Results" affect Google search?
 No. This only affects the in-app user search. Your profile may still appear in Google if it's public.
 
-### What's the difference between "Saved Locations: Private" and making individual locations private?
-- **Saved Locations: Private** - Hides the locations section from your profile
-- **Individual location privacy** - Controls whether each location is visible in your saved locations
-
-You can combine both for maximum privacy.
+### Is there an account-wide saved-locations privacy setting?
+No. Set the visibility of each saved location individually.
 
 ### If I set everything to private, why would I use the app?
 You can still:
@@ -312,15 +295,15 @@ Privacy settings let you use the app as a personal tool without social features.
 
 2. **Start private, open up later** - If unsure, start with more privacy and relax settings as needed
 
-3. **Be selective with follows** - Only follow people you trust if you have followers-only content
+3. **Be selective with follows** - People you follow can view your People I Follow saves
 
 4. **Check what others see** - View your profile in an incognito window to see what others see
 
-5. **Individual location privacy** - Even with public saved locations setting, you can make specific locations private
+5. **Individual location privacy** - Review the visibility of each saved location
 
 6. **Share your direct link carefully** - Even with search disabled, anyone with `/@yourname` can access your profile (subject to visibility settings)
 
-7. **Understand public vs. followers** - "Followers" setting requires people to follow AND be logged in to see content
+7. **Understand the direction** - Profile Followers means people who follow you; People I Follow means people you follow
 
 ---
 

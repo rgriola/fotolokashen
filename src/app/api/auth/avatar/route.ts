@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
 import { uploadToImageKit, deleteFromImageKit } from "@/lib/storage";
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
       // Upload to ImageKit
       const uploadResult = await uploadToImageKit({
         file: buffer,
-        fileName: `avatar-${authResult.user.id}-${Date.now()}`,
+        fileName: `avatar-${randomUUID()}`,
         folder: FOLDER_PATHS.userAvatars(authResult.user.id),
         tags: ["avatar", `user-${authResult.user.id}`],
       });
