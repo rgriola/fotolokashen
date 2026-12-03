@@ -1,5 +1,14 @@
 # This is my thoughts and notepad for creating prompts. You may read it to understand my tbinking. This file is not-canonicle, rather it helps me work out our process
 
+
+```bash
+git fetch origin
+git branch -m main backup/main-before-sync
+git switch -c main --track origin/main
+git status
+```
+
+
 July 26, 2026
 
 **_ Issue _**
