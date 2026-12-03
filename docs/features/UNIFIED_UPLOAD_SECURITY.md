@@ -24,6 +24,9 @@
 - In-flight direct confirmations use authoritative storage metadata, verify the
   uploader's photo folder, and fetch signed originals with bounded downloads.
   The client-provided URL is never fetched.
+- Every photo-record creation route checks ImageKit's authoritative file ID,
+  path, image type, and uploader-specific photo folder before saving the
+  reference. Client-supplied paths that differ from storage are rejected.
 - `/api/photos/upload` re-encodes all supported inputs as JPEG, applying
   orientation and removing embedded EXIF/XMP, even for small JPEGs. Separately
   submitted metadata remains available for database storage. Existing files,
@@ -185,7 +188,9 @@ Image files are stored without embedded metadata, so EXIF must reach the
 4. **Stored in database**: every photo-saving route (`POST /api/locations`,
    `PUT /api/locations/[id]`, `POST /api/photos`, and iOS association via
    `POST /api/locations/[id]/photos`) validates and saves GPS, date, camera,
-   lens and exposure fields through `photoExifFromRecord`.
+   lens and exposure fields through `photoExifFromRecord`. Before saving,
+   routes also verify the file ID and exact path against ImageKit and require
+   the file to be an image in the authenticated uploader's photo folder.
 5. **Sanitized server-side**: text is stripped of markup and capped, numbers
    are range-checked, and invalid values are dropped.
 

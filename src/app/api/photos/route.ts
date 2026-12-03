@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 
 /**
  * GET /api/photos?locationId=xxx
@@ -120,6 +121,15 @@ export async function POST(request: NextRequest) {
 
     if (!location) {
       return apiError("Location not found or access denied", 404, "NOT_FOUND");
+    }
+
+    if (
+      !(await photoUploadsBelongToUser(
+        [{ fileId: imagekitFileId, filePath: imagekitFilePath }],
+        user.id,
+      ))
+    ) {
+      return apiError("Uploaded photo is invalid", 400, "INVALID_PHOTO_UPLOAD");
     }
 
     // Create photo record linked to user's specific location

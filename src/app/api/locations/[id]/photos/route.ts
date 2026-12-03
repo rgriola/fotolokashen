@@ -10,6 +10,7 @@ import { getImageKitUrl, getPhotoVariants } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 
 /**
  * GET /api/locations/[id]/photos
@@ -183,6 +184,10 @@ export async function POST(
     // Validate required fields
     if (!fileId || !filePath || !url) {
       return apiError("Missing required fields: fileId, filePath, url", 400);
+    }
+
+    if (!(await photoUploadsBelongToUser([{ fileId, filePath }], user.id))) {
+      return apiError("Uploaded photo is invalid", 400, "INVALID_PHOTO_UPLOAD");
     }
 
     // Create photo record
