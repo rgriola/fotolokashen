@@ -3,7 +3,14 @@ import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
 import { uploadToImageKit, getPhotoVariants } from "@/lib/storage";
 import { scanFile } from "@/lib/virus-scan";
-import { sanitizeText } from "@/lib/sanitize";
+import {
+  emptyPhotoExif,
+  extractEmbeddedPhotoExif,
+  mergePhotoExif,
+  normalizeUploadMetadata,
+  toUploadResponseMetadata,
+  type UploadResponseMetadata,
+} from "@/lib/photo-exif";
 import { FILE_SIZE_LIMITS, FOLDER_PATHS } from "@/lib/constants/upload";
 import prisma from "@/lib/prisma";
 import sharp from "sharp";
@@ -156,36 +163,26 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Photo Upload] ✅ File clean: ${file.name}`);
 
-    // 8. Process image: Compression & format conversion
-    let processedBuffer: Buffer = buffer;
-    let finalMimeType = file.type;
+    const embeddedMetadata =
+      uploadType === "location"
+        ? extractEmbeddedPhotoExif(buffer)
+        : Promise.resolve(emptyPhotoExif());
 
-    // Convert HEIC/TIFF to JPEG for web compatibility
-    const needsConversion =
-      file.type.includes("heic") ||
-      file.type.includes("heif") ||
-      file.type.includes("tiff");
-
-    if (needsConversion) {
-      console.log(`[Photo Upload] Converting ${file.type} to JPEG...`);
-      try {
-        // Convert to JPEG, preserve dimensions
-        processedBuffer = await sharp(buffer)
-          .jpeg({ quality: 90 }) // High quality for initial conversion
-          .toBuffer();
-
-        finalMimeType = "image/jpeg";
-        console.log(
-          `[Photo Upload] ✅ Converted to JPEG (${(processedBuffer.length / 1024).toFixed(2)} KB)`,
-        );
-      } catch (error) {
-        console.error(`[Photo Upload] Conversion failed:`, error);
-        return apiError(
-          "Failed to process image format",
-          500,
-          "CONVERSION_ERROR",
-        );
-      }
+    // Apply orientation before stripping embedded metadata, including GPS.
+    let processedBuffer: Buffer;
+    const finalMimeType = "image/jpeg";
+    try {
+      processedBuffer = await sharp(buffer)
+        .rotate()
+        .jpeg({ quality: 90 })
+        .toBuffer();
+    } catch (error) {
+      console.error(`[Photo Upload] Conversion failed:`, error);
+      return apiError(
+        "Failed to process image format",
+        500,
+        "CONVERSION_ERROR",
+      );
     }
 
     // Compress if needed to meet size targets
@@ -308,73 +305,22 @@ export async function POST(request: NextRequest) {
       `[Photo Upload] ✅ Upload successful: ${uploadResult.filePath}`,
     );
 
-    // 11. Sanitize metadata (for location photos with GPS/EXIF data)
-    let sanitizedMetadata = null;
+    // 11. Preserve EXIF as database fields: client values first, then values
+    // read from the original file before it was stripped.
+    let sanitizedMetadata: UploadResponseMetadata | null = null;
 
-    if (metadataJson && uploadType === "location") {
-      try {
-        const metadata = JSON.parse(metadataJson);
-
-        // Sanitize all text fields that go to database
-        sanitizedMetadata = {
-          // GPS data (numbers - safe)
-          hasGPS: Boolean(metadata.hasGPS),
-          gpsLatitude: typeof metadata.lat === "number" ? metadata.lat : null,
-          gpsLongitude: typeof metadata.lng === "number" ? metadata.lng : null,
-          gpsAltitude:
-            typeof metadata.altitude === "number" ? metadata.altitude : null,
-
-          // Date (convert to ISO string)
-          dateTaken: metadata.dateTaken
-            ? new Date(metadata.dateTaken).toISOString()
-            : null,
-
-          // Camera info (SANITIZE - can contain malicious strings)
-          cameraMake: metadata.camera?.make
-            ? sanitizeText(metadata.camera.make)
-            : null,
-          cameraModel: metadata.camera?.model
-            ? sanitizeText(metadata.camera.model)
-            : null,
-          lensMake: metadata.lens?.make
-            ? sanitizeText(metadata.lens.make)
-            : null,
-          lensModel: metadata.lens?.model
-            ? sanitizeText(metadata.lens.model)
-            : null,
-
-          // Numeric values (safe, but validate type)
-          iso: typeof metadata.iso === "number" ? metadata.iso : null,
-          orientation:
-            typeof metadata.orientation === "number"
-              ? metadata.orientation
-              : null,
-
-          // String values (SANITIZE)
-          focalLength: metadata.focalLength
-            ? sanitizeText(metadata.focalLength)
-            : null,
-          aperture: metadata.aperture ? sanitizeText(metadata.aperture) : null,
-          exposureTime: metadata.exposureTime
-            ? sanitizeText(metadata.exposureTime)
-            : null,
-          exposureMode: metadata.exposureMode
-            ? sanitizeText(metadata.exposureMode)
-            : null,
-          whiteBalance: metadata.whiteBalance
-            ? sanitizeText(metadata.whiteBalance)
-            : null,
-          flash: metadata.flash ? sanitizeText(metadata.flash) : null,
-          colorSpace: metadata.colorSpace
-            ? sanitizeText(metadata.colorSpace)
-            : null,
-        };
-
-        console.log(`[Photo Upload] Metadata sanitized for ${file.name}`);
-      } catch (error) {
-        console.error(`[Photo Upload] Failed to parse metadata:`, error);
-        // Continue without metadata rather than failing upload
+    if (uploadType === "location") {
+      let clientMetadata = emptyPhotoExif();
+      if (metadataJson) {
+        try {
+          clientMetadata = normalizeUploadMetadata(JSON.parse(metadataJson));
+        } catch (error) {
+          console.error(`[Photo Upload] Failed to parse metadata:`, error);
+        }
       }
+      sanitizedMetadata = toUploadResponseMetadata(
+        mergePhotoExif(clientMetadata, await embeddedMetadata),
+      );
     }
 
     // 12. Return upload result

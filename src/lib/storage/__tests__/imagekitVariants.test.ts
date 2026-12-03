@@ -1,7 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import ImageKit from "imagekit";
 import {
   getPhotoVariants,
   attachPhotoSizes,
+  getSignedOriginalUrl,
+  getStorageFileDetails,
   IMAGEKIT_URL_ENDPOINT,
 } from "@/lib/storage";
 
@@ -84,5 +87,114 @@ describe("attachPhotoSizes", () => {
     };
     attachPhotoSizes(photo);
     expect(Object.prototype.hasOwnProperty.call(photo, "sizes")).toBe(false);
+  });
+});
+
+describe("getSignedOriginalUrl", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("generates an expiring signature for the original file", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
+    const url = new URL(
+      getSignedOriginalUrl("/development/users/4/photos/test.jpg", 60),
+    );
+
+    expect(url.pathname).toContain("/development/users/4/photos/test.jpg");
+    expect(url.searchParams.get("ik-t")).toBe(
+      String(Date.parse("2026-01-01T00:00:00.000Z") / 1000 + 60),
+    );
+    expect(url.searchParams.get("ik-s")).toMatch(/^[a-f0-9]{40}$/);
+    expect(url.searchParams.has("tr")).toBe(false);
+  });
+
+  it("uses the one-hour photo lifetime by default", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
+    const url = new URL(
+      getSignedOriginalUrl("/development/users/4/photos/test.jpg"),
+    );
+
+    expect(url.searchParams.get("ik-t")).toBe(
+      String(Date.parse("2026-01-01T00:00:00.000Z") / 1000 + 60 * 60),
+    );
+  });
+
+  it.each([0, -1, 0.5])("rejects a non-expiring lifetime (%s)", (lifetime) => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    expect(() =>
+      getSignedOriginalUrl("/development/users/4/photos/test.jpg", lifetime),
+    ).toThrow("Invalid file path or signed URL lifetime");
+  });
+
+  it("fails explicitly when the signing key is missing", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "");
+    expect(() =>
+      getSignedOriginalUrl("/development/users/4/photos/test.jpg"),
+    ).toThrow("ImageKit private key is required");
+  });
+});
+
+describe("getStorageFileDetails", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the storage provider's canonical file details", async () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.spyOn(ImageKit.prototype, "getFileDetails").mockResolvedValue({
+      fileId: "test-file",
+      filePath: "/development/users/4/photos/test.jpg",
+      fileType: "image",
+      size: 8,
+    } as never);
+
+    await expect(getStorageFileDetails("test-file")).resolves.toEqual({
+      fileId: "test-file",
+      filePath: "/development/users/4/photos/test.jpg",
+      fileType: "image",
+      size: 8,
+    });
+  });
+
+  it("does not accept metadata for a different file ID", async () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.spyOn(ImageKit.prototype, "getFileDetails").mockResolvedValue({
+      fileId: "different-file",
+      filePath: "/development/users/4/photos/test.jpg",
+      fileType: "image",
+      size: 8,
+    } as never);
+
+    await expect(getStorageFileDetails("test-file")).rejects.toThrow(
+      "Storage returned invalid file details",
+    );
+  });
+
+  it("distinguishes a missing file from a storage outage", async () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    const getDetails = vi.spyOn(ImageKit.prototype, "getFileDetails");
+    getDetails.mockRejectedValueOnce({
+      $ResponseMetadata: { statusCode: 404 },
+    });
+    await expect(getStorageFileDetails("missing-file")).resolves.toBeNull();
+
+    getDetails.mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(getStorageFileDetails("test-file")).rejects.toThrow(
+      "storage unavailable",
+    );
   });
 });

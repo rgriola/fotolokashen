@@ -16,6 +16,7 @@ import type {
 } from "@/types/photo-cache";
 import { FILE_SIZE_LIMITS, PHOTO_LIMITS } from "@/lib/constants/upload";
 import { needsConversion, convertToJpeg } from "@/lib/image-converter";
+import { photoExifFromUploadMetadata } from "@/lib/photo-exif-payload";
 
 interface UsePhotoCacheManagerOptions {
   maxPhotos?: number;
@@ -339,6 +340,7 @@ export function usePhotoCacheManager(
         url: uploadData.upload.url,
         isPrimary: cachedPhoto.isPrimary,
         caption: cachedPhoto.caption,
+        ...photoExifFromUploadMetadata(uploadData.metadata),
       };
     },
     [],

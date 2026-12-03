@@ -4,6 +4,8 @@
  * Types for managing photos in browser cache before uploading to ImageKit
  */
 
+import type { PhotoExifPayload } from "@/lib/photo-exif-payload";
+
 export interface CachedPhoto {
   // Unique identifier for this cached photo
   id: string;
@@ -34,7 +36,7 @@ export interface CachedPhoto {
   url?: string;
 }
 
-export interface UploadedPhotoData {
+export interface UploadedPhotoData extends PhotoExifPayload {
   imagekitFileId: string;
   imagekitFilePath: string;
   originalFilename: string;

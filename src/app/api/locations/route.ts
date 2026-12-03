@@ -10,6 +10,7 @@ import {
 import { VALIDATION_CONFIG } from "@/lib/validation-config";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachPhotoSizes } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
@@ -440,45 +441,8 @@ export async function POST(request: NextRequest) {
               height: photo.height,
               isPrimary: index === 0,
               caption: photo.caption || null,
-              // GPS/EXIF metadata (SANITIZED for defense-in-depth)
-              gpsLatitude: photo.gpsLatitude || null,
-              gpsLongitude: photo.gpsLongitude || null,
-              gpsAltitude: photo.gpsAltitude || null,
-              hasGpsData: photo.hasGpsData || false,
-              cameraMake: photo.cameraMake
-                ? sanitizeUserInput(photo.cameraMake)
-                : null,
-              cameraModel: photo.cameraModel
-                ? sanitizeUserInput(photo.cameraModel)
-                : null,
-              lensMake: photo.lensMake
-                ? sanitizeUserInput(photo.lensMake)
-                : null,
-              lensModel: photo.lensModel
-                ? sanitizeUserInput(photo.lensModel)
-                : null,
-              dateTaken: photo.dateTaken ? new Date(photo.dateTaken) : null,
-              iso: photo.iso || null,
-              focalLength: photo.focalLength
-                ? sanitizeUserInput(photo.focalLength)
-                : null,
-              aperture: photo.aperture
-                ? sanitizeUserInput(photo.aperture)
-                : null,
-              shutterSpeed: photo.shutterSpeed
-                ? sanitizeUserInput(photo.shutterSpeed)
-                : null,
-              exposureMode: photo.exposureMode
-                ? sanitizeUserInput(photo.exposureMode)
-                : null,
-              whiteBalance: photo.whiteBalance
-                ? sanitizeUserInput(photo.whiteBalance)
-                : null,
-              flash: photo.flash ? sanitizeUserInput(photo.flash) : null,
-              orientation: photo.orientation || null,
-              colorSpace: photo.colorSpace
-                ? sanitizeUserInput(photo.colorSpace)
-                : null,
+              // GPS/EXIF metadata (validated and sanitized)
+              ...photoExifFromRecord(photo),
               uploadSource: photo.uploadSource || "manual",
             })),
           });

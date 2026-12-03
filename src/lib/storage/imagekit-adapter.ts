@@ -13,8 +13,7 @@ import type {
   StorageAdapter,
   StorageUploadResult,
   StorageDeleteResult,
-  SignedUploadParams,
-  StorageAuthParams,
+  StorageFileDetails,
 } from "./types";
 
 // ImageKit URL Endpoint - reads from environment variable
@@ -113,9 +112,29 @@ export function getSignedPhotoUrl(
   const imagekit = getImageKitInstance();
   return imagekit.url({
     path: filePath.startsWith("/") ? filePath : `/${filePath}`,
-    transformation: [
-      { width: 1200, height: 800, crop: "at_max", quality: 85 },
-    ],
+    transformation: [{ width: 1200, height: 800, crop: "at_max", quality: 85 }],
+    signed: true,
+    expireSeconds,
+  });
+}
+
+/** Sign an original stored file for a server-side scan or authorized delivery. */
+export function getSignedOriginalUrl(
+  filePath: string,
+  expireSeconds = 60 * 60,
+): string {
+  if (!process.env.IMAGEKIT_PRIVATE_KEY) {
+    throw new Error("ImageKit private key is required to sign photo URLs");
+  }
+  if (
+    !filePath.startsWith("/") ||
+    !Number.isInteger(expireSeconds) ||
+    expireSeconds <= 0
+  ) {
+    throw new Error("Invalid file path or signed URL lifetime");
+  }
+  return getImageKitInstance().url({
+    path: filePath,
     signed: true,
     expireSeconds,
   });
@@ -289,6 +308,40 @@ function isStorageNotFound(error: unknown): boolean {
   );
 }
 
+/** Read the canonical path and size from storage rather than from a client. */
+export async function getStorageFileDetails(
+  fileId: string,
+): Promise<StorageFileDetails | null> {
+  try {
+    const result: unknown = await getImageKitInstance().getFileDetails(fileId);
+    if (
+      typeof result !== "object" ||
+      result === null ||
+      !("fileId" in result) ||
+      result.fileId !== fileId ||
+      !("filePath" in result) ||
+      typeof result.filePath !== "string" ||
+      !("fileType" in result) ||
+      typeof result.fileType !== "string" ||
+      !("size" in result) ||
+      typeof result.size !== "number" ||
+      !Number.isSafeInteger(result.size) ||
+      result.size <= 0
+    ) {
+      throw new Error("Storage returned invalid file details");
+    }
+    return {
+      fileId,
+      filePath: result.filePath,
+      fileType: result.fileType,
+      size: result.size,
+    };
+  } catch (error) {
+    if (isStorageNotFound(error)) return null;
+    throw error;
+  }
+}
+
 export async function requestStoragePurge(url: string): Promise<string> {
   const result = await getImageKitInstance().purgeCache(url);
   if (typeof result.requestId !== "string" || !result.requestId) {
@@ -307,61 +360,6 @@ export async function getStoragePurgeStatus(
 }
 
 /**
- * Generate signed upload parameters for ImageKit
- * SERVER-SIDE ONLY
- *
- * Returns authentication parameters that allow a mobile client to upload
- * directly to ImageKit with a time-limited signature (5 minutes)
- */
-export async function generateSignedUploadUrl({
-  folder,
-  fileName,
-}: {
-  folder: string;
-  fileName: string;
-}): Promise<SignedUploadParams> {
-  try {
-    const imagekit = getImageKitInstance();
-
-    // Generate authentication parameters from ImageKit SDK
-    const authParams = imagekit.getAuthenticationParameters();
-
-    return {
-      uploadUrl: "https://upload.imagekit.io/api/v1/files/upload",
-      uploadToken: authParams.token,
-      signature: authParams.signature,
-      expire: authParams.expire,
-      fileName,
-      folder: getImageKitFolder(folder),
-      publicKey: process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY || "",
-    };
-  } catch (error: unknown) {
-    console.error("ImageKit signed URL generation error:", error);
-    throw new Error(
-      error instanceof Error ? error.message : "Failed to generate upload URL",
-    );
-  }
-}
-
-/**
- * Generate raw ImageKit client-authentication parameters for direct
- * browser-to-CDN uploads (no folder/fileName binding).
- * SERVER-SIDE ONLY.
- */
-export function getImageKitAuthParams(): StorageAuthParams {
-  const imagekit = getImageKitInstance();
-  const authParams = imagekit.getAuthenticationParameters();
-
-  return {
-    token: authParams.token,
-    signature: authParams.signature,
-    expire: authParams.expire,
-    publicKey: process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY || "",
-    urlEndpoint: IMAGEKIT_URL_ENDPOINT,
-  };
-}
-
-/**
  * ImageKit implementation of the vendor-neutral `StorageAdapter` contract.
  * Prefer importing the named functions above for now (matches existing call
  * sites); use this object when code wants to depend on the `StorageAdapter`
@@ -375,6 +373,4 @@ export const imagekitAdapter: StorageAdapter = {
     getImageKitUrl(filePath, transformations),
   getPhotoUrl: (filePath, variant) => getPhotoUrl(filePath, variant),
   getPhotoVariants: (filePath) => getPhotoVariants(filePath),
-  generateSignedUploadUrl: (params) => generateSignedUploadUrl(params),
-  getAuthParams: () => getImageKitAuthParams(),
 };
