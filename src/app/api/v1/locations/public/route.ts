@@ -8,7 +8,7 @@ import {
   USER_SUMMARY_SELECT,
   authErrorResponse,
 } from "@/lib/api-middleware";
-import { attachPhotoSizes } from "@/lib/storage";
+import { getSignedPhotoVariants } from "@/lib/storage";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
@@ -149,17 +149,22 @@ export async function GET(request: NextRequest) {
       caption: save.caption ?? null,
       tags: save.tags ?? [],
       savedAt: save.savedAt ? save.savedAt.toISOString() : null,
-      photos: save.location.photos.map(attachPhotoSizes),
+      photos: save.location.photos.map((photo) => ({
+        ...photo,
+        sizes: getSignedPhotoVariants(photo.imagekitFilePath),
+      })),
       user: save.user,
     }));
 
-    return apiResponse({
+    const response = apiResponse({
       locations: flatLocations,
       total: flatLocations.length,
       limit: limit,
       hasMore: hasMore,
       nextCursor: nextCursor,
     });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: unknown) {
     console.error("Error fetching public locations:", error);
     return apiError("Failed to fetch public locations", 500, "FETCH_ERROR");

@@ -3,11 +3,12 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { getPhotoUrl } from "@/lib/storage";
+import type { PhotoSizes } from "@/lib/storage";
 
 interface LocationPhoto {
   id: number;
   imagekitFilePath: string;
+  sizes: PhotoSizes | null;
   isPrimary: boolean;
   caption?: string;
 }
@@ -152,7 +153,8 @@ export function UserLocationsGrid({
           const mapImageUrl = hasValidCoords
             ? `https://maps.googleapis.com/maps/api/staticmap?center=${save.location.latitude},${save.location.longitude}&zoom=16&size=600x400&scale=2&maptype=roadmap&markers=color:red%7C${save.location.latitude},${save.location.longitude}&key=${googleMapsApiKey}`
             : "";
-          const hasValidPhoto = save.location.photos[0]?.imagekitFilePath;
+          const photoSizes = save.location.photos[0]?.sizes;
+          const photoUrl = photoSizes?.card;
 
           return (
             <div
@@ -160,15 +162,13 @@ export function UserLocationsGrid({
               className="block bg-card rounded-lg border overflow-hidden"
             >
               {/* Location Image */}
-              {hasValidPhoto ? (
+              {photoUrl ? (
                 <div className="relative w-full h-48 bg-muted">
                   <Image
-                    src={getPhotoUrl(
-                      save.location.photos[0].imagekitFilePath,
-                      "card",
-                    )}
+                    src={photoUrl}
                     alt={save.location.name}
                     fill
+                    unoptimized
                     sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                     className="object-cover"
                   />

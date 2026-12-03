@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
-import { attachPhotoSizes, deleteFromImageKit } from "@/lib/storage";
+import { attachSignedPhotoUrls, deleteFromImageKit } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
   visibilityVersionError,
@@ -86,11 +86,13 @@ export async function GET(
       ...userSave,
       location: {
         ...userSave.location,
-        photos: userSave.location.photos.map(attachPhotoSizes),
+        photos: userSave.location.photos.map(attachSignedPhotoUrls),
       },
     };
 
-    return apiResponse({ userSave: userSaveWithSizes });
+    const response = apiResponse({ userSave: userSaveWithSizes });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: any) {
     if (error.message === "UNAUTHORIZED") {
       return apiError("Authentication required", 401, "UNAUTHORIZED");
@@ -475,11 +477,16 @@ export async function PATCH(
       });
 
       return {
-        location: { ...finalLocation, photos: photos.map(attachPhotoSizes) },
+        location: {
+          ...finalLocation,
+          photos: photos.map(attachSignedPhotoUrls),
+        },
         userSave,
       };
     });
-    return apiResponse(result);
+    const response = apiResponse(result);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: any) {
     if (error instanceof VisibilityConflictError) {
       return apiError(error.message, 409, "VISIBILITY_CONFLICT");

@@ -6,7 +6,7 @@ import {
   authErrorResponse,
   requireAuth,
 } from "@/lib/api-middleware";
-import { getImageKitUrl, getPhotoVariants } from "@/lib/storage";
+import { attachSignedPhotoUrls } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
@@ -91,20 +91,8 @@ export async function GET(
 
     // Format photos with URLs
     const formattedPhotos = photos.map((photo) => ({
-      id: photo.id,
-      imagekitFilePath: photo.imagekitFilePath,
-      url: getImageKitUrl(photo.imagekitFilePath),
-      thumbnailUrl: `${getImageKitUrl(photo.imagekitFilePath)}?tr=w-400,h-400,c-at_max,fo-auto,q-80`,
-      sizes: getPhotoVariants(photo.imagekitFilePath),
-      caption: photo.caption,
-      width: photo.width,
-      height: photo.height,
+      ...attachSignedPhotoUrls(photo),
       uploadedAt: photo.uploadedAt.toISOString(),
-      gpsLatitude: photo.gpsLatitude,
-      gpsLongitude: photo.gpsLongitude,
-      isPrimary: photo.isPrimary,
-      fileSize: photo.fileSize,
-      mimeType: photo.mimeType,
     }));
 
     const totalPages = Math.ceil(total / limit);
@@ -177,8 +165,7 @@ export async function POST(
 
     // Parse request body
     const body = await request.json();
-    const { fileId, filePath, url, thumbnailUrl, width, height, caption } =
-      body;
+    const { fileId, filePath, url, width, height, caption } = body;
     const exif = photoExifFromRecord(body);
 
     // Validate required fields
@@ -208,25 +195,23 @@ export async function POST(
     });
 
     // Format response
-    const formattedPhoto = {
+    const formattedPhoto = attachSignedPhotoUrls({
       id: photo.id,
       imagekitFilePath: photo.imagekitFilePath,
-      url: url,
-      thumbnailUrl:
-        thumbnailUrl || `${url}?tr=w-400,h-400,c-at_max,fo-auto,q-80`,
-      sizes: getPhotoVariants(photo.imagekitFilePath),
       caption: photo.caption,
       width: photo.width,
       height: photo.height,
-      uploadedAt: photo.uploadedAt.toISOString(),
+      uploadedAt: photo.uploadedAt,
       gpsLatitude: photo.gpsLatitude,
       gpsLongitude: photo.gpsLongitude,
       isPrimary: photo.isPrimary,
       fileSize: photo.fileSize,
       mimeType: photo.mimeType,
-    };
+    });
 
-    return apiResponse(formattedPhoto, 201);
+    const response = apiResponse(formattedPhoto, 201);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) {
     console.error("Create photo error:", error);
     return apiError("Failed to create photo", 500);

@@ -96,7 +96,7 @@ Used in: `/api/v1/users/{username}/locations`, `/api/v1/locations/public`, `/api
       "imagekitFilePath": string,
       "isPrimary": boolean,
       "caption": string | null,
-      "sizes": {              // Pre-computed ImageKit URL variants (additive, may be null if filePath missing)
+      "sizes": {              // Signed ImageKit variants; each expires after one hour
         "thumbnail": string,  // 200x200 — grids, avatars, marker thumbs
         "card": string,       // 400x300 — list rows, location cards
         "gallery": string,    // 1200x800 — detail view, lightbox
@@ -107,6 +107,11 @@ Used in: `/api/v1/users/{username}/locations`, `/api/v1/locations/public`, `/api
   ]
 }
 ```
+
+Photo URLs are signed by the server and expire after one hour. API responses
+containing signed photo URLs use `Cache-Control: private, no-store`; clients
+must request fresh location data after an image URL expires. Do not construct
+ImageKit delivery URLs from `imagekitFilePath`.
 
 ### Social Location Object (User's Public Profile)
 

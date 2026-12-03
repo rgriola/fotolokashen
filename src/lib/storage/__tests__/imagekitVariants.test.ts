@@ -3,9 +3,14 @@ import ImageKit from "imagekit";
 import {
   getPhotoVariants,
   attachPhotoSizes,
+  getSignedPhotoUrl,
+  getSignedPhotoVariants,
+  getSignedPhotoUrlExpiresAt,
+  attachSignedPhotoUrls,
   getSignedOriginalUrl,
   getStorageFileDetails,
   IMAGEKIT_URL_ENDPOINT,
+  PHOTO_URL_TTL_SECONDS,
 } from "@/lib/storage";
 
 describe("getPhotoVariants", () => {
@@ -141,6 +146,99 @@ describe("getSignedOriginalUrl", () => {
     expect(() =>
       getSignedOriginalUrl("/development/users/4/photos/test.jpg"),
     ).toThrow("ImageKit private key is required");
+  });
+});
+
+describe("signed photo URLs", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("signs each standard variant for the configured one-hour lifetime", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
+    const sizes = getSignedPhotoVariants(
+      "/development/users/4/photos/test.jpg",
+    )!;
+
+    expect(PHOTO_URL_TTL_SECONDS).toBe(60 * 60);
+    expect(Object.keys(sizes).sort()).toEqual(
+      ["card", "full", "gallery", "og", "thumbnail"].sort(),
+    );
+    const expectedWidths: Record<keyof typeof sizes, string> = {
+      thumbnail: "w-200",
+      card: "w-400",
+      gallery: "w-1200",
+      full: "w-1600",
+      og: "w-1200",
+    };
+    for (const [variant, value] of Object.entries(sizes)) {
+      const url = new URL(value);
+      expect(url.pathname).toContain("/development/users/4/photos/test.jpg");
+      expect(url.searchParams.get("ik-t")).toBe(
+        String(Date.parse("2026-01-01T00:00:00.000Z") / 1000 + 60 * 60),
+      );
+      expect(url.searchParams.get("ik-s")).toMatch(/^[a-f0-9]{40}$/);
+      expect(url.pathname).toContain(
+        expectedWidths[variant as keyof typeof expectedWidths],
+      );
+      expect(url.pathname).toContain("fo-auto");
+    }
+
+    const galleryUrl = new URL(getSignedPhotoUrl("/test.jpg", 60));
+    expect(galleryUrl.searchParams.get("ik-t")).toBe(
+      String(Date.parse("2026-01-01T00:00:00.000Z") / 1000 + 60),
+    );
+    expect(galleryUrl.searchParams.get("ik-s")).toMatch(/^[a-f0-9]{40}$/);
+  });
+
+  it("attaches signed URLs without dropping photo fields", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
+    vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
+    const photo = {
+      id: 42,
+      imagekitFilePath: "/development/users/4/photos/test.jpg",
+      isPrimary: true,
+    };
+    const result = attachSignedPhotoUrls(photo);
+
+    expect(result.id).toBe(42);
+    expect(result.isPrimary).toBe(true);
+    expect(new URL(result.url!).searchParams.has("ik-s")).toBe(true);
+    expect(new URL(result.thumbnailUrl!).searchParams.has("ik-s")).toBe(true);
+    expect(result.sizes?.gallery).toContain("ik-s=");
+    expect(result.signedUrlExpiresAt).toBe("2026-01-01T01:00:00.000Z");
+    expect(photo).not.toHaveProperty("url");
+  });
+
+  it("returns null URL fields when the photo path is missing", () => {
+    const result = attachSignedPhotoUrls({ id: 1, imagekitFilePath: "" });
+
+    expect(result.url).toBeNull();
+    expect(result.thumbnailUrl).toBeNull();
+    expect(result.sizes).toBeNull();
+    expect(result.signedUrlExpiresAt).toBeNull();
+  });
+
+  it("fails explicitly when the signing key is missing", () => {
+    vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "");
+
+    expect(() => getSignedPhotoVariants("/test.jpg")).toThrow(
+      "ImageKit private key is required",
+    );
+  });
+
+  it("rejects URLs without a valid signed expiry", () => {
+    expect(() =>
+      getSignedPhotoUrlExpiresAt("https://example.test/photo.jpg"),
+    ).toThrow("Signed photo URL is missing a valid expiry");
   });
 });
 

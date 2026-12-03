@@ -31,11 +31,13 @@ import {
 // --- Fixtures (mirror real serializer output) -------------------------------
 
 const sampleSizes = {
-  thumbnail: "https://ik.example/path?tr=w-200,h-200",
-  card: "https://ik.example/path?tr=w-400,h-300",
-  gallery: "https://ik.example/path?tr=w-1200,h-800",
-  full: "https://ik.example/path?tr=w-1600",
-  og: "https://ik.example/path?tr=w-1200,h-630",
+  thumbnail:
+    "https://ik.example/tr:w-200,h-200,c-at_max,fo-auto,q-80/path?ik-t=1776600000&ik-s=signature",
+  card: "https://ik.example/tr:w-400,h-300,c-at_max,fo-auto,q-80/path?ik-t=1776600000&ik-s=signature",
+  gallery:
+    "https://ik.example/tr:w-1200,h-800,c-at_max,fo-auto,q-85/path?ik-t=1776600000&ik-s=signature",
+  full: "https://ik.example/tr:w-1600,fo-auto,q-90/path?ik-t=1776600000&ik-s=signature",
+  og: "https://ik.example/tr:w-1200,h-630,c-at_max,fo-auto,q-80/path?ik-t=1776600000&ik-s=signature",
 };
 
 const sampleUserSummary = {
@@ -177,6 +179,12 @@ describe("Mobile API v1 — schema contract", () => {
     expect(() => photoSizesSchema.parse(sampleSizes)).not.toThrow();
     expect(() =>
       photoSizesSchema.parse({ ...sampleSizes, extra: "x" }),
+    ).toThrow();
+    expect(() =>
+      photoSizesSchema.parse({
+        ...sampleSizes,
+        gallery: "https://ik.example/tr:w-1200,h-800/path",
+      }),
     ).toThrow();
   });
 

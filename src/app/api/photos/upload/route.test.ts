@@ -16,6 +16,17 @@ vi.mock("@/lib/api-middleware", () => ({
 vi.mock("@/lib/storage", () => ({
   uploadToImageKit: vi.fn(),
   getPhotoVariants: vi.fn().mockReturnValue(null),
+  getSignedOriginalUrl: vi.fn().mockReturnValue("https://example.test/signed"),
+  getSignedPhotoVariants: vi.fn().mockReturnValue({
+    thumbnail: "https://example.test/thumbnail",
+    card: "https://example.test/card",
+    gallery: "https://example.test/gallery",
+    full: "https://example.test/full",
+    og: "https://example.test/og",
+  }),
+  getSignedPhotoUrlExpiresAt: vi
+    .fn()
+    .mockReturnValue("2026-01-01T01:00:00.000Z"),
 }));
 
 vi.mock("@/lib/virus-scan", () => ({
@@ -113,12 +124,18 @@ describe("server-mediated photo upload metadata", () => {
       expect(metadata.xmp).toBeUndefined();
       expect(await exifr.gps(uploaded)).toBeUndefined();
       expect([metadata.width, metadata.height]).toEqual([4, 8]);
+      const uploadResponse = await response.json();
       if (uploadType === "location") {
-        expect((await response.json()).metadata).toMatchObject({
+        expect(uploadResponse.metadata).toMatchObject({
           hasGPS: true,
           gpsLatitude: 37,
           gpsLongitude: -122,
         });
+        expect(uploadResponse.upload.url).toBe("https://example.test/signed");
+        expect(uploadResponse.signedUrlExpiresAt).not.toBeNull();
+      } else {
+        expect(uploadResponse.upload.url).toBe("https://example.test/test.jpg");
+        expect(uploadResponse.signedUrlExpiresAt).toBeNull();
       }
     },
   );

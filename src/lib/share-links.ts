@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import prisma from "@/lib/prisma";
-import { getSignedPhotoUrl } from "@/lib/storage/imagekit-adapter";
+import {
+  getSignedPhotoUrl,
+  PHOTO_URL_TTL_SECONDS,
+} from "@/lib/storage/imagekit-adapter";
 
 export const SHARE_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const SHARE_PHOTO_TTL_SECONDS = 60 * 60;
+export const SHARE_PHOTO_TTL_SECONDS = PHOTO_URL_TTL_SECONDS;
 
 const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiError, authErrorResponse, requireAuth } from "@/lib/api-middleware";
-import { getPhotoVariants } from "@/lib/storage";
+import { getSignedPhotoVariants } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import { normalizeUsername } from "@/lib/username-utils";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
@@ -109,7 +109,7 @@ export async function GET(
           imagekitFilePath: photo.imagekitFilePath,
           isPrimary: photo.isPrimary,
           caption: photo.caption,
-          sizes: getPhotoVariants(photo.imagekitFilePath),
+          sizes: getSignedPhotoVariants(photo.imagekitFilePath),
         })),
       },
     }));

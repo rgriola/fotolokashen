@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
-import { getPhotoUrl } from "@/lib/storage";
+import { getSignedPhotoVariants } from "@/lib/storage";
 import { getPageViewerId } from "@/lib/page-auth";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import Image from "next/image";
@@ -10,6 +10,8 @@ import Link from "next/link";
 
 // Get Google Maps API key for static images
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
+
+export const dynamic = "force-dynamic";
 
 interface UserLocationsPageProps {
   params: Promise<{ username: string }>;
@@ -159,12 +161,14 @@ export default async function UserLocationsPage({
                       {save.location.photos[0] ? (
                         <div className="relative w-full h-48 bg-muted">
                           <Image
-                            src={getPhotoUrl(
-                              save.location.photos[0].imagekitFilePath,
-                              "card",
-                            )}
+                            src={
+                              getSignedPhotoVariants(
+                                save.location.photos[0].imagekitFilePath,
+                              )?.card ?? "/blank-photo.png"
+                            }
                             alt={save.location.name}
                             fill
+                            unoptimized
                             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
                             className="object-cover"
                           />

@@ -18,13 +18,21 @@ import { z } from "zod";
 
 // --- ImageKit photo size variants ---
 
+const signedPhotoUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    const url = new URL(value);
+    return url.searchParams.has("ik-s") && url.searchParams.has("ik-t");
+  }, "Photo URLs must include an ImageKit signature and expiry");
+
 export const photoSizesSchema = z
   .object({
-    thumbnail: z.string(),
-    card: z.string(),
-    gallery: z.string(),
-    full: z.string(),
-    og: z.string(),
+    thumbnail: signedPhotoUrlSchema,
+    card: signedPhotoUrlSchema,
+    gallery: signedPhotoUrlSchema,
+    full: signedPhotoUrlSchema,
+    og: signedPhotoUrlSchema,
   })
   .strict();
 
@@ -53,7 +61,7 @@ export const photoFullSchema = z
   .strict();
 
 // --- Photo (thumbnail-only, used in flattened map responses) ---
-// `attachPhotoSizes` preserves all original fields and adds `sizes`.
+// `getSignedPhotoVariants` creates expiring signed URLs in `sizes`.
 // `/api/v1/locations/public` selects only `imagekitFilePath`.
 // `/api/v1/locations/friends` additionally selects `id` and `isPrimary`.
 // We allow either shape but disallow `latitude`/`longitude` and other surprises.

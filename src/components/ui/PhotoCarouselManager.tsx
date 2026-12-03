@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PhotoLightbox } from "@/components/ui/PhotoLightbox";
 import Image from "next/image";
+import type { PhotoSizes } from "@/lib/storage";
 
 interface Photo {
   id?: number;
@@ -25,6 +26,7 @@ interface Photo {
   width?: number;
   height?: number;
   url: string;
+  sizes?: PhotoSizes | null;
   isPrimary?: boolean;
   caption?: string;
 }
@@ -111,7 +113,7 @@ export function PhotoCarouselManager({
         >
           {!imageLoadError ? (
             <Image
-              src={currentPhoto.url}
+              src={currentPhoto.sizes?.gallery ?? currentPhoto.url}
               alt={currentPhoto.originalFilename || "Photo"}
               className={cn(
                 "object-contain transition-all",
@@ -120,6 +122,7 @@ export function PhotoCarouselManager({
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
               priority
+              unoptimized
               draggable={false}
               onError={() => setImageLoadError(true)}
             />
@@ -310,16 +313,16 @@ export function PhotoCarouselManager({
                 )}
               >
                 <Image
-                  src={photo.url}
+                  src={photo.sizes?.thumbnail ?? photo.url}
                   alt={photo.originalFilename || "Photo"}
                   className={cn(
                     "w-full h-full object-cover transition-all",
                     isMarkedForDeletion && "opacity-50",
                   )}
-                  width={1200}
-                  height={675}
-                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                  width={200}
+                  height={200}
                   priority
+                  unoptimized
                   draggable={false}
                   onError={(e) => {
                     // Hide broken thumbnail images
@@ -362,7 +365,8 @@ export function PhotoCarouselManager({
       {/* Photo Lightbox */}
       <PhotoLightbox
         photos={photos.map((p) => ({
-          imagekitFilePath: p.url,
+          url: p.url,
+          sizes: p.sizes,
           originalFilename: p.originalFilename,
           caption: p.caption ?? undefined,
         }))}

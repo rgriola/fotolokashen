@@ -43,7 +43,6 @@ import {
   DEFAULT_INDOOR_OUTDOOR,
 } from "@/lib/form-constants";
 import { Location, UserSave } from "@/types/location";
-import { IMAGEKIT_URL_ENDPOINT } from "@/lib/storage";
 import { useAuth } from "@/lib/auth-context";
 import Image from "next/image";
 import { toast } from "sonner";
@@ -206,7 +205,8 @@ export function EditLocationForm({
       mimeType: photo.mimeType || "image/jpeg",
       width: photo.width,
       height: photo.height,
-      url: `${IMAGEKIT_URL_ENDPOINT}${photo.imagekitFilePath}`,
+      url: photo.url ?? photo.sizes?.full ?? "/blank-photo.png",
+      sizes: photo.sizes,
       isPrimary: photo.isPrimary,
       caption: photo.caption,
     }));
@@ -388,7 +388,8 @@ export function EditLocationForm({
       mimeType: photo.mimeType || "image/jpeg",
       width: photo.width,
       height: photo.height,
-      url: `${IMAGEKIT_URL_ENDPOINT}${photo.imagekitFilePath}`,
+      url: photo.url ?? photo.sizes?.full ?? "/blank-photo.png",
+      sizes: photo.sizes,
       isPrimary: photo.isPrimary,
       caption: photo.caption,
     }));

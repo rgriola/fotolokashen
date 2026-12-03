@@ -5,14 +5,15 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getPhotoUrl } from "@/lib/storage";
+import type { PhotoSizes } from "@/lib/storage";
 
 import { VisuallyHidden } from "@/components/ui/visually-hidden";
 
 import Image from "next/image";
 
 interface Photo {
-  imagekitFilePath: string;
+  url?: string | null;
+  sizes?: PhotoSizes | null;
   caption?: string | null;
   originalFilename?: string | null;
 }
@@ -54,19 +55,8 @@ export function PhotoLightbox({
     return null;
   }
   const currentPhoto = photos[currentIndex];
-
-  // Build optimized URL — use 'full' variant for lightbox (highest quality, still WebP-optimized)
-  const getImageUrl = (imagekitFilePath: string): string => {
-    if (
-      imagekitFilePath.startsWith("http://") ||
-      imagekitFilePath.startsWith("https://")
-    ) {
-      return imagekitFilePath;
-    }
-    return getPhotoUrl(imagekitFilePath, "full");
-  };
-
-  const imageUrl = getImageUrl(currentPhoto.imagekitFilePath);
+  const imageUrl =
+    currentPhoto.sizes?.full ?? currentPhoto.url ?? "/blank-photo.png";
 
   const handleImageClick = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!isZoomed) {
@@ -177,6 +167,7 @@ export function PhotoLightbox({
               "max-w-full max-h-full object-contain transition-transform duration-100 select-none",
               isZoomed ? "cursor-zoom-out" : "cursor-zoom-in",
             )}
+            unoptimized
             style={{
               transform: `scale(${isZoomed ? 4 : 1}) rotate(${rotation}deg)`,
               transformOrigin: transformOrigin,

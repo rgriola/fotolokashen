@@ -11,7 +11,7 @@ import { VALIDATION_CONFIG } from "@/lib/validation-config";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
-import { attachPhotoSizes } from "@/lib/storage";
+import { attachSignedPhotoUrls } from "@/lib/storage";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
@@ -114,11 +114,11 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
     ...userSave,
     location: {
       ...userSave.location,
-      photos: userSave.location.photos.map(attachPhotoSizes),
+      photos: userSave.location.photos.map(attachSignedPhotoUrls),
     },
   }));
 
-  return apiResponse({
+  const response = apiResponse({
     locations: locationsWithPhotos,
     pagination: {
       limit,
@@ -126,6 +126,8 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
       hasNextPage,
     },
   });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 });
 
 /**

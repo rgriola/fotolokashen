@@ -81,6 +81,43 @@ const PHOTO_TRANSFORMS: Record<PhotoVariant, string> = {
   og: "w-1200,h-630,c-at_max,fo-auto,q-80", // Open Graph / social share
 };
 
+const SIGNED_PHOTO_TRANSFORMS: Record<
+  PhotoVariant,
+  Record<string, string | number>
+> = {
+  thumbnail: {
+    width: 200,
+    height: 200,
+    crop: "at_max",
+    focus: "auto",
+    quality: 80,
+  },
+  card: {
+    width: 400,
+    height: 300,
+    crop: "at_max",
+    focus: "auto",
+    quality: 80,
+  },
+  gallery: {
+    width: 1200,
+    height: 800,
+    crop: "at_max",
+    focus: "auto",
+    quality: 85,
+  },
+  full: { width: 1600, focus: "auto", quality: 90 },
+  og: {
+    width: 1200,
+    height: 630,
+    crop: "at_max",
+    focus: "auto",
+    quality: 80,
+  },
+};
+
+export const PHOTO_URL_TTL_SECONDS = 60 * 60;
+
 /**
  * Get an optimized photo URL with predefined size variant.
  * This is the preferred way to load photos — ensures consistent sizing,
@@ -104,33 +141,117 @@ export function getPhotoUrl(
  */
 export function getSignedPhotoUrl(
   filePath: string,
-  expireSeconds = 60 * 60,
+  expireSeconds = PHOTO_URL_TTL_SECONDS,
 ): string {
-  if (!process.env.IMAGEKIT_PRIVATE_KEY) {
-    throw new Error("ImageKit private key is required to sign photo URLs");
-  }
+  return getSignedPhotoVariantUrl(filePath, "gallery", expireSeconds);
+}
+
+/** Build all standard variants as time-limited URLs for authorized delivery. */
+export function getSignedPhotoVariants(
+  filePath: string | null | undefined,
+  expireSeconds = PHOTO_URL_TTL_SECONDS,
+): PhotoSizes | null {
+  if (!filePath) return null;
+  validateSignedPhotoRequest(filePath, expireSeconds);
+
   const imagekit = getImageKitInstance();
-  return imagekit.url({
+  const signVariant = (variant: PhotoVariant) =>
+    imagekit.url({
+      path: filePath.startsWith("/") ? filePath : `/${filePath}`,
+      transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
+      signed: true,
+      expireSeconds,
+    });
+
+  return {
+    thumbnail: signVariant("thumbnail"),
+    card: signVariant("card"),
+    gallery: signVariant("gallery"),
+    full: signVariant("full"),
+    og: signVariant("og"),
+  };
+}
+
+/** Add expiring URLs to a photo record without dropping its stored metadata. */
+export function attachSignedPhotoUrls<
+  T extends { imagekitFilePath?: string | null },
+>(
+  photo: T,
+): T & {
+  url: string | null;
+  thumbnailUrl: string | null;
+  sizes: PhotoSizes | null;
+  signedUrlExpiresAt: string | null;
+} {
+  const expireSeconds = PHOTO_URL_TTL_SECONDS;
+  const sizes = getSignedPhotoVariants(photo.imagekitFilePath, expireSeconds);
+  const url = photo.imagekitFilePath
+    ? getSignedOriginalUrl(
+        photo.imagekitFilePath.startsWith("/")
+          ? photo.imagekitFilePath
+          : `/${photo.imagekitFilePath}`,
+        expireSeconds,
+      )
+    : null;
+
+  return {
+    ...photo,
+    url,
+    thumbnailUrl: sizes?.thumbnail ?? null,
+    sizes,
+    signedUrlExpiresAt: sizes
+      ? getSignedPhotoUrlExpiresAt(sizes.gallery)
+      : null,
+  };
+}
+
+export function getSignedPhotoUrlExpiresAt(url: string): string {
+  const expiresAt = Number(new URL(url).searchParams.get("ik-t"));
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
+    throw new Error("Signed photo URL is missing a valid expiry");
+  }
+  return new Date(expiresAt * 1000).toISOString();
+}
+
+function getSignedPhotoVariantUrl(
+  filePath: string,
+  variant: PhotoVariant,
+  expireSeconds: number,
+): string {
+  validateSignedPhotoRequest(filePath, expireSeconds);
+  return getImageKitInstance().url({
     path: filePath.startsWith("/") ? filePath : `/${filePath}`,
-    transformation: [{ width: 1200, height: 800, crop: "at_max", quality: 85 }],
+    transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
     signed: true,
     expireSeconds,
   });
 }
 
-/** Sign an original stored file for a server-side scan or authorized delivery. */
-export function getSignedOriginalUrl(
+function validateSignedPhotoRequest(
   filePath: string,
-  expireSeconds = 60 * 60,
-): string {
+  expireSeconds: number,
+): void {
   if (!process.env.IMAGEKIT_PRIVATE_KEY) {
     throw new Error("ImageKit private key is required to sign photo URLs");
   }
   if (
-    !filePath.startsWith("/") ||
+    !filePath ||
+    filePath.includes("?") ||
+    filePath.includes("#") ||
     !Number.isInteger(expireSeconds) ||
     expireSeconds <= 0
   ) {
+    throw new Error("Invalid file path or signed URL lifetime");
+  }
+}
+
+/** Sign an original stored file for a server-side scan or authorized delivery. */
+export function getSignedOriginalUrl(
+  filePath: string,
+  expireSeconds = PHOTO_URL_TTL_SECONDS,
+): string {
+  validateSignedPhotoRequest(filePath, expireSeconds);
+  if (!filePath.startsWith("/")) {
     throw new Error("Invalid file path or signed URL lifetime");
   }
   return getImageKitInstance().url({
