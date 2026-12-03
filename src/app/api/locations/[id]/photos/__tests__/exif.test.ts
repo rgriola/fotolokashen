@@ -26,10 +26,12 @@ vi.mock("@/lib/rate-limit", () => ({
 vi.mock("@/lib/storage", () => ({
   getImageKitUrl: vi.fn(),
   getPhotoVariants: vi.fn().mockReturnValue(null),
+  getStorageFileDetails: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";
+import { getStorageFileDetails } from "@/lib/storage";
 import { POST } from "../route";
 
 const params = { params: Promise.resolve({ id: "9" }) };
@@ -46,7 +48,7 @@ function associate(body: object) {
 
 const base = {
   fileId: "file-1",
-  filePath: "/production/users/4/photos/a.jpg",
+  filePath: "/development/users/4/photos/a.jpg",
   url: "https://example.test/a.jpg",
   width: 100,
   height: 50,
@@ -63,6 +65,12 @@ describe("POST /api/locations/[id]/photos EXIF", () => {
       id: 9,
       placeId: "place-9",
     } as never);
+    vi.mocked(getStorageFileDetails).mockResolvedValue({
+      fileId: base.fileId,
+      filePath: base.filePath,
+      fileType: "image",
+      size: 1024,
+    });
     vi.mocked(prisma.photo.create).mockImplementation((async ({
       data,
     }: {
@@ -135,5 +143,19 @@ describe("POST /api/locations/[id]/photos EXIF", () => {
       hasGpsData: true,
       cameraMake: null,
     });
+  });
+
+  it("rejects a photo whose authoritative storage path differs", async () => {
+    vi.mocked(getStorageFileDetails).mockResolvedValue({
+      fileId: base.fileId,
+      filePath: "/development/users/7/photos/a.jpg",
+      fileType: "image",
+      size: 1024,
+    });
+
+    const response = await associate(base);
+
+    expect(response.status).toBe(400);
+    expect(prisma.photo.create).not.toHaveBeenCalled();
   });
 });

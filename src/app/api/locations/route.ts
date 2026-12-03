@@ -12,6 +12,7 @@ import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachPhotoSizes } from "@/lib/storage";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
 
@@ -320,6 +321,39 @@ export async function POST(request: NextRequest) {
         );
       }
       groupId = parsedGroupId;
+    }
+
+    if (Array.isArray(body.photos)) {
+      const seenFileIds = new Set<string>();
+      const photoReferences = body.photos.flatMap((photo: unknown) => {
+        if (
+          typeof photo !== "object" ||
+          photo === null ||
+          Array.isArray(photo)
+        ) {
+          return [];
+        }
+        const record = photo as Record<string, unknown>;
+        const fileId = record.imagekitFileId || record.fileId;
+        if (typeof fileId !== "string" || !fileId || seenFileIds.has(fileId)) {
+          return [];
+        }
+        seenFileIds.add(fileId);
+        return [
+          {
+            fileId,
+            filePath: record.imagekitFilePath || record.filePath,
+          },
+        ];
+      });
+
+      if (!(await photoUploadsBelongToUser(photoReferences, user.id))) {
+        return apiError(
+          "One or more uploaded photos are invalid",
+          400,
+          "INVALID_PHOTO_UPLOAD",
+        );
+      }
     }
 
     // === TRANSACTION: Create Location + UserSave + Photos atomically ===

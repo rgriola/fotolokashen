@@ -13,6 +13,7 @@ import {
 } from "@/lib/visibility-concurrency";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 
 /**
  * GET /api/locations/[id]
@@ -196,6 +197,35 @@ export async function PATCH(
       existingUserSave?.id !== body.expectedUserSaveId
     ) {
       throw new VisibilityConflictError();
+    }
+
+    if (Array.isArray(body.photos)) {
+      const seenFileIds = new Set<string>();
+      const photoReferences = body.photos.flatMap((photo: unknown) => {
+        if (
+          typeof photo !== "object" ||
+          photo === null ||
+          Array.isArray(photo)
+        ) {
+          return [];
+        }
+        const record = photo as Record<string, unknown>;
+        if (record.id) return [];
+        const fileId = record.imagekitFileId;
+        if (typeof fileId !== "string" || !fileId || seenFileIds.has(fileId)) {
+          return [];
+        }
+        seenFileIds.add(fileId);
+        return [{ fileId, filePath: record.imagekitFilePath }];
+      });
+
+      if (!(await photoUploadsBelongToUser(photoReferences, user.id))) {
+        return apiError(
+          "One or more uploaded photos are invalid",
+          400,
+          "INVALID_PHOTO_UPLOAD",
+        );
+      }
     }
 
     const result = await prisma.$transaction(async (tx) => {
