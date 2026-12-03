@@ -12,8 +12,7 @@ export type {
   StorageAdapter,
   StorageUploadResult,
   StorageDeleteResult,
-  SignedUploadParams,
-  StorageAuthParams,
+  StorageFileDetails,
 } from "./types";
 
 export {
@@ -23,13 +22,13 @@ export {
   getPhotoUrl,
   getPhotoVariants,
   attachPhotoSizes,
+  getSignedOriginalUrl,
   getOptimizedAvatarUrl,
   uploadToImageKit,
   deleteFromImageKit,
   deleteImageKitFolder,
+  getStorageFileDetails,
   requestStoragePurge,
   getStoragePurgeStatus,
-  generateSignedUploadUrl,
-  getImageKitAuthParams,
   imagekitAdapter,
 } from "./imagekit-adapter";

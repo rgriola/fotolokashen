@@ -1,14 +1,62 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
-import { deleteFromImageKit } from "@/lib/storage";
+import {
+  deleteFromImageKit,
+  getSignedOriginalUrl,
+  getStorageFileDetails,
+} from "@/lib/storage";
+import { FILE_SIZE_LIMITS, FOLDER_PATHS } from "@/lib/constants/upload";
 import { scanFile } from "@/lib/virus-scan";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+
+function isUploaderPhotoPath(filePath: string, userId: number): boolean {
+  const folder = `${FOLDER_PATHS.userPhotos(userId)}/`;
+  if (!filePath.startsWith(folder)) return false;
+  const uploadedName = filePath.slice(folder.length);
+  return (
+    uploadedName !== "." &&
+    uploadedName !== ".." &&
+    /^[A-Za-z0-9._-]+$/.test(uploadedName)
+  );
+}
+
+async function readFileForScan(
+  response: Response,
+  maxBytes: number,
+): Promise<Buffer> {
+  const length = response.headers.get("content-length");
+  if (length && Number(length) > maxBytes) {
+    throw new Error("Uploaded file exceeds the size limit");
+  }
+  if (!response.body) throw new Error("Uploaded file has no response body");
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Uploaded file exceeds the size limit");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) throw new Error("Uploaded file is empty");
+  return Buffer.concat(chunks, total);
+}
 
 /**
  * POST /api/locations/[id]/photos/[photoId]/confirm
  *
- * Confirm successful upload and update photo record with ImageKit details
+ * Finish an in-flight legacy upload using verified storage metadata.
+ * New direct-upload credentials are no longer issued.
  */
 export async function POST(
   request: NextRequest,
@@ -40,7 +88,12 @@ export async function POST(
     const body = await request.json();
     const { imagekitFileId, imagekitUrl } = body;
 
-    if (!imagekitFileId || !imagekitUrl) {
+    if (
+      typeof imagekitFileId !== "string" ||
+      !imagekitFileId ||
+      typeof imagekitUrl !== "string" ||
+      !imagekitUrl
+    ) {
       return apiError(
         "Missing required fields: imagekitFileId, imagekitUrl",
         400,
@@ -71,47 +124,41 @@ export async function POST(
       return apiError("Photo already confirmed", 400);
     }
 
-    // Extract file path from URL
-    // URL format: https://ik.imagekit.io/rgriola/production/users/4/photos/file.jpg
-    // We want: /production/users/4/photos/file.jpg (without /rgriola)
-    const urlObj = new URL(imagekitUrl);
-    let imagekitFilePath = urlObj.pathname;
-
-    // Remove the ImageKit account name from the path (e.g., /rgriola)
-    // The path should start with /production or /development
-    const pathParts = imagekitFilePath.split("/").filter(Boolean);
+    const storedFile = await getStorageFileDetails(imagekitFileId);
     if (
-      pathParts.length > 0 &&
-      !pathParts[0].startsWith("production") &&
-      !pathParts[0].startsWith("development")
+      !storedFile ||
+      storedFile.fileId !== imagekitFileId ||
+      storedFile.fileType !== "image" ||
+      !isUploaderPhotoPath(storedFile.filePath, authResult.user.id)
     ) {
-      // Remove the first part (account name)
-      imagekitFilePath = "/" + pathParts.slice(1).join("/");
+      return apiError("Uploaded file does not belong to this uploader", 400);
+    }
+
+    const maxBytes = FILE_SIZE_LIMITS.PHOTO * 1024 * 1024;
+    if (storedFile.size > maxBytes) {
+      return apiError("Uploaded file exceeds the size limit", 413);
     }
 
     // ── Virus scan ────────────────────────────────────────────────────────
-    // Direct client-to-storage uploads bypass the server-mediated pipeline,
-    // so we fetch the uploaded file back from the CDN and scan it here
-    // before persisting the confirmed record.
+    // The client URL is never fetched; the stored path is verified above.
+    const imagekitFilePath = storedFile.filePath;
+    const signedUrl = getSignedOriginalUrl(imagekitFilePath);
     const fileName =
       imagekitFilePath.split("/").filter(Boolean).pop() ?? "uploaded-file";
 
     let fileBuffer: Buffer;
     try {
-      const fileResponse = await fetch(imagekitUrl);
+      const fileResponse = await fetch(signedUrl, {
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!fileResponse.ok) {
-        console.error(
-          `[Confirm Upload] Failed to fetch file for scanning (HTTP ${fileResponse.status})`,
-        );
-        await deleteFromImageKit(imagekitFileId).catch(() => {});
-        await prisma.photo.delete({ where: { id: photoId } });
-        return apiError("Failed to verify uploaded file", 500);
+        throw new Error(`Storage returned HTTP ${fileResponse.status}`);
       }
-      fileBuffer = Buffer.from(await fileResponse.arrayBuffer());
+      fileBuffer = await readFileForScan(fileResponse, maxBytes);
     } catch (fetchError) {
       console.error("[Confirm Upload] Fetch error during scan:", fetchError);
-      await deleteFromImageKit(imagekitFileId).catch(() => {});
-      await prisma.photo.delete({ where: { id: photoId } });
       return apiError("Failed to verify uploaded file", 500);
     }
 
@@ -123,16 +170,18 @@ export async function POST(
         scanResult.viruses,
       );
 
-      // Remove from storage
-      await deleteFromImageKit(imagekitFileId).catch((err: unknown) =>
-        console.error(
-          "[Confirm Upload] Failed to delete infected file from storage:",
-          err,
-        ),
-      );
-
-      // Remove the pending Photo row
-      await prisma.photo.delete({ where: { id: photoId } });
+      const removed = await prisma.photo.deleteMany({
+        where: {
+          id: photoId,
+          imagekitFileId: "",
+          userId: authResult.user.id,
+          locationId,
+        },
+      });
+      if (removed.count === 0) {
+        return apiError("Photo is no longer pending", 409);
+      }
+      const deletion = await deleteFromImageKit(imagekitFileId);
 
       // Audit trail
       await prisma.securityLog.create({
@@ -145,10 +194,23 @@ export async function POST(
             directUpload: true,
             locationId,
             photoId,
+            imagekitFileId,
+            storageDeleted: deletion.success,
           },
           ipAddress: request.headers.get("x-forwarded-for") ?? "unknown",
         },
       });
+
+      if (!deletion.success) {
+        console.error("[Confirm Upload] Failed to delete blocked upload", {
+          photoId,
+        });
+        return apiError(
+          "Failed to remove blocked upload",
+          500,
+          "CLEANUP_ERROR",
+        );
+      }
 
       return apiError(
         scanResult.error ?? "File failed security scan",
@@ -161,22 +223,27 @@ export async function POST(
     // ─────────────────────────────────────────────────────────────────────
 
     // Update photo record with ImageKit details
-    const updatedPhoto = await prisma.photo.update({
-      where: { id: photoId },
-      data: {
-        imagekitFileId,
-        imagekitFilePath,
+    const confirmed = await prisma.photo.updateMany({
+      where: {
+        id: photoId,
+        imagekitFileId: "",
+        userId: authResult.user.id,
+        locationId,
       },
+      data: { imagekitFileId, imagekitFilePath },
     });
+
+    if (confirmed.count !== 1)
+      return apiError("Photo is no longer pending", 409);
 
     // Return success with photo details
     return apiResponse({
       success: true,
       photo: {
-        id: updatedPhoto.id,
-        imagekitFilePath: updatedPhoto.imagekitFilePath,
-        url: imagekitUrl,
-        uploadedAt: updatedPhoto.uploadedAt.toISOString(),
+        id: photo.id,
+        imagekitFilePath,
+        url: signedUrl,
+        uploadedAt: photo.uploadedAt.toISOString(),
       },
     });
   } catch (error) {

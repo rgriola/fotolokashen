@@ -83,7 +83,6 @@ export const TOAST = {
     PROCESS_FAILED: "Failed to process image",
     NO_IMAGE_TO_SAVE: "No image to save",
     SAVE_FAILED: "Failed to save image",
-    UPLOAD_AUTH_FAILED: "Failed to authenticate for photo upload",
     MAX_PHOTOS: (max: number) => `Maximum ${max} photos allowed`,
     UPLOADING: (count: number) => `Uploading ${count} photo(s)...`,
     UPLOAD_SUCCESS: (count: number) =>

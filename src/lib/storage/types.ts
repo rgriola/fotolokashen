@@ -41,24 +41,12 @@ export interface StorageDeleteResult {
   error?: string;
 }
 
-/** Signed upload credentials for direct client-to-storage uploads. */
-export interface SignedUploadParams {
-  uploadUrl: string;
-  uploadToken: string;
-  signature: string;
-  expire: number;
-  fileName: string;
-  folder: string;
-  publicKey: string;
-}
-
-/** Raw client-authentication parameters for direct browser-to-storage uploads. */
-export interface StorageAuthParams {
-  token: string;
-  signature: string;
-  expire: number;
-  publicKey: string;
-  urlEndpoint: string;
+/** Authoritative metadata for a file already stored by the backend. */
+export interface StorageFileDetails {
+  fileId: string;
+  filePath: string;
+  fileType: string;
+  size: number;
 }
 
 /**
@@ -84,18 +72,9 @@ export interface StorageAdapter {
   /** Build a fully-qualified, optionally-transformed URL for a stored file path. */
   getUrl(filePath: string, transformations?: string): string;
 
-  /** Generate raw client-authentication parameters for direct browser-to-storage uploads. Server-side only. */
-  getAuthParams(): StorageAuthParams;
-
   /** Get a single optimized photo URL for a predefined size variant. */
   getPhotoUrl(filePath: string, variant?: PhotoVariant): string;
 
   /** Build all standard photo size variants for a stored file path. */
   getPhotoVariants(filePath: string | null | undefined): PhotoSizes | null;
-
-  /** Generate signed upload credentials for a direct client-to-storage upload. Server-side only. */
-  generateSignedUploadUrl(params: {
-    folder: string;
-    fileName: string;
-  }): Promise<SignedUploadParams>;
 }

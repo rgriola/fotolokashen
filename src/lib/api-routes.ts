@@ -25,10 +25,6 @@ export const API_ROUTES = {
     BASE: "/api/photos",
     BY_ID: (id: number) => `/api/photos/${id}`,
   },
-  // ImageKit
-  IMAGEKIT: {
-    AUTH: "/api/imagekit/auth",
-  },
 } as const;
 
 // Page Routes

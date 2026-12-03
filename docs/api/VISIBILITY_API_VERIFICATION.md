@@ -116,6 +116,17 @@ Signed images, including avatars and banners, are a separate rollout phase.
 Do not enable ImageKit's unsigned-request restriction until that phase and the
 required iOS update are complete. Until then, the one-hour ImageKit signatures
 on shared photos are not enforced against requests that remove the signature.
+Uploads through `/api/photos/upload` are re-encoded with their orientation
+applied and embedded metadata stripped. Existing files, the profile-specific
+upload routes and the legacy direct-to-CDN path still require separate
+EXIF-removal work before media privacy is complete.
+The legacy credential endpoints `/api/imagekit/auth` and
+`/api/locations/[id]/photos/request-upload` return `410 DIRECT_UPLOAD_DISABLED`.
+Previously issued credentials can remain valid until their expiry; allow that
+window to pass after all old server instances stop issuing them. In-flight
+confirmations verify the storage file belongs to the uploader and fetch a signed
+original for the configured scan. This does not complete the signed-media
+rollout; other attachment and upload paths still need review.
 A `Location` and its photos can also be shared by multiple saves, so a separate
 public save can expose shared location content; resolving that ownership issue
 is a follow-up.

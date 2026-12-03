@@ -14,7 +14,6 @@ describe("imagekitAdapter (StorageAdapter contract)", () => {
     expect(typeof imagekitAdapter.getUrl).toBe("function");
     expect(typeof imagekitAdapter.getPhotoUrl).toBe("function");
     expect(typeof imagekitAdapter.getPhotoVariants).toBe("function");
-    expect(typeof imagekitAdapter.generateSignedUploadUrl).toBe("function");
   });
 
   it("satisfies the StorageAdapter type at compile time", () => {

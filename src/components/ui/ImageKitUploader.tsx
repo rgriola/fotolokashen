@@ -113,25 +113,6 @@ export function ImageKitUploader({
     }
   }, [existingPhotos]);
 
-  // Fetch ImageKit auth parameters
-  const getAuthParams = async () => {
-    try {
-      const response = await fetch("/api/imagekit/auth", {
-        credentials: "include",
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to get authentication");
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error("Error getting ImageKit auth:", error);
-      toast.error(TOAST.PHOTO.UPLOAD_AUTH_FAILED);
-      throw error;
-    }
-  };
-
   // Compress image to target size
   const compressImage = async (
     file: File,
