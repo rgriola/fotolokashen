@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
-import { uploadToImageKit, getPhotoVariants } from "@/lib/storage";
+import {
+  uploadToImageKit,
+  getPhotoVariants,
+  getSignedOriginalUrl,
+  getSignedPhotoVariants,
+  getSignedPhotoUrlExpiresAt,
+} from "@/lib/storage";
 import { scanFile } from "@/lib/virus-scan";
 import {
   emptyPhotoExif,
@@ -293,7 +299,7 @@ export async function POST(request: NextRequest) {
       tags: [uploadType, `user-${user.id}`],
     });
 
-    if (!uploadResult.success || !uploadResult.url) {
+    if (!uploadResult.success || !uploadResult.url || !uploadResult.filePath) {
       console.error(
         `[Photo Upload] ImageKit upload failed:`,
         uploadResult.error,
@@ -324,19 +330,32 @@ export async function POST(request: NextRequest) {
     }
 
     // 12. Return upload result
+    const signedSizes =
+      uploadType === "location"
+        ? getSignedPhotoVariants(uploadResult.filePath)
+        : null;
     const response = {
       upload: {
         fileId: uploadResult.fileId,
         filePath: uploadResult.filePath,
-        url: uploadResult.url,
-        thumbnailUrl: uploadResult.thumbnailUrl,
+        url:
+          uploadType === "location"
+            ? getSignedOriginalUrl(uploadResult.filePath)
+            : uploadResult.url,
+        thumbnailUrl: signedSizes?.thumbnail ?? uploadResult.thumbnailUrl,
         width: uploadResult.width,
         height: uploadResult.height,
       },
       // Pre-computed ImageKit variant URLs so clients (iOS, web) can use
       // the right size without building transform strings themselves.
-      // Additive — `upload.url` is still the canonical full-size URL.
-      sizes: getPhotoVariants(uploadResult.filePath),
+      // Location-photo links expire; profile images remain public.
+      sizes:
+        uploadType === "location"
+          ? signedSizes
+          : getPhotoVariants(uploadResult.filePath),
+      signedUrlExpiresAt: signedSizes
+        ? getSignedPhotoUrlExpiresAt(signedSizes.gallery)
+        : null,
       file: {
         originalFilename: file.name,
         size: processedBuffer.length, // Return processed size
@@ -345,7 +364,9 @@ export async function POST(request: NextRequest) {
       metadata: sanitizedMetadata,
     };
 
-    return apiResponse(response, 201);
+    const apiResult = apiResponse(response, 201);
+    apiResult.headers.set("Cache-Control", "private, no-store");
+    return apiResult;
   } catch (error) {
     console.error("[Photo Upload] Unexpected error:", error);
     return apiError(

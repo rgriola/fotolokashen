@@ -27,7 +27,7 @@ vi.mock("@/lib/sanitize", () => ({
 }));
 
 vi.mock("@/lib/storage", () => ({
-  attachPhotoSizes: vi.fn(),
+  attachSignedPhotoUrls: vi.fn(),
   deleteFromImageKit: vi.fn(),
 }));
 

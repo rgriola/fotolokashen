@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { PhotoSizes } from "@/lib/storage";
 
 interface FriendLocation {
   id: number;
@@ -16,6 +17,7 @@ interface FriendLocation {
   savedAt: string | null;
   photos: {
     imagekitFilePath: string;
+    sizes: PhotoSizes | null;
   }[];
   user: {
     id: number;

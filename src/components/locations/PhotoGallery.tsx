@@ -4,7 +4,6 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight, Star, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getPhotoUrl } from "@/lib/storage";
 import { PhotoLightbox } from "@/components/ui/PhotoLightbox";
 import Image from "next/image";
 import type { Photo } from "@/types/location";
@@ -41,7 +40,7 @@ export function PhotoGallery({
   }
 
   const currentPhoto = photos[currentIndex];
-  const photoUrl = getPhotoUrl(currentPhoto.imagekitFilePath, "gallery");
+  const photoUrl = currentPhoto.sizes?.gallery ?? "/blank-photo.png";
 
   const goToPrevious = () => {
     setCurrentIndex((prev) => (prev === 0 ? photos.length - 1 : prev - 1));
@@ -93,6 +92,7 @@ export function PhotoGallery({
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
               priority
+              unoptimized
               draggable={false}
             />
 
@@ -225,13 +225,14 @@ export function PhotoGallery({
                 )}
               >
                 <Image
-                  src={getPhotoUrl(photo.imagekitFilePath, "thumbnail")}
+                  src={photo.sizes?.thumbnail ?? "/blank-photo.png"}
                   alt={photo.caption || photo.originalFilename || "Photo"}
                   className="w-full h-full object-cover"
                   width={200}
                   height={200}
                   sizes="80px"
                   loading="lazy"
+                  unoptimized
                   draggable={false}
                 />
 

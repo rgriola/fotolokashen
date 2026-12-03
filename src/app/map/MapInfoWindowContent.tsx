@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import { Navigation, X } from "lucide-react";
-import { getPhotoUrl } from "@/lib/storage";
 import type { MarkerData } from "./types";
 
 interface MapInfoWindowContentProps {
@@ -17,12 +16,14 @@ const BLANK_PHOTO = "/blank-photo.png";
 
 function resolvePhotoUrl(marker: MarkerData): string {
   if (marker.isPublic) {
-    const path = marker.publicLocationRaw?.photos?.[0]?.imagekitFilePath;
-    return path ? getPhotoUrl(path, "thumbnail") : BLANK_PHOTO;
+    return (
+      marker.publicLocationRaw?.photos?.[0]?.sizes?.thumbnail ?? BLANK_PHOTO
+    );
   }
   if (marker.userSave) {
-    const path = marker.userSave.location?.photos?.[0]?.imagekitFilePath;
-    return path ? getPhotoUrl(path, "thumbnail") : BLANK_PHOTO;
+    return (
+      marker.userSave.location?.photos?.[0]?.sizes?.thumbnail ?? BLANK_PHOTO
+    );
   }
   return marker.data?.photoUrls?.[0] || BLANK_PHOTO;
 }
@@ -55,6 +56,7 @@ export function MapInfoWindowContent({
       alt={photoAlt}
       width={150}
       height={150}
+      unoptimized
       className="w-37.5 h-37.5 rounded object-cover"
     />
   );

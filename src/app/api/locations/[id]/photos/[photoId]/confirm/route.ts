@@ -237,7 +237,7 @@ export async function POST(
       return apiError("Photo is no longer pending", 409);
 
     // Return success with photo details
-    return apiResponse({
+    const response = apiResponse({
       success: true,
       photo: {
         id: photo.id,
@@ -246,6 +246,8 @@ export async function POST(
         uploadedAt: photo.uploadedAt.toISOString(),
       },
     });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) {
     console.error("Confirm upload error:", error);
     return apiError("Failed to confirm upload", 500);

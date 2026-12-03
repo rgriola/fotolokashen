@@ -1,3 +1,5 @@
+import type { PhotoSizes } from "@/lib/storage";
+
 export interface Photo {
   id: number;
   placeId: string;
@@ -6,6 +8,10 @@ export interface Photo {
   // ImageKit fields
   imagekitFileId: string;
   imagekitFilePath: string;
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  sizes?: PhotoSizes | null;
+  signedUrlExpiresAt?: string | null;
   originalFilename: string | null;
 
   // File metadata

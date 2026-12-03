@@ -43,7 +43,7 @@ import {
 import type { Location } from "@/types/location";
 import { useState, memo } from "react";
 import { useRouter } from "next/navigation";
-import { getPhotoUrl, getOptimizedAvatarUrl } from "@/lib/storage";
+import { getOptimizedAvatarUrl } from "@/lib/storage";
 import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
 
 // Get Google Maps API key for static images
@@ -109,8 +109,7 @@ export const LocationCard = memo(function LocationCard({
   const photoUrls: string[] = [];
   if (location.photos && location.photos.length > 0) {
     for (const p of location.photos) {
-      if (p.imagekitFilePath)
-        photoUrls.push(getPhotoUrl(p.imagekitFilePath, "card"));
+      if (p.sizes?.card) photoUrls.push(p.sizes.card);
     }
   }
   if (location.photoUrls && location.photoUrls.length > 0) {

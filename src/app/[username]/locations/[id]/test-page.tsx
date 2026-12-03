@@ -2,10 +2,12 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
-import { getImageKitUrl } from "@/lib/storage";
+import { getSignedPhotoVariants } from "@/lib/storage";
 import Image from "next/image";
 import Link from "next/link";
 import { MapPin, Calendar, Star, ArrowLeft } from "lucide-react";
+
+export const dynamic = "force-dynamic";
 
 interface PublicLocationPageProps {
   params: Promise<{ username: string; id: string }>;
@@ -76,10 +78,7 @@ export async function generateMetadata({
       : user.username;
 
   const ogImage = save.location.photos[0]?.imagekitFilePath
-    ? getImageKitUrl(
-        save.location.photos[0].imagekitFilePath,
-        "w-1200,h-630,c-at_max",
-      )
+    ? getSignedPhotoVariants(save.location.photos[0].imagekitFilePath)?.og
     : undefined;
 
   return {
@@ -177,13 +176,14 @@ export default async function PublicLocationPage({
         {primaryPhoto && (
           <div className="mb-6 rounded-lg overflow-hidden">
             <Image
-              src={getImageKitUrl(
-                primaryPhoto.imagekitFilePath,
-                "w-1200,h-800,c-at_max",
-              )}
+              src={
+                getSignedPhotoVariants(primaryPhoto.imagekitFilePath)
+                  ?.gallery ?? "/blank-photo.png"
+              }
               alt={save.location.name}
               width={1200}
               height={800}
+              unoptimized
               className="w-full h-auto"
               priority
             />
@@ -259,12 +259,13 @@ export default async function PublicLocationPage({
                     className="relative aspect-square rounded-lg overflow-hidden"
                   >
                     <Image
-                      src={getImageKitUrl(
-                        photo.imagekitFilePath,
-                        "w-400,h-400,c-at_max",
-                      )}
+                      src={
+                        getSignedPhotoVariants(photo.imagekitFilePath)?.card ??
+                        "/blank-photo.png"
+                      }
                       alt={photo.caption || save.location.name}
                       fill
+                      unoptimized
                       className="object-cover"
                     />
                   </div>

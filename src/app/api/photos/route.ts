@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { attachSignedPhotoUrls } from "@/lib/storage";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
@@ -54,7 +55,11 @@ export async function GET(request: NextRequest) {
       orderBy: [{ isPrimary: "desc" }, { uploadedAt: "desc" }],
     });
 
-    return apiResponse({ photos });
+    const response = apiResponse({
+      photos: photos.map(attachSignedPhotoUrls),
+    });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: any) {
     console.error("Error fetching photos:", error);
     return apiError("Failed to fetch photos", 500, "FETCH_ERROR");
@@ -151,7 +156,9 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return apiResponse({ photo }, 201);
+    const response = apiResponse({ photo: attachSignedPhotoUrls(photo) }, 201);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error: any) {
     console.error("Error saving photo:", error);
     return apiError("Failed to save photo", 500, "SAVE_ERROR");

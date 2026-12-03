@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { getPhotoUrl, getOptimizedAvatarUrl } from "@/lib/storage";
+import { getOptimizedAvatarUrl } from "@/lib/storage";
 import { useState } from "react";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
@@ -96,7 +96,7 @@ export function LocationListCompact({
         // Get photo URL
         const photoUrl =
           location.photos && location.photos.length > 0
-            ? getPhotoUrl(location.photos[0].imagekitFilePath, "thumbnail")
+            ? (location.photos[0].sizes?.thumbnail ?? null)
             : location.photoUrls && location.photoUrls.length > 0
               ? location.photoUrls[0]
               : null;
@@ -233,6 +233,7 @@ function LocationListItem({
             className="object-cover"
             onError={() => setPhotoError(true)}
             sizes="64px"
+            unoptimized
           />
         ) : !mapError ? (
           <Image

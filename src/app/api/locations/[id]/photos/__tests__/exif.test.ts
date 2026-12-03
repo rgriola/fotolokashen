@@ -26,6 +26,13 @@ vi.mock("@/lib/rate-limit", () => ({
 vi.mock("@/lib/storage", () => ({
   getImageKitUrl: vi.fn(),
   getPhotoVariants: vi.fn().mockReturnValue(null),
+  attachSignedPhotoUrls: vi.fn((photo: Record<string, unknown>) => ({
+    ...photo,
+    url: "https://example.test/signed.jpg",
+    thumbnailUrl: "https://example.test/signed-thumbnail.jpg",
+    sizes: null,
+    signedUrlExpiresAt: null,
+  })),
   getStorageFileDetails: vi.fn(),
 }));
 

@@ -32,6 +32,52 @@
   submitted metadata remains available for database storage. Existing files,
   in-flight direct uploads, and profile-specific routes still need separate
   metadata-removal work before the signed-media rollout is complete.
+- Web and mobile location-photo responses now return one-hour signed ImageKit
+  variants and disable response caching; web photo consumers use those
+  server-provided variants instead of constructing delivery URLs. This does
+  not disable unsigned ImageKit access. Keep delivery enforcement disabled
+  until the iOS refresh flow, live production reference audit, and rollout
+  checks are complete.
+- Before enabling signed-only delivery for existing media, run the read-only
+  photo reference audit below.
+
+### Read-only existing photo reference audit
+
+The audit compares each database photo record with ImageKit's authoritative
+file ID, path, type, and uploader folder. It only reads records and storage
+metadata; it never renames or deletes files or updates database rows. The
+`--target=test` mode requires a dedicated `PHOTO_MEDIA_AUDIT_DATABASE_URL`
+that differs from `DATABASE_URL` and non-production ImageKit credentials
+from `.env.imagekit-spike.local`. Test mode rejects the production ImageKit
+endpoint.
+
+Run it against the isolated test database and test ImageKit account:
+
+```bash
+npx dotenv -e .env.imagekit-spike.local -e .env.local -- \
+  node scripts/audit-photo-media-references.mjs --target=test
+```
+
+The JSON report lists only photo record IDs and finding categories, not file
+paths or credentials. Exit status `0` means all references verified; `1` means
+the audit could not complete because of configuration or storage errors; `2`
+means records need review before signing.
+
+If the test ImageKit account does not contain matching copies of the files,
+that test report cannot validate existing media. To audit the development
+database in `DATABASE_URL` against ImageKit metadata, use the explicit
+development read-only target. This checks only database rows and file metadata;
+it does not download file contents or change either system:
+
+```bash
+npx dotenv -e .env.local -- \
+  node scripts/audit-photo-media-references.mjs --target=development-read-only
+```
+
+A live production database audit requires a read-only connection in
+`PHOTO_MEDIA_AUDIT_PRODUCTION_DATABASE_URL` and the explicit
+`--target=production-read-only` option; the script never uses `DATABASE_URL`
+for that target.
 
 All 5 image upload entry points now use a unified secure pipeline with:
 - **Server-side virus scanning** (ClamAV)
