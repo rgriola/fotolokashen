@@ -7,7 +7,7 @@ You are assisting with the **fotolokashen** project, this platform allows profes
 - **Framework**: Next.js 16.1.6 (App Router), React 19.2.1, TypeScript 5
 - **Database**: PostgreSQL (Neon Cloud) with Prisma 6.19.1 ORM
 - **Styling**: Tailwind CSS v4, shadcn/ui components (Radix UI primitives)
-- **APIs**: Google Maps JavaScript API (`@react-google-maps/api`), ImageKit CDN, Resend + Nodemailer (email), OpenAI (AI features)
+- **APIs**: Google Maps JavaScript API (`@react-google-maps/api`), ImageKit CDN, Resend + Nodemailer (email)
 - **State**: TanStack Query v5 (React Query) + React Query Devtools
 - **Forms**: React Hook Form + Zod 4 resolvers
 - **Auth**: Custom JWT-based authentication (bcryptjs, jsonwebtoken)
@@ -146,7 +146,6 @@ src/
 │   │   ├── locations/         # Location management (web)
 │   │   ├── photos/            # Photo uploads (secure pipeline)
 │   │   ├── onboarding/        # Tour completion tracking
-│   │   ├── ai/                # OpenAI-powered endpoints
 │   │   ├── imagekit/          # ImageKit auth/signature endpoints
 │   │   ├── admin/             # Admin tools
 │   │   ├── member-support/    # Authenticated support submissions
@@ -161,7 +160,6 @@ src/
 │   ├── create-with-photo/     # Photo-first location creation
 │   ├── shared/                # Public/shared location pages
 │   ├── preview/               # Email/template preview
-│   ├── ai-demo/               # AI feature demos
 │   ├── support/               # Public support form
 │   ├── member-support/        # Authenticated support form
 │   ├── admin/                 # Admin dashboard
@@ -474,7 +472,6 @@ if (needsConversion(file)) {
 - `useDeleteLocation` - Delete location with confirmation
 - `useGpsLocation` - Get browser geolocation
 - `useReverseGeocode` - Convert coordinates to address
-- `useImproveDescription` - AI description improvement
 
 ## Database Schema (Key Models)
 

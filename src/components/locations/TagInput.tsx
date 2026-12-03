@@ -5,29 +5,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Tag, X, Sparkles } from "lucide-react";
+import { Tag, X } from "lucide-react";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 
 interface TagInputProps {
   tags: string[];
   onTagsChange: (tags: string[]) => void;
-  /** AI features (suggest tags, add all, dismiss) */
-  ai?: {
-    suggestedTags: string[];
-    onSuggestTags: () => void;
-    onDismissSuggested: () => void;
-    isLoading: boolean;
-    /** Whether the suggest button should be disabled (e.g. no production notes) */
-    disabled?: boolean;
-  };
 }
 
 const TAG_REGEX = /^[a-zA-Z0-9\s\-]+$/;
 const MAX_TAGS = 20;
 const MAX_TAG_LENGTH = 25;
 
-export function TagInput({ tags, onTagsChange, ai }: TagInputProps) {
+export function TagInput({ tags, onTagsChange }: TagInputProps) {
   const [tagInput, setTagInput] = useState("");
 
   const handleAddTag = () => {
@@ -63,26 +54,6 @@ export function TagInput({ tags, onTagsChange, ai }: TagInputProps) {
     onTagsChange(tags.filter((tag) => tag !== tagToRemove));
   };
 
-  const handleAddSuggestedTag = (tag: string) => {
-    if (!tags.includes(tag) && tags.length < MAX_TAGS) {
-      onTagsChange([...tags, tag]);
-    }
-    ai?.onDismissSuggested();
-  };
-
-  const handleAddAllSuggestedTags = () => {
-    if (!ai) return;
-    const availableSlots = MAX_TAGS - tags.length;
-    const tagsToAdd = ai.suggestedTags
-      .filter((tag) => !tags.includes(tag))
-      .slice(0, availableSlots);
-
-    if (tagsToAdd.length > 0) {
-      onTagsChange([...tags, ...tagsToAdd]);
-      ai.onDismissSuggested();
-    }
-  };
-
   return (
     <div>
       <div className="flex justify-between items-center mb-2">
@@ -116,71 +87,6 @@ export function TagInput({ tags, onTagsChange, ai }: TagInputProps) {
           <Tag className="w-4 h-4" />
         </Button>
       </div>
-
-      {/* AI Suggest Tags Button */}
-      {ai && (
-        <div className="mt-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={ai.onSuggestTags}
-            disabled={
-              ai.isLoading || ai.disabled || ai.suggestedTags.length > 0
-            }
-            className="text-xs gap-1.5"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            {ai.isLoading ? "Generating..." : "AI Tag Suggestions"}
-          </Button>
-        </div>
-      )}
-
-      {/* Suggested Tags */}
-      {ai && ai.suggestedTags.length > 0 && (
-        <div className="mt-3 p-3 bg-primary/10 border border-primary/20 rounded-lg space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-primary">
-              AI Suggested Tags:
-            </p>
-            <div className="flex gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleAddAllSuggestedTags}
-                className="text-xs h-6 px-2 text-primary hover:text-primary"
-              >
-                Add All
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={ai.onDismissSuggested}
-                className="text-xs h-6 px-2 text-muted-foreground hover:text-foreground"
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {ai.suggestedTags.map((tag) => (
-              <Badge
-                key={tag}
-                variant="outline"
-                className="gap-1 cursor-pointer hover:bg-primary/10 border-primary/30 text-primary"
-                onClick={() => handleAddSuggestedTag(tag)}
-              >
-                + {tag}
-              </Badge>
-            ))}
-          </div>
-          <p className="text-xs text-primary italic">
-            Click a tag to add it to your location
-          </p>
-        </div>
-      )}
 
       {/* Current Tags */}
       {tags.length > 0 && (

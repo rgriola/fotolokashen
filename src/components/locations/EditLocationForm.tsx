@@ -19,7 +19,6 @@ import {
   MapPin,
   X,
   Map,
-  Sparkles,
   Camera,
   Navigation,
   AlertTriangle,
@@ -46,7 +45,6 @@ import {
 import { Location, UserSave } from "@/types/location";
 import { IMAGEKIT_URL_ENDPOINT } from "@/lib/storage";
 import { useAuth } from "@/lib/auth-context";
-import { useImproveDescription } from "@/hooks/useImproveDescription";
 import Image from "next/image";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
@@ -126,7 +124,6 @@ export function EditLocationForm({
   const [photosToDelete, setPhotosToDelete] = useState<number[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
   const [changes, setChanges] = useState<string[]>([]);
-  const [suggestedTags, setSuggestedTags] = useState<string[]>([]);
 
   // Deferred photo upload state (new photos staged but not yet uploaded)
   const [cachedPhotos, setCachedPhotos] = useState<any[]>([]);
@@ -139,13 +136,6 @@ export function EditLocationForm({
     data: EditLocationFormData;
     uploadedPhotos: any[];
   } | null>(null);
-
-  // AI description improvement hook
-  const {
-    improveDescription,
-    isLoading: isAiLoading,
-    error: aiError,
-  } = useImproveDescription();
 
   const form = useForm<EditLocationFormData>({
     resolver: zodResolver(editLocationSchema),
@@ -516,37 +506,6 @@ export function EditLocationForm({
     }
   };
 
-  const handleImproveProductionNotes = async () => {
-    const currentNotes = form.getValues("productionNotes");
-    if (!currentNotes || currentNotes.trim().length === 0) return;
-
-    const improved = await improveDescription(currentNotes, "improve");
-    if (improved) {
-      form.setValue("productionNotes", improved, { shouldDirty: true });
-    }
-  };
-
-  const handleSuggestTags = async () => {
-    const currentNotes = form.getValues("productionNotes");
-    if (!currentNotes || currentNotes.trim().length === 0) return;
-
-    const tagsResult = await improveDescription(currentNotes, "tags");
-    if (tagsResult) {
-      // Parse comma-separated tags and clean them up
-      const newTags = tagsResult
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter((tag) => tag.length > 0 && tag.length <= 25)
-        .slice(0, 10); // Limit to 10 suggestions
-
-      setSuggestedTags(newTags);
-    }
-  };
-
-  const handleDismissSuggestedTags = () => {
-    setSuggestedTags([]);
-  };
-
   const handleRemovePhoto = (index: number) => {
     // Determine if this photo is from existing photos or cached photos
     const allPhotos = [...photos, ...cachedPhotos];
@@ -801,41 +760,9 @@ export function EditLocationForm({
                 {form.formState.errors.productionNotes.message}
               </p>
             )}
-            <div className="flex items-center gap-2 mt-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleImproveProductionNotes}
-                disabled={
-                  isAiLoading ||
-                  !watchedProductionNotes ||
-                  watchedProductionNotes.trim().length === 0
-                }
-                className="text-xs gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {isAiLoading ? "Improving..." : "AI Rewrite"}
-              </Button>
-              {aiError && (
-                <span className="text-xs text-destructive">{aiError}</span>
-              )}
-            </div>
           </div>
 
-          <TagInput
-            tags={tags}
-            onTagsChange={setTags}
-            ai={{
-              suggestedTags,
-              onSuggestTags: handleSuggestTags,
-              onDismissSuggested: handleDismissSuggestedTags,
-              isLoading: isAiLoading,
-              disabled:
-                !watchedProductionNotes ||
-                watchedProductionNotes.trim().length === 0,
-            }}
-          />
+          <TagInput tags={tags} onTagsChange={setTags} />
 
           <div>
             <Label htmlFor="parking" className="pb-2">

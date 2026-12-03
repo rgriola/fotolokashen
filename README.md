@@ -59,7 +59,6 @@ You will find photos of the location, exact GPS and Address, Descriptions of the
 - **Email**: Resend API with custom HTML templates
 - **Image Processing**: Sharp (server-side conversion/compression)
 - **Security**: DOMPurify (XSS protection), bcrypt (password hashing), ClamAV (virus scanning)
-- **AI**: OpenAI API (description improvements, tag suggestions)
 
 ## 📋 Prerequisites
 
