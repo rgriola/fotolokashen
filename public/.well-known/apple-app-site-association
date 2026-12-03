@@ -6,10 +6,9 @@
         "appIDs": [
           "LW5P4PVL96.com.rodczaro.fotolokashen"
         ],
-        "paths": [
-          "/shared/*",
-          "/*/locations/*",
-          "/app/auth-callback"
+        "components": [
+          { "/": "/s/*" },
+          { "/": "/app/auth-callback" }
         ]
       }
     ]

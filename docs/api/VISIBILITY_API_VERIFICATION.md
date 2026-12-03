@@ -64,26 +64,61 @@ change. On explicit user retry, refresh the save with
 `GET /api/locations/{userSaveId}`, display its current setting/version, and require
 the user to select/confirm a new change. The web share dialog follows this flow.
 
+## Temporary capability links
+
+The share dialog creates revocable, seven-day bearer links. A valid link grants
+anyone who has it access without signing in, regardless of the save's
+`public`, `private`, or `following` visibility. Only the owner of the saved
+location can create, list, or revoke links. Multiple active links are allowed.
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `POST /api/locations/{locationId}/share` | Owner session | Create a fresh token; returns `shareId`, `shareUrl`, and server-generated `expiresAt`. |
+| `GET /api/locations/{locationId}/share` | Owner session | Lists active links' IDs and dates only; token URLs are not recoverable. |
+| `DELETE /api/locations/{locationId}/share/{shareId}` | Owner session | Revoke that link; returns `success` and `revokedAt`. |
+| `GET /api/share/{token}` | Bearer token | Resolve the limited share payload, including one-hour photo URLs; no sign-in. |
+
+Tokens contain 128 bits of randomness; only the SHA-256 token hash is stored.
+The share page exposes location name, address, coordinates, type and photos,
+not contact, permit, entry-point or internal production details. It is
+`noindex`, `no-referrer`, and served with `private, no-store`. Unknown, expired
+and revoked tokens return the same unavailable response. Legacy
+`/{username}/locations/{id}` and `/shared/{id}` pages no longer render location
+data and direct viewers to request a new link.
+
+Web page and API resolutions share a per-IP quota of 60 requests per 15 minutes;
+exhausting it returns 429 with `Retry-After`. The Apple app-site association
+routes `/s/*` links to iOS and no longer associates the retired location paths.
+Speed Insights drops events for capability pages rather than collecting bearer
+URLs. Hosting/access-log collection must also redact `/s/{token}` and
+`/api/share/{token}` paths; never include tokens in diagnostic messages.
+
+Revocation immediately blocks future page and API resolutions. A photo URL
+issued before revocation may remain usable until its one-hour expiry. The
+ImageKit unsigned-request restriction remains a Phase 5 operation; until it is
+enabled, signed query URLs alone do not prevent someone from stripping the
+signature and requesting an otherwise unsigned image URL.
+
 The friends feed includes public saves from users the viewer follows and
 `following` saves from users who follow the viewer. Viewer-specific location
 lists and photo metadata use `Cache-Control: private, no-store`. Pages and APIs
 validate the live session and active account before granting signed-in access.
 Signed-out location pages omit contact person, phone, entry point and permit
-details. The legacy `/shared/{locationId}` page and its metadata require at
-least one save visible to the viewer.
+details. The former username/location detail and numeric `/shared/{id}` pages
+now return an unavailable-link message instead of rendering location data.
 
-Share URLs open only for viewers the save's visibility allows. Before sharing a
-`private`, `following` or unrecognized-visibility save, the web share dialog and
-iOS share buttons warn that recipients may not be able to open the link; iOS
-requires "Share Anyway" to continue. Unrecognized visibility is never treated as
-`public`.
+The owner-facing share dialog warns that a temporary link bypasses the selected
+visibility and can be opened by anyone who has it. Unknown visibility warns
+instead of assuming `public`. iOS requires confirmation before creating a
+non-public capability link.
 
-Existing share URLs and unsigned ImageKit files are not capability-secure.
-Revocable links and signed images, including avatars and banners, are separate
-rollout phases. Do not enable ImageKit's unsigned-request restriction until
-those phases and the required iOS update are complete. A `Location` and its
-photos can also be shared by multiple saves, so a separate public save can
-expose shared location content; resolving that ownership issue is a follow-up.
+Signed images, including avatars and banners, are a separate rollout phase.
+Do not enable ImageKit's unsigned-request restriction until that phase and the
+required iOS update are complete. Until then, the one-hour ImageKit signatures
+on shared photos are not enforced against requests that remove the signature.
+A `Location` and its photos can also be shared by multiple saves, so a separate
+public save can expose shared location content; resolving that ownership issue
+is a follow-up.
 
 ## Migration and deployment
 
@@ -107,6 +142,10 @@ unknown values or account settings whose removal could broaden access, records
 the previous values of every changed save in
 `location_visibility_migration_backup`, checks the conversion count, and adds
 the constraint. The legacy account column remains for migration and rollback.
+
+`20261202202600_add_revocable_share_links` creates the `share_links` table.
+It stores the token hash and expiry/revocation metadata, with cascading foreign
+keys to the owner and saved location.
 
 Before deploying, run the read-only audit against the **intended** database:
 

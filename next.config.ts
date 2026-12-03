@@ -112,6 +112,19 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/.well-known/apple-app-site-association",
+        headers: [{ key: "Content-Type", value: "application/json" }],
+      },
+      {
+        // Capability tokens in the path must not enter referrer headers or caches.
+        source: "/s/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
     ];
 
     // Add HSTS only in production

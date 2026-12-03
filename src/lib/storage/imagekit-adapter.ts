@@ -99,6 +99,29 @@ export function getPhotoUrl(
 }
 
 /**
+ * Generate a time-limited ImageKit URL for a share-page photo.
+ * SERVER-SIDE ONLY. The ImageKit endpoint must enforce signed requests for
+ * the signature to prevent an unsigned URL from bypassing the expiry.
+ */
+export function getSignedPhotoUrl(
+  filePath: string,
+  expireSeconds = 60 * 60,
+): string {
+  if (!process.env.IMAGEKIT_PRIVATE_KEY) {
+    throw new Error("ImageKit private key is required to sign photo URLs");
+  }
+  const imagekit = getImageKitInstance();
+  return imagekit.url({
+    path: filePath.startsWith("/") ? filePath : `/${filePath}`,
+    transformation: [
+      { width: 1200, height: 800, crop: "at_max", quality: 85 },
+    ],
+    signed: true,
+    expireSeconds,
+  });
+}
+
+/**
  * Build all photo size variants for a given ImageKit file path.
  * Returns null when filePath is empty/missing so callers can omit the
  * `sizes` field cleanly.

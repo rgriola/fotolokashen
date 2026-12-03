@@ -151,10 +151,9 @@ export default async function UserLocationsPage({
                   const mapImageUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${save.location.lat},${save.location.lng}&zoom=16&size=600x400&scale=2&maptype=roadmap&markers=color:red%7C${save.location.lat},${save.location.lng}&key=${GOOGLE_MAPS_API_KEY}`;
 
                   return (
-                    <Link
+                    <div
                       key={save.id}
-                      href={`/${user.username}/locations/${save.location.id}`}
-                      className="group block bg-card rounded-lg border overflow-hidden hover:shadow-lg transition-shadow"
+                      className="block bg-card rounded-lg border overflow-hidden"
                     >
                       {/* Location Image */}
                       {save.location.photos[0] ? (
@@ -167,7 +166,7 @@ export default async function UserLocationsPage({
                             alt={save.location.name}
                             fill
                             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
-                            className="object-cover group-hover:scale-105 transition-transform"
+                            className="object-cover"
                           />
                         </div>
                       ) : (
@@ -175,7 +174,7 @@ export default async function UserLocationsPage({
                           <img
                             src={mapImageUrl}
                             alt={`Map of ${save.location.name}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            className="w-full h-full object-cover"
                           />
                         </div>
                       )}
@@ -201,7 +200,7 @@ export default async function UserLocationsPage({
                           </span>
                         )}
                       </div>
-                    </Link>
+                    </div>
                   );
                 })}
               </div>

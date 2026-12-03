@@ -88,6 +88,7 @@ model User {
   invitedTeamMembers           TeamMember[]             @relation("TeamInviter")
   teamMemberships              TeamMember[]             @relation("TeamMember")
   savedLocations               UserSave[]
+  shareLinks                   ShareLink[]              @relation("ShareLinkCreator")
   emailChangeRequests          EmailChangeRequest[]
   usernameChangeRequests       UsernameChangeRequest[]
   following                    UserFollow[]             @relation("Following")
@@ -174,20 +175,21 @@ model Location {
 }
 
 model UserSave {
-  id             Int       @id @default(autoincrement())
-  userId         Int
-  locationId     Int
-  savedAt        DateTime  @default(now())
-  color          String?
-  isFavorite     Boolean   @default(false)
-  personalRating Float?
-  caption        String? // User's personal caption/note for this location
-  tags           Json?
-  visitedAt      DateTime?
-  visibility     String    @default("private") // 'public', 'private', 'following'
-  visibilityVersion Int    @default(0)
-  location       Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                Int         @id @default(autoincrement())
+  userId            Int
+  locationId        Int
+  savedAt           DateTime    @default(now())
+  color             String?
+  isFavorite        Boolean     @default(false)
+  personalRating    Float?
+  caption           String? // User's personal caption/note for this location
+  tags              Json?
+  visitedAt         DateTime?
+  visibility        String      @default("private") // 'public', 'private', 'following'
+  visibilityVersion Int         @default(0)
+  location          Location    @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shareLinks        ShareLink[]
 
   @@unique([userId, locationId])
   @@index([locationId])
@@ -199,6 +201,21 @@ model UserSave {
   // Hot path: location detail / friends-on-map (lookup saves of a location filtered by visibility)
   @@index([locationId, visibility])
   @@map("user_saves")
+}
+
+model ShareLink {
+  id          Int       @id @default(autoincrement())
+  userSaveId  Int
+  createdById Int
+  tokenHash   String    @unique @db.Char(64)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  userSave    UserSave  @relation(fields: [userSaveId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation("ShareLinkCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([userSaveId, expiresAt])
+  @@map("share_links")
 }
 
 model LocationVisibilityMigrationBackup {

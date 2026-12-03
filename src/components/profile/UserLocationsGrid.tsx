@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { getPhotoUrl } from "@/lib/storage";
 
@@ -156,10 +155,9 @@ export function UserLocationsGrid({
           const hasValidPhoto = save.location.photos[0]?.imagekitFilePath;
 
           return (
-            <Link
+            <div
               key={save.id}
-              href={`/${username}/locations/${save.location.id}`}
-              className="group block bg-card rounded-lg border overflow-hidden hover:shadow-lg transition-shadow"
+              className="block bg-card rounded-lg border overflow-hidden"
             >
               {/* Location Image */}
               {hasValidPhoto ? (
@@ -172,7 +170,7 @@ export function UserLocationsGrid({
                     alt={save.location.name}
                     fill
                     sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    className="object-cover group-hover:scale-105 transition-transform"
+                    className="object-cover"
                   />
                 </div>
               ) : hasValidCoords && mapImageUrl ? (
@@ -182,7 +180,7 @@ export function UserLocationsGrid({
                     alt={`Map of ${save.location.name}`}
                     fill
                     sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    className="object-cover group-hover:scale-105 transition-transform"
+                    className="object-cover"
                     unoptimized
                   />
                 </div>
@@ -207,7 +205,7 @@ export function UserLocationsGrid({
                   </p>
                 )}
               </div>
-            </Link>
+            </div>
           );
         })}
       </div>

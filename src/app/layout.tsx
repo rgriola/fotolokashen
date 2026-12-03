@@ -8,7 +8,6 @@ import { Providers } from "@/components/providers";
 import { Header } from "@/components/layout/Header";
 import { ConditionalFooter } from "@/components/layout/ConditionalFooter";
 import { LayoutWrapper } from "@/components/layout/LayoutWrapper";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import Script from "next/script";
 
 const tagline = "Production Location Intelligence";
@@ -120,7 +119,6 @@ export default function RootLayout({
           </LayoutWrapper>
           <Toaster position="top-center" />
         </Providers>
-        <SpeedInsights />
         {process.env.NODE_ENV !== "production" && (
           <Script
             src="https://tweakcn.com/live-preview.min.js"

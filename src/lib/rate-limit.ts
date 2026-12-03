@@ -259,6 +259,12 @@ export const RateLimitPresets = {
     windowMs: 15 * 60 * 1000,
   } as RateLimitConfig,
 
+  SHARE_LINK: {
+    limit: 60,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "share-link-resolve",
+  } as RateLimitConfig,
+
   /** Upload: 20 requests per hour (file uploads) */
   UPLOAD: {
     limit: 20,

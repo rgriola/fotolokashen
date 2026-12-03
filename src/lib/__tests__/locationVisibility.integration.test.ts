@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { PrismaClient, type Location, type User } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -32,6 +33,9 @@ describe.skipIf(!databaseUrl)(
     let updateVisibility: typeof import("@/app/api/v1/locations/[id]/visibility/route").PATCH;
     let updateProfile: typeof import("@/app/api/v1/users/me/route").PATCH;
     let createShare: typeof import("@/app/api/locations/[id]/share/route").POST;
+    let listShares: typeof import("@/app/api/locations/[id]/share/route").GET;
+    let revokeShare: typeof import("@/app/api/locations/[id]/share/[shareId]/route").DELETE;
+    let resolveShare: typeof import("@/app/api/share/[token]/route").GET;
     let createLocation: typeof import("@/app/api/locations/route").POST;
     let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
     let locationPage: typeof import("@/app/[username]/locations/[id]/page").default;
@@ -133,6 +137,8 @@ describe.skipIf(!databaseUrl)(
       }
 
       process.env.JWT_SECRET = testSecret;
+      vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "phase4-test-only-key");
+      vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "phase4-test-public-key");
       db = new PrismaClient({ datasourceUrl: databaseUrl });
       vi.doMock("@/lib/prisma", () => ({ default: db }));
       vi.doMock("next/headers", () => ({
@@ -161,6 +167,11 @@ describe.skipIf(!databaseUrl)(
       ({ PATCH: updateProfile } = await import("@/app/api/v1/users/me/route"));
       ({ POST: createShare } =
         await import("@/app/api/locations/[id]/share/route"));
+      ({ GET: listShares } =
+        await import("@/app/api/locations/[id]/share/route"));
+      ({ DELETE: revokeShare } =
+        await import("@/app/api/locations/[id]/share/[shareId]/route"));
+      ({ GET: resolveShare } = await import("@/app/api/share/[token]/route"));
       ({ POST: createLocation } = await import("@/app/api/locations/route"));
       ({ PATCH: updateLocation } =
         await import("@/app/api/locations/[id]/route"));
@@ -218,6 +229,7 @@ describe.skipIf(!databaseUrl)(
       vi.doUnmock("next/headers");
       vi.doUnmock("next/navigation");
       vi.doUnmock("@/lib/rate-limit");
+      vi.unstubAllEnvs();
     });
 
     it("limits profile locations by owner-following-viewer and never shares the cache", async () => {
@@ -296,82 +308,54 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
-    it("enforces visibility on web pages and hides sensitive fields when signed out", async () => {
-      const signedOut = await renderLocation(publicLocation, null);
-      for (const sensitive of [
-        "Private Contact",
-        "555-0100",
-        "Private Entrance",
-        "Permit Information",
-      ]) {
-        expect(signedOut).not.toContain(sensitive);
+    it("does not expose location data through retired username/location URLs", async () => {
+      for (const [location, token] of [
+        [publicLocation, null],
+        [followingLocation, viewerToken],
+        [privateLocation, ownerToken],
+      ] as const) {
+        const page = await renderLocation(location, token);
+        expect(page).toContain("Share link unavailable");
+        expect(page).not.toContain(location.name);
+        expect(page).not.toContain("Private Contact");
+        expect(page).not.toContain("Private Entrance");
       }
-      expect(await renderLocation(publicLocation, viewerToken)).toContain(
-        "Private Contact",
-      );
-      expect(await renderLocation(followingLocation, viewerToken)).toContain(
-        "Owner Following",
-      );
-      expect(await renderLocation(privateLocation, ownerToken)).toContain(
-        "Owner Private",
-      );
-      await expect(
-        renderLocation(followingLocation, reverseViewerToken),
-      ).rejects.toThrow("NOT_FOUND");
-      await expect(
-        renderLocation(privateLocation, viewerToken),
-      ).rejects.toThrow("NOT_FOUND");
 
-      cookieToken = viewerToken;
       const metadata = await locationMetadata({
         params: Promise.resolve({
           username: owner.username,
-          id: String(followingLocation.id),
+          id: String(publicLocation.id),
         }),
       });
       expect(metadata.robots).toEqual({ index: false, follow: false });
     });
 
-    it("protects the legacy shared page, its metadata, and link generation", async () => {
+    it("retires legacy share pages and requires an owner to mint a capability", async () => {
       const sharedParams = (location: Location) => ({
         params: Promise.resolve({ id: String(location.id) }),
       });
 
       cookieToken = null;
-      expect(
-        (await sharedPage(sharedParams(publicLocation))).props.location.name,
-      ).toBe("Owner Public");
-      await expect(sharedPage(sharedParams(privateLocation))).rejects.toThrow(
-        "NOT_FOUND",
+      for (const token of [null, viewerToken, ownerToken]) {
+        expect(await renderLocation(publicLocation, token)).toContain(
+          "Share link unavailable",
+        );
+        expect(await renderLocation(publicLocation, token)).not.toContain(
+          publicLocation.name,
+        );
+      }
+      const legacySharedMarkup = renderToStaticMarkup(
+        await sharedPage(sharedParams(publicLocation)),
       );
-      expect((await sharedMetadata(sharedParams(privateLocation))).title).toBe(
-        "Location Not Found | fotolokashen",
-      );
-
-      cookieToken = viewerToken;
+      expect(legacySharedMarkup).toContain("Share link unavailable");
+      expect(legacySharedMarkup).not.toContain(publicLocation.name);
       expect(
-        (await sharedPage(sharedParams(followingLocation))).props.location.name,
-      ).toBe("Owner Following");
-      expect(
-        (await sharedMetadata(sharedParams(followingLocation))).robots,
+        (await sharedMetadata(sharedParams(publicLocation))).robots,
       ).toEqual({ index: false, follow: false });
-      await expect(sharedPage(sharedParams(privateLocation))).rejects.toThrow(
-        "NOT_FOUND",
-      );
-
-      cookieToken = reverseViewerToken;
-      await expect(sharedPage(sharedParams(followingLocation))).rejects.toThrow(
-        "NOT_FOUND",
-      );
-      cookieToken = ownerToken;
-      expect(
-        (await sharedPage(sharedParams(privateLocation))).props.location.name,
-      ).toBe("Owner Private");
 
       for (const [token, expected] of [
         [undefined, 401],
         [viewerToken, 404],
-        [ownerToken, 200],
       ] as const) {
         const response = await createShare(
           request(`/api/locations/${privateLocation.id}/share`, token, {
@@ -381,6 +365,188 @@ describe.skipIf(!databaseUrl)(
         );
         expect(response.status).toBe(expected);
       }
+    });
+
+    it("creates hashed seven-day links, resolves their limited payload, and revokes them", async () => {
+      const createResponse = await createShare(
+        request(`/api/locations/${privateLocation.id}/share`, ownerToken, {
+          method: "POST",
+        }),
+        { params: Promise.resolve({ id: String(privateLocation.id) }) },
+      );
+      expect(createResponse.status).toBe(201);
+      const created = await createResponse.json();
+      const shareUrl = new URL(created.shareUrl);
+      const token = shareUrl.pathname.split("/").at(-1) ?? "";
+      expect(shareUrl.pathname).toMatch(/^\/s\/[A-Za-z0-9_-]{22}$/);
+      expect(Date.parse(created.expiresAt)).toBeGreaterThanOrEqual(
+        Date.now() + 6 * 24 * 60 * 60 * 1000,
+      );
+      expect(Date.parse(created.expiresAt)).toBeLessThanOrEqual(
+        Date.now() + 7 * 24 * 60 * 60 * 1000 + 1000,
+      );
+
+      const stored = await db.shareLink.findUniqueOrThrow({
+        where: { id: created.shareId },
+      });
+      expect(stored.tokenHash).toBe(
+        createHash("sha256").update(token).digest("hex"),
+      );
+      expect(stored.tokenHash).not.toBe(token);
+
+      const listResponse = await listShares(
+        request(`/api/locations/${privateLocation.id}/share`, ownerToken),
+        { params: Promise.resolve({ id: String(privateLocation.id) }) },
+      );
+      const listed = await listResponse.json();
+      expect(listed.shares).toHaveLength(1);
+      expect(listed.shares[0]).toMatchObject({ shareId: created.shareId });
+      expect(listed.shares[0]).not.toHaveProperty("shareUrl");
+      expect(listed.shares[0]).not.toHaveProperty("token");
+
+      const resolved = await resolveShare(request(`/api/share/${token}`), {
+        params: Promise.resolve({ token }),
+      });
+      expect(resolved.status).toBe(200);
+      expect(resolved.headers.get("cache-control")).toBe("private, no-store");
+      expect(resolved.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(resolved.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      const resolvedBody = await resolved.json();
+      expect(resolvedBody).toMatchObject({
+        share: {
+          name: privateLocation.name,
+          address: privateLocation.address,
+          lat: privateLocation.lat,
+          lng: privateLocation.lng,
+          type: privateLocation.type,
+          photos: [],
+        },
+      });
+      for (const privateField of [
+        "contactPerson",
+        "contactPhone",
+        "entryPoint",
+        "permitRequired",
+        "permitCost",
+      ]) {
+        expect(resolvedBody.share).not.toHaveProperty(privateField);
+      }
+      const unavailable = await resolveShare(request("/api/share/invalid"), {
+        params: Promise.resolve({ token: "invalid" }),
+      });
+      expect(unavailable.status).toBe(404);
+
+      const revokeResponse = await revokeShare(
+        request(
+          `/api/locations/${privateLocation.id}/share/${created.shareId}`,
+          ownerToken,
+          { method: "DELETE" },
+        ),
+        {
+          params: Promise.resolve({
+            id: String(privateLocation.id),
+            shareId: String(created.shareId),
+          }),
+        },
+      );
+      const deniedRevoke = await revokeShare(
+        request(
+          `/api/locations/${privateLocation.id}/share/${created.shareId}`,
+          viewerToken,
+          { method: "DELETE" },
+        ),
+        {
+          params: Promise.resolve({
+            id: String(privateLocation.id),
+            shareId: String(created.shareId),
+          }),
+        },
+      );
+      expect(deniedRevoke.status).toBe(404);
+      expect(revokeResponse.status).toBe(200);
+      const revokedResolution = await resolveShare(
+        request(`/api/share/${token}`),
+        {
+          params: Promise.resolve({ token }),
+        },
+      );
+      expect(revokedResolution.status).toBe(404);
+
+      const noLongerListed = await listShares(
+        request(`/api/locations/${privateLocation.id}/share`, ownerToken),
+        { params: Promise.resolve({ id: String(privateLocation.id) }) },
+      );
+      expect((await noLongerListed.json()).shares).toEqual([]);
+
+      const expiredCreate = await createShare(
+        request(`/api/locations/${privateLocation.id}/share`, ownerToken, {
+          method: "POST",
+        }),
+        { params: Promise.resolve({ id: String(privateLocation.id) }) },
+      );
+      const expiredLink = await expiredCreate.json();
+      const expiredToken =
+        new URL(expiredLink.shareUrl).pathname.split("/").at(-1) ?? "";
+      expect(expiredToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      await db.shareLink.update({
+        where: { id: expiredLink.shareId },
+        data: { expiresAt: new Date(0) },
+      });
+      const expiredResolution = await resolveShare(
+        request(`/api/share/${expiredToken}`),
+        { params: Promise.resolve({ token: expiredToken }) },
+      );
+      expect(expiredResolution.status).toBe(404);
+    });
+
+    it("returns signed photos without exposing stored paths or photo metadata", async () => {
+      const location = await saveLocation(owner, "Shared photo", "private");
+      const photo = await db.photo.create({
+        data: {
+          locationId: location.id,
+          placeId: location.placeId,
+          userId: owner.id,
+          imagekitFileId: randomUUID(),
+          imagekitFilePath: "/test/shared-photo.jpg",
+          originalFilename: "private-name.jpg",
+          caption: "Internal photo notes",
+          gpsLatitude: 1,
+          gpsLongitude: 1,
+          isPrimary: true,
+        },
+      });
+      const createdResponse = await createShare(
+        request(`/api/locations/${location.id}/share`, ownerToken, {
+          method: "POST",
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      const created = await createdResponse.json();
+      const token = new URL(created.shareUrl).pathname.split("/").at(-1)!;
+      const response = await resolveShare(request(`/api/share/${token}`), {
+        params: Promise.resolve({ token }),
+      });
+      expect(response.status).toBe(200);
+      const { share } = await response.json();
+      expect(Object.keys(share).sort()).toEqual(
+        ["expiresAt", "name", "address", "lat", "lng", "type", "photos"].sort(),
+      );
+      expect(share.expiresAt).toBe(created.expiresAt);
+      expect(share.photos).toHaveLength(1);
+      expect(share.photos[0]).toEqual({
+        id: photo.id,
+        url: expect.any(String),
+        expiresAt: expect.any(String),
+        isPrimary: true,
+      });
+      const url = new URL(share.photos[0].url);
+      expect(url.searchParams.get("ik-s")).toMatch(/^[a-f0-9]{40}$/);
+      const signedExpiry = Number(url.searchParams.get("ik-t")) * 1000;
+      expect(signedExpiry - Date.now()).toBeGreaterThan(3_590_000);
+      expect(signedExpiry - Date.now()).toBeLessThanOrEqual(3_600_000);
+      expect(
+        Math.abs(Date.parse(share.photos[0].expiresAt) - signedExpiry),
+      ).toBeLessThan(1000);
     });
 
     it("does not grant access or reveal protected fields to invalid sessions", async () => {
@@ -417,8 +583,8 @@ describe.skipIf(!databaseUrl)(
             (save: { location: { name: string } }) => save.location.name,
           ),
         ).toEqual(["Owner Public"]);
-        await expect(renderLocation(followingLocation, token)).rejects.toThrow(
-          "NOT_FOUND",
+        expect(await renderLocation(followingLocation, token)).toContain(
+          "Share link unavailable",
         );
         expect(await renderLocation(publicLocation, token)).not.toContain(
           "Private Contact",

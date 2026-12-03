@@ -1,11 +1,12 @@
 /**
  * Next.js Edge Proxy (middleware)
  *
- * Handles two concerns at the edge before any page renders:
+ * Handles three concerns before any page renders:
  *
  * 1. @username redirect — /@johndoe → /johndoe (301, permanent, for SEO)
  * 2. Auth redirects — protects pages server-side to eliminate the
  *    client-side auth flash that occurred before React hydration.
+ * 3. Capability-link rate limits — one quota for web pages and the resolver API.
  *
  * EDGE CONSTRAINT:
  *   Runs on Vercel's Edge Runtime — no Node.js APIs, no Prisma, no full
@@ -18,6 +19,11 @@
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import {
+  addRateLimitHeaders,
+  rateLimit,
+  RateLimitPresets,
+} from "@/lib/rate-limit";
 
 // ─── Route categories ────────────────────────────────────────────────────────
 
@@ -98,8 +104,30 @@ function isTokenValid(token: string): boolean {
 
 // ─── Proxy handler ───────────────────────────────────────────────────────────
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (
+    pathname.startsWith("/s/") ||
+    pathname.startsWith("/api/share/")
+  ) {
+    const limit = await rateLimit(request, RateLimitPresets.SHARE_LINK);
+    if (!limit.allowed) {
+      const message = "Too many requests. Try again later.";
+      const response = pathname.startsWith("/api/share/")
+        ? NextResponse.json(
+            { error: message, code: "RATE_LIMIT_EXCEEDED" },
+            { status: 429 },
+          )
+        : new NextResponse(message, { status: 429 });
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.set("Referrer-Policy", "no-referrer");
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
+      addRateLimitHeaders(response.headers, limit);
+      return response;
+    }
+    return NextResponse.next();
+  }
 
   // ── 1. @username redirect (existing behaviour, preserved) ──────────────
   if (pathname.startsWith("/@")) {
@@ -141,5 +169,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/api/share/:path*",
+    "/((?!api|_next/static|_next/image|favicon.ico).*)",
+  ],
 };

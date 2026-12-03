@@ -22,9 +22,8 @@ export interface ShareVisibilityWarning {
 }
 
 /**
- * Owner-facing warning for sharing a link to a non-public save. Unknown
- * visibility warns instead of assuming public. Mirrors the iOS
- * `ShareVisibilityWarning` copy.
+ * Owner-facing warning for creating a bearer link to a non-public save.
+ * Unknown visibility warns instead of assuming public. Mirrors iOS copy.
  */
 export function getShareVisibilityWarning(
   visibility: unknown,
@@ -33,7 +32,7 @@ export function getShareVisibilityWarning(
     return {
       title: "Visibility Unconfirmed",
       message:
-        "This location's visibility couldn't be confirmed. People you share this link with may not be able to open it.",
+        "This location's visibility couldn't be confirmed. This link grants anyone who has it access to the location and its photos without signing in for 7 days, unless you revoke it sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
     };
   }
   switch (visibility) {
@@ -43,13 +42,13 @@ export function getShareVisibilityWarning(
       return {
         title: "Private Location",
         message:
-          "Only you can view this location. People you share this link with won't be able to open it.",
+          "This link overrides Private visibility. Anyone with it can view this location and its photos without signing in until it expires in 7 days or you revoke it. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
       };
     case "following":
       return {
         title: "People I Follow",
         message:
-          "Only people you follow can view this location, and they must be signed in. Anyone else won't be able to open this link.",
+          "This link bypasses the People I Follow audience. Anyone with it can view this location and its photos without signing in until it expires in 7 days or you revoke it. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
       };
   }
 }

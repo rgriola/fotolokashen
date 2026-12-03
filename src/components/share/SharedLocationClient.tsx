@@ -13,7 +13,7 @@ interface SharedPhoto {
 }
 
 interface SharedLocation {
-  id: number;
+  expiresAt: string;
   name: string;
   address: string | null;
   lat: number;
@@ -25,11 +25,13 @@ interface SharedLocation {
 interface SharedLocationClientProps {
   location: SharedLocation;
   appUrl: string;
+  token: string;
 }
 
 export default function SharedLocationClient({
   location,
   appUrl,
+  token,
 }: SharedLocationClientProps) {
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const [appOpenAttempted, setAppOpenAttempted] = useState(false);
@@ -38,7 +40,7 @@ export default function SharedLocationClient({
   const currentPhoto = hasPhotos ? location.photos[currentPhotoIndex] : null;
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
-  const deepLinkUrl = `fotolokashen://location/${location.id}`;
+  const deepLinkUrl = `fotolokashen://share/${token}`;
 
   const handleOpenInApp = () => {
     setAppOpenAttempted(true);
@@ -84,6 +86,8 @@ export default function SharedLocationClient({
                 src={currentPhoto.url}
                 alt={location.name}
                 fill
+                unoptimized
+                referrerPolicy="no-referrer"
                 className="object-cover"
                 sizes="(max-width: 768px) 100vw, 512px"
                 priority
@@ -129,6 +133,8 @@ export default function SharedLocationClient({
               src={`https://maps.googleapis.com/maps/api/staticmap?center=${location.lat},${location.lng}&zoom=15&size=600x300&scale=2&markers=color:red%7C${location.lat},${location.lng}&key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ""}`}
               alt={`Map of ${location.name}`}
               fill
+              unoptimized
+              referrerPolicy="no-referrer"
               className="object-cover"
               sizes="(max-width: 768px) 100vw, 512px"
             />
@@ -158,7 +164,12 @@ export default function SharedLocationClient({
 
           <div className="flex gap-2 pt-1">
             <Button variant="outline" size="sm" asChild className="flex-1">
-              <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer">
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+              >
                 <ExternalLink className="h-4 w-4 mr-1" />
                 Directions
               </a>
