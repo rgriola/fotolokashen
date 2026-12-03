@@ -1,18 +1,25 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterAll, beforeEach } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
+const appUrl = vi.hoisted(() => {
+  const url = "https://fotolokashen.com";
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", url);
+  vi.stubEnv("EMAIL_REPLY_TO", "support@fotolokashen.com");
+  return url;
+});
+
 // Isolate this suite from real env validation / ambient .env state.
 vi.mock("@/lib/env", () => ({
   env: {
-    NEXT_PUBLIC_APP_URL: "https://example.com",
+    NEXT_PUBLIC_APP_URL: appUrl,
     EMAIL_MODE: "production",
     EMAIL_API_KEY: "test-key",
     EMAIL_FROM_NAME: "Test Sender",
-    EMAIL_FROM_ADDRESS: "hello@example.com",
-    EMAIL_REPLY_TO: "support@example.com",
+    EMAIL_FROM_ADDRESS: "noreply@mail.fotolokashen.com",
+    EMAIL_REPLY_TO: "support@fotolokashen.com",
   },
 }));
 
@@ -35,7 +42,12 @@ vi.mock("resend", () => {
 
 // ── Imports after mocks ───────────────────────────────────────────────────────
 
-import { sendEmail } from "@/lib/email";
+import {
+  sendEmail,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+  sendWelcomeEmail,
+} from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 import { Resend } from "resend";
 
@@ -46,6 +58,8 @@ const userFindUnique = vi.mocked(prisma.user.findUnique);
 const emailLogCreate = vi.mocked(prisma.emailLog.create);
 // The mocked Resend constructor always returns the same `emails.send` mock instance.
 const resendSend = vi.mocked(new Resend("test-key").emails.send);
+
+afterAll(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -225,5 +239,41 @@ describe("sendEmail — deliverability headers", () => {
     expect(sendArgs.headers).toMatchObject({
       "X-Custom-Header": "custom-value",
     });
+  });
+});
+
+describe("customer email links", () => {
+  const recipient = "user@example.com";
+  it.each([
+    {
+      template: "verification",
+      send: () => sendVerificationEmail(recipient, "sample-token", "user", "ios"),
+      path: "/verify-email?token=sample-token&platform=ios",
+    },
+    {
+      template: "welcome",
+      send: () => sendWelcomeEmail(recipient, "user"),
+      path: "/locations",
+    },
+    {
+      template: "password reset",
+      send: () =>
+        sendPasswordResetEmail(recipient, "sample-token", "user", "ios"),
+      path: "/reset-password?token=sample-token&platform=ios",
+    },
+  ])("keeps $template web URLs on Fotolokashen", async ({ send, path }) => {
+    expect(await send()).toBe(true);
+    expect(resendSend).toHaveBeenCalledTimes(1);
+    const [{ html, text }] = resendSend.mock.calls[0];
+
+    expect(html).toContain(`href="${appUrl}${path}"`);
+    expect(html).toContain(`href="${appUrl}/privacy-policy"`);
+    expect(text).toContain(`${appUrl}${path}`);
+    for (const body of [html, text]) {
+      const urls = body?.match(/https?:\/\/[^\s"'<>)]*/gi) ?? [];
+      for (const url of urls) {
+        expect(new URL(url).origin, url).toBe(appUrl);
+      }
+    }
   });
 });
