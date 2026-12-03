@@ -146,6 +146,20 @@ export function getSignedPhotoUrl(
   return getSignedPhotoVariantUrl(filePath, "gallery", expireSeconds);
 }
 
+export function getSignedPhotoVariantUrl(
+  filePath: string,
+  variant: PhotoVariant,
+  expireSeconds = PHOTO_URL_TTL_SECONDS,
+): string {
+  validateSignedPhotoRequest(filePath, expireSeconds);
+  return getImageKitInstance().url({
+    path: filePath.startsWith("/") ? filePath : `/${filePath}`,
+    transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
+    signed: true,
+    expireSeconds,
+  });
+}
+
 /** Build all standard variants as time-limited URLs for authorized delivery. */
 export function getSignedPhotoVariants(
   filePath: string | null | undefined,
@@ -211,20 +225,6 @@ export function getSignedPhotoUrlExpiresAt(url: string): string {
     throw new Error("Signed photo URL is missing a valid expiry");
   }
   return new Date(expiresAt * 1000).toISOString();
-}
-
-function getSignedPhotoVariantUrl(
-  filePath: string,
-  variant: PhotoVariant,
-  expireSeconds: number,
-): string {
-  validateSignedPhotoRequest(filePath, expireSeconds);
-  return getImageKitInstance().url({
-    path: filePath.startsWith("/") ? filePath : `/${filePath}`,
-    transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
-    signed: true,
-    expireSeconds,
-  });
 }
 
 function validateSignedPhotoRequest(
