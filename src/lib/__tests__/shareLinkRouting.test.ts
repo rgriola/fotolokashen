@@ -53,7 +53,11 @@ describe("capability link routing", () => {
   });
 
   it("shares the 60-request quota between anonymous web and API resolutions", async () => {
-    for (const url of ["/s/test-token", "/api/share/test-token"]) {
+    for (const url of [
+      "/s/test-token",
+      "/s/test-token/og-image",
+      "/api/share/test-token",
+    ]) {
       expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
     }
     expect(

@@ -76,13 +76,16 @@ location can create, list, or revoke links. Multiple active links are allowed.
 | `POST /api/locations/{locationId}/share` | Owner session | Create a fresh token; returns `shareId`, `shareUrl`, and server-generated `expiresAt`. |
 | `GET /api/locations/{locationId}/share` | Owner session | Lists active links' IDs and dates only; token URLs are not recoverable. |
 | `DELETE /api/locations/{locationId}/share/{shareId}` | Owner session | Revoke that link; returns `success` and `revokedAt`. |
-| `GET /api/share/{token}` | Bearer token | Resolve the limited share payload, including one-hour photo URLs; no sign-in. |
+| `GET /api/share/{token}` | Bearer token | Resolve share details, logistics, permits, and one-hour photo URLs; no sign-in. |
+| `GET /s/{token}/og-image` | Bearer token | Revalidate the link and stream a signed 1200x630 primary-photo variant without exposing its ImageKit URL. Invalid links use the generic preview. |
 
 Tokens contain 128 bits of randomness; only the SHA-256 token hash is stored.
-The share page exposes location name, address, coordinates, type and photos,
-not contact, permit, entry-point or internal production details. It is
-`noindex`, `no-referrer`, and served with `private, no-store`. Unknown, expired
-and revoked tokens return the same unavailable response. Legacy
+The share page exposes location name, address, coordinates, type, details, the
+sharer's caption, production notes and date, logistics, permit details, and
+photos. Contact information, location ID, creator, rating, and saved contacts
+remain excluded. The page is `noindex`, `no-referrer`, and served with
+`private, no-store`. Unknown, expired and revoked tokens return the same
+unavailable response. Legacy
 `/{username}/locations/{id}` and `/shared/{id}` pages no longer render location
 data and direct viewers to request a new link.
 
@@ -93,8 +96,9 @@ Speed Insights drops events for capability pages rather than collecting bearer
 URLs. Hosting/access-log collection must also redact `/s/{token}` and
 `/api/share/{token}` paths; never include tokens in diagnostic messages.
 
-Revocation immediately blocks future page and API resolutions. A photo URL
-issued before revocation may remain usable until its one-hour expiry. The
+Revocation immediately blocks future page, API, and Open Graph image requests.
+A photo URL issued before revocation may remain usable until its one-hour
+expiry, and social platforms may retain previews they already fetched. The
 ImageKit unsigned-request restriction remains a Phase 5 operation; until it is
 enabled, signed query URLs alone do not prevent someone from stripping the
 signature and requesting an otherwise unsigned image URL.

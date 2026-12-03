@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ReactNode } from "react";
 import Image from "next/image";
 import { MapPin, ExternalLink, Smartphone, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,10 +16,23 @@ interface SharedPhoto {
 interface SharedLocation {
   expiresAt: string;
   name: string;
+  details: string | null;
+  caption: string | null;
+  productionNotes: string | null;
+  productionDate: string | null;
   address: string | null;
   lat: number;
   lng: number;
   type: string | null;
+  access: string | null;
+  entryPoint: string | null;
+  parking: string | null;
+  bestTimeOfDay: string | null;
+  indoorOutdoor: string | null;
+  operatingHours: string | null;
+  permitRequired: boolean;
+  permitCost: number | null;
+  restrictions: string | null;
   photos: SharedPhoto[];
 }
 
@@ -41,6 +55,36 @@ export default function SharedLocationClient({
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
   const deepLinkUrl = `fotolokashen://share/${token}`;
+  const logistics: [string, string][] = [
+    ["Access", location.access],
+    ["Entry point", location.entryPoint],
+    ["Parking", location.parking],
+    ["Best time", location.bestTimeOfDay],
+    ["Indoor / outdoor", location.indoorOutdoor],
+    ["Hours", location.operatingHours],
+  ].filter((field): field is [string, string] => Boolean(field[1]));
+  const permits: [string, string][] = [
+    ["Required", location.permitRequired ? "Yes" : "No"],
+    ...(location.permitCost !== null
+      ? [
+          [
+            "Cost",
+            location.permitCost === 0 ? "Free" : `$${location.permitCost}`,
+          ] as [string, string],
+        ]
+      : []),
+    ...(location.restrictions
+      ? [["Restrictions", location.restrictions] as [string, string]]
+      : []),
+  ];
+  const productionDate = location.productionDate
+    ? new Intl.DateTimeFormat("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(location.productionDate))
+    : null;
 
   const handleOpenInApp = () => {
     setAppOpenAttempted(true);
@@ -177,6 +221,46 @@ export default function SharedLocationClient({
           </div>
         </div>
 
+        {location.details && (
+          <ShareSection title="Details">
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {location.details}
+            </p>
+          </ShareSection>
+        )}
+
+        {location.caption && (
+          <ShareSection title="Caption">
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {location.caption}
+            </p>
+          </ShareSection>
+        )}
+
+        {location.productionNotes && (
+          <ShareSection title="Production notes">
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {location.productionNotes}
+            </p>
+          </ShareSection>
+        )}
+
+        {logistics.length > 0 && (
+          <ShareSection title="Logistics">
+            <ShareFields fields={logistics} />
+          </ShareSection>
+        )}
+
+        <ShareSection title="Permits">
+          <ShareFields fields={permits} />
+        </ShareSection>
+
+        {productionDate && (
+          <ShareSection title="Production date">
+            <p className="text-sm text-muted-foreground">{productionDate}</p>
+          </ShareSection>
+        )}
+
         {/* Open in app / download prompt */}
         <div className="bg-white dark:bg-card rounded-xl p-4 shadow-sm border border-border dark:border-border space-y-3">
           <h2 className="text-base font-semibold text-foreground">
@@ -221,5 +305,33 @@ export default function SharedLocationClient({
         </div>
       </main>
     </div>
+  );
+}
+
+function ShareSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="bg-white dark:bg-card rounded-xl p-4 shadow-sm border border-border dark:border-border space-y-3">
+      <h2 className="text-base font-semibold text-foreground">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function ShareFields({ fields }: { fields: [string, string][] }) {
+  return (
+    <dl className="space-y-2">
+      {fields.map(([label, value]) => (
+        <div key={label} className="grid grid-cols-[7rem_1fr] gap-3 text-sm">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="whitespace-pre-wrap text-foreground">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
