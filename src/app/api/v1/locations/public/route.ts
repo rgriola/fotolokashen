@@ -9,6 +9,7 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import { attachPhotoSizes } from "@/lib/storage";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/v1/locations/public
@@ -22,6 +23,13 @@ export async function GET(request: NextRequest) {
     if (!authResult.authorized || !authResult.user) {
       return authErrorResponse(authResult);
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      identity: `user:${authResult.user.id}`,
+      keyPrefix: "public-locations",
+    });
+    if (limited) return limited;
 
     const searchParams = request.nextUrl.searchParams;
     const boundsParam = searchParams.get("bounds");

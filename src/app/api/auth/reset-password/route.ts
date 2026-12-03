@@ -10,6 +10,7 @@ import {
   getClientIP,
   getPasswordResetAttemptCount,
 } from "@/lib/security";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 // Rate limiting constants
 const MAX_RESET_ATTEMPTS_PER_15_MIN = 2; // 2 successful resets in 15 minutes
@@ -39,6 +40,14 @@ const resetPasswordSchema = z
  */
 export async function POST(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, {
+      limit: 30,
+      windowMs: 15 * 60 * 1000,
+      keyPrefix: "password-reset-token",
+      failClosed: true,
+    });
+    if (limited) return limited;
+
     const body = await request.json();
 
     //validate request body
@@ -121,6 +130,7 @@ export async function POST(request: NextRequest) {
         "Too many password reset attempts. Please wait 15 minutes before trying again.",
         429,
         "RATE_LIMITED",
+        { retryAfterSeconds: 15 * 60 },
       );
     }
 
@@ -138,6 +148,7 @@ export async function POST(request: NextRequest) {
         "Too many password reset attempts. Please wait 1 hour before trying again.",
         429,
         "RATE_LIMITED",
+        { retryAfterSeconds: 60 * 60 },
       );
     }
 

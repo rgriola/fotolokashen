@@ -3,6 +3,7 @@ import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, serializeUser } from "@/lib/api-middleware";
 import { generateToken, hashToken } from "@/lib/auth";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * POST /api/auth/auto-login
@@ -23,6 +24,9 @@ import { generateToken, hashToken } from "@/lib/auth";
  */
 export async function POST(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, RateLimitPresets.AUTO_LOGIN);
+    if (limited) return limited;
+
     const body = await request.json();
     const { token, client_id, device_name, ip_address, user_agent } = body;
 

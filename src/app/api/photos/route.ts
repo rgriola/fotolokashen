@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/photos?locationId=xxx
@@ -19,6 +20,13 @@ export async function GET(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      identity: `user:${user.id}`,
+      keyPrefix: "photos-list",
+    });
+    if (limited) return limited;
+
     const searchParams = request.nextUrl.searchParams;
     const locationId = searchParams.get("locationId");
 
@@ -69,6 +77,13 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      identity: `user:${user.id}`,
+      keyPrefix: "photo-record-create",
+    });
+    if (limited) return limited;
+
     const body = await request.json();
 
     const {

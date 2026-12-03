@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiError } from "@/lib/api-middleware";
 import { normalizeUsername } from "@/lib/username-utils";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/v1/users/:username
@@ -12,6 +13,12 @@ export async function GET(
   { params }: { params: Promise<{ username: string }> },
 ) {
   try {
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      keyPrefix: "public-profile",
+    });
+    if (limited) return limited;
+
     const { username } = await params;
     const cleanUsername = username.startsWith("@")
       ? username.slice(1)

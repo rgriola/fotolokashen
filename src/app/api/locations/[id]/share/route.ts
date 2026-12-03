@@ -11,7 +11,7 @@ import {
   hashShareToken,
   SHARE_LINK_TTL_MS,
 } from "@/lib/share-links";
-import { addRateLimitHeaders, rateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -35,6 +35,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) return authErrorResponse(auth);
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      keyPrefix: "share-link-list",
+      identity: `user:${auth.user.id}`,
+    });
+    if (limited) return limited;
 
     const locationId = parseLocationId((await params).id);
     if (!locationId)
@@ -77,23 +84,15 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
  */
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
-    const limit = await rateLimit(request, {
-      limit: 20,
-      windowMs: 60 * 60 * 1000,
-      keyPrefix: "share-link-create",
-    });
-    if (!limit.allowed) {
-      const response = apiError(
-        "Too many share links created. Try again later.",
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-      addRateLimitHeaders(response.headers, limit);
-      return response;
-    }
-
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) return authErrorResponse(auth);
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SHARE_MANAGEMENT,
+      keyPrefix: "share-link-create",
+      identity: `user:${auth.user.id}`,
+    });
+    if (limited) return limited;
 
     const locationId = parseLocationId((await params).id);
     if (!locationId)

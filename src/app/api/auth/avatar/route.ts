@@ -5,6 +5,7 @@ import { uploadToImageKit, deleteFromImageKit } from "@/lib/storage";
 import prisma from "@/lib/prisma";
 import { FOLDER_PATHS, FILE_SIZE_LIMITS } from "@/lib/constants/upload";
 import { scanFile } from "@/lib/virus-scan";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * POST /api/auth/avatar
@@ -17,6 +18,13 @@ export async function POST(request: NextRequest) {
     if (!authResult.authorized || !authResult.user) {
       return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      keyPrefix: "avatar-upload",
+      identity: `user:${authResult.user.id}`,
+    });
+    if (limited) return limited;
 
     const contentType = request.headers.get("content-type");
     let avatarUrl: string;

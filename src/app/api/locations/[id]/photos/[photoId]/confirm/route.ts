@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { deleteFromImageKit } from "@/lib/storage";
 import { scanFile } from "@/lib/virus-scan";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * POST /api/locations/[id]/photos/[photoId]/confirm
@@ -19,6 +20,13 @@ export async function POST(
     if (!authResult.authorized || !authResult.user) {
       return apiError("Authentication required", 401);
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      keyPrefix: "photo-upload-confirm",
+      identity: `user:${authResult.user.id}`,
+    });
+    if (limited) return limited;
 
     const { id, photoId: photoIdParam } = await params;
     const locationId = parseInt(id);

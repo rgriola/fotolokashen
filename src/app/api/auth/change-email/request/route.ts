@@ -121,6 +121,7 @@ export async function POST(request: NextRequest) {
         "You can only change your email once per 24 hours. Please try again tomorrow.",
         429,
         "RATE_LIMITED_DAILY",
+        { retryAfterSeconds: 24 * 60 * 60 },
       );
     }
 

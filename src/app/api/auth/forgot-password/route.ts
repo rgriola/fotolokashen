@@ -10,6 +10,7 @@ import {
 } from "@/lib/security";
 import { hashToken } from "@/lib/auth";
 import crypto from "crypto";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 // Rate limiting constants
 const MAX_REQUESTS_PER_15_MIN = 2; // 2 requests in 15 minutes
@@ -42,6 +43,12 @@ export async function POST(request: NextRequest) {
 
     const { email, platform } = validation.data;
 
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PASSWORD_RESET,
+      identity: `email:${email}`,
+    });
+    if (limited) return limited;
+
     // Check rate limiting - 15 minute window (stricter)
     const recentRequestCount = await getPasswordResetRequestCount(email, 15);
     if (recentRequestCount >= MAX_REQUESTS_PER_15_MIN) {
@@ -56,6 +63,7 @@ export async function POST(request: NextRequest) {
         "Too many password reset requests. Please wait 15 minutes before trying again.",
         429,
         "RATE_LIMITED",
+        { retryAfterSeconds: 15 * 60 },
       );
     }
 
@@ -73,6 +81,7 @@ export async function POST(request: NextRequest) {
         "Too many password reset requests. Please wait 1 hour before trying again.",
         429,
         "RATE_LIMITED",
+        { retryAfterSeconds: 60 * 60 },
       );
     }
 

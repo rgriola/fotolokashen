@@ -3,11 +3,7 @@ import prisma from "@/lib/prisma";
 import { apiResponse, apiError } from "@/lib/api-middleware";
 import { generateVerificationToken, hashToken } from "@/lib/auth";
 import { sendVerificationEmail } from "@/lib/email";
-
-// Rate limiting: store last send times in memory (simple approach for now)
-const rateLimitMap = new Map<string, number[]>();
-const RATE_LIMIT_MAX = 3; // Max 3 emails per hour
-const RATE_LIMIT_WINDOW = 60 * 60 * 1000; // 1 hour in milliseconds
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/auth/resend-verification
@@ -23,9 +19,20 @@ export async function POST(request: NextRequest) {
       return apiError("Email is required", 400, "VALIDATION_ERROR");
     }
 
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const limited = await enforceRateLimit(request, {
+      limit: 3,
+      ipLimit: 20,
+      windowMs: 60 * 60 * 1000,
+      keyPrefix: "resend-verification",
+      identity: `email:${normalizedEmail}`,
+      failClosed: true,
+    });
+    if (limited) return limited;
+
     // Find user
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email: normalizedEmail },
     });
 
     // Security: Always return success even if user doesn't exist
@@ -39,23 +46,6 @@ export async function POST(request: NextRequest) {
     // Check if already verified
     if (user.emailVerified) {
       return apiResponse({ message: "Email is already verified." });
-    }
-
-    // Rate limiting check
-    const now = Date.now();
-    const userRateLimits = rateLimitMap.get(email) || [];
-
-    // Remove timestamps older than the rate limit window
-    const recentAttempts = userRateLimits.filter(
-      (timestamp) => now - timestamp < RATE_LIMIT_WINDOW,
-    );
-
-    if (recentAttempts.length >= RATE_LIMIT_MAX) {
-      return apiError(
-        `Too many verification emails sent. Please try again in ${Math.ceil((RATE_LIMIT_WINDOW - (now - recentAttempts[0])) / 60000)} minutes.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
     }
 
     // Generate new verification token with 30-minute expiry
@@ -84,10 +74,6 @@ export async function POST(request: NextRequest) {
         "EMAIL_SEND_FAILED",
       );
     }
-
-    // Update rate limit
-    recentAttempts.push(now);
-    rateLimitMap.set(email, recentAttempts);
 
     return apiResponse({
       message: "Verification email sent successfully. Please check your inbox.",

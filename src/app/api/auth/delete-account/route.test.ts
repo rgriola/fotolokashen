@@ -24,6 +24,10 @@ vi.mock("@/lib/account-deletion", () => ({
   deleteAccountAndQueueMedia: vi.fn(),
   processAccountMediaCleanup: vi.fn(),
 }));
+vi.mock("@/lib/rate-limit", () => ({
+  enforceRateLimit: vi.fn().mockResolvedValue(null),
+  RateLimitPresets: { ACCOUNT_ACTION: {} },
+}));
 
 function request() {
   return new NextRequest("https://example.com/api/auth/delete-account", {

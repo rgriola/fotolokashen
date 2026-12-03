@@ -78,13 +78,28 @@ export function serializeUser(user: Record<string, unknown>): PublicUser {
 /**
  * Standardized API error response
  */
-export function apiError(message: string, status: number = 500, code?: string) {
+export function apiError(
+  message: string,
+  status: number = 500,
+  code?: string,
+  options?: { retryAfterSeconds?: number },
+) {
+  const headers =
+    options?.retryAfterSeconds === undefined
+      ? undefined
+      : {
+          "Retry-After": Math.max(
+            0,
+            Math.ceil(options.retryAfterSeconds),
+          ).toString(),
+        };
+
   return NextResponse.json(
     {
       error: message,
       code: code || `ERROR_${status}`,
     },
-    { status },
+    { status, headers },
   );
 }
 

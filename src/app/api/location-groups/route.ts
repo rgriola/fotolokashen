@@ -7,11 +7,7 @@ import {
   withAuth,
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
-import {
-  rateLimit,
-  RateLimitPresets,
-  addRateLimitHeaders,
-} from "@/lib/rate-limit";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import type { PublicUser } from "@/types/user";
 
 // Preset group types (available to all users)
@@ -22,6 +18,13 @@ const PRESET_GROUP_TYPES = ["EVENT", "ROUTE", "STORY", "COVERAGE"];
  * List all location groups for the authenticated user
  */
 export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
+  const limited = await enforceRateLimit(request, {
+    ...RateLimitPresets.LENIENT,
+    keyPrefix: "location-groups-get",
+    identity: `user:${user.id}`,
+  });
+  if (limited) return limited;
+
   const groups = await prisma.locationGroup.findMany({
     where: { createdBy: user.id },
     include: {
@@ -62,21 +65,6 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
  */
 export async function POST(request: NextRequest) {
   try {
-    // Rate limit
-    const rateLimitResult = await rateLimit(request, {
-      ...RateLimitPresets.LENIENT,
-      keyPrefix: "location-groups-post",
-    });
-    if (!rateLimitResult.allowed) {
-      const response = apiError(
-        `Too many requests. Please try again in ${Math.ceil(rateLimitResult.retryAfter / 1000)} seconds.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-      addRateLimitHeaders(response.headers, rateLimitResult);
-      return response;
-    }
-
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
       return apiError(
@@ -87,6 +75,13 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.LENIENT,
+      keyPrefix: "location-groups-post",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const body = await request.json();
 
     let { name, type, description, startTime, endTime } = body;

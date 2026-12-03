@@ -9,15 +9,10 @@ import {
 } from "@/lib/auth";
 import { apiResponse, apiError, setAuthCookie } from "@/lib/api-middleware";
 import {
-  rateLimit,
+  enforceRateLimit,
   RateLimitPresets,
-  addRateLimitHeaders,
 } from "@/lib/rate-limit";
 import { sendVerificationEmail } from "@/lib/email";
-
-// Rate limiting constants
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MINUTES = 30;
 
 // Validation schema for login with enhanced security
 const loginSchema = z.object({
@@ -39,22 +34,6 @@ const loginSchema = z.object({
  */
 export async function POST(request: NextRequest) {
   try {
-    // Apply rate limiting BEFORE any database queries
-    const rateLimitResult = await rateLimit(request, {
-      ...RateLimitPresets.MODERATE, // 10 requests per 15 minutes
-      keyPrefix: "login",
-    });
-
-    if (!rateLimitResult.allowed) {
-      const response = apiError(
-        `Too many login attempts. Please try again in ${Math.ceil(rateLimitResult.retryAfter / 1000)} seconds.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-      addRateLimitHeaders(response.headers, rateLimitResult);
-      return response;
-    }
-
     const body = await request.json();
 
     // Validate request body
@@ -68,6 +47,12 @@ export async function POST(request: NextRequest) {
     }
 
     const { email, password, rememberMe } = validation.data;
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.LOGIN,
+      identity: `email:${email}`,
+    });
+    if (limited) return limited;
 
     // Find user by email
     const user = await prisma.user.findUnique({
@@ -110,29 +95,6 @@ export async function POST(request: NextRequest) {
     if (!user) {
       // Use generic error message to prevent email enumeration
       return apiError("Invalid email or password", 401, "INVALID_CREDENTIALS");
-    }
-
-    // Check if account is currently locked
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const minutesLeft = Math.ceil(
-        (user.lockedUntil.getTime() - Date.now()) / 60000,
-      );
-      return apiError(
-        `Account is temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute${minutesLeft !== 1 ? "s" : ""}.`,
-        429,
-        "ACCOUNT_LOCKED",
-      );
-    }
-
-    // If lock period has expired, reset the failed attempts
-    if (user.lockedUntil && user.lockedUntil <= new Date()) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      });
     }
 
     // Check if email is verified BEFORE checking password
@@ -208,7 +170,10 @@ export async function POST(request: NextRequest) {
             email: user.email,
             retryAfter,
           },
-          { status: 429 },
+          {
+            status: 429,
+            headers: { "Retry-After": Math.max(1, retryAfter).toString() },
+          },
         );
       } else {
         // Token still valid
@@ -229,40 +194,22 @@ export async function POST(request: NextRequest) {
     // Verify password
     const passwordValid = await comparePassword(password, user.passwordHash);
     if (!passwordValid) {
-      // Increment failed login attempts
-      const newFailedAttempts = (user.failedLoginAttempts || 0) + 1;
-
-      // Lock account if max attempts reached
-      if (newFailedAttempts >= MAX_FAILED_ATTEMPTS) {
-        const lockUntil = new Date(
-          Date.now() + LOCKOUT_DURATION_MINUTES * 60 * 1000,
-        );
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            failedLoginAttempts: newFailedAttempts,
-            lockedUntil: lockUntil,
-          },
-        });
-
-        return apiError(
-          `Account locked due to ${MAX_FAILED_ATTEMPTS} failed login attempts. Please try again in ${LOCKOUT_DURATION_MINUTES} minutes.`,
-          429,
-          "ACCOUNT_LOCKED",
-        );
-      }
-
-      // Update failed attempts count
-      await prisma.user.update({
+      const updatedUser = await prisma.user.update({
         where: { id: user.id },
-        data: {
-          failedLoginAttempts: newFailedAttempts,
+        data: { failedLoginAttempts: { increment: 1 } },
+        select: {
+          failedLoginAttempts: true,
         },
       });
 
-      const attemptsLeft = MAX_FAILED_ATTEMPTS - newFailedAttempts;
+      const delayMs = Math.min(
+        250 * 2 ** Math.max(0, updatedUser.failedLoginAttempts - 1),
+        5_000,
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+
       return apiError(
-        `Invalid email or password. ${attemptsLeft} attempt${attemptsLeft !== 1 ? "s" : ""} remaining before account lockout.`,
+        "Invalid email or password",
         401,
         "INVALID_CREDENTIALS",
       );

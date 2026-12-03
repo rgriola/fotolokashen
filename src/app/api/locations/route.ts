@@ -9,11 +9,7 @@ import {
 } from "@/lib/api-middleware";
 import { VALIDATION_CONFIG } from "@/lib/validation-config";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
-import {
-  rateLimit,
-  RateLimitPresets,
-  addRateLimitHeaders,
-} from "@/lib/rate-limit";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { attachPhotoSizes } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
@@ -30,6 +26,13 @@ import type { PublicUser } from "@/types/user";
  * - cursor: userSave.id for cursor-based pagination
  */
 export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
+  const limited = await enforceRateLimit(request, {
+    ...RateLimitPresets.LENIENT,
+    keyPrefix: "locations-get",
+    identity: `user:${user.id}`,
+  });
+  if (limited) return limited;
+
   const searchParams = request.nextUrl.searchParams;
 
   // Parse query parameters
@@ -130,21 +133,6 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
  */
 export async function POST(request: NextRequest) {
   try {
-    // Rate limit: 100 requests per 15 minutes per IP
-    const rateLimitResult = await rateLimit(request, {
-      ...RateLimitPresets.LENIENT,
-      keyPrefix: "locations-post",
-    });
-    if (!rateLimitResult.allowed) {
-      const response = apiError(
-        `Too many requests. Please try again in ${Math.ceil(rateLimitResult.retryAfter / 1000)} seconds.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-      addRateLimitHeaders(response.headers, rateLimitResult);
-      return response;
-    }
-
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
@@ -156,6 +144,13 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.LENIENT,
+      keyPrefix: "locations-post",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const body = await request.json();
 
     // Extract and sanitize inputs

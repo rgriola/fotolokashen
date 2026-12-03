@@ -9,6 +9,7 @@
 
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { NextResponse } from "next/server";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,15 @@ export interface RateLimitConfig {
    * @example 'login', 'register', 'api'
    */
   keyPrefix?: string;
+
+  /** Optional account or normalized email identity, enforced in addition to IP. */
+  identity?: string;
+
+  /** Optional separate IP budget when an identity budget is also configured. */
+  ipLimit?: number;
+
+  /** Return 503 rather than allowing requests when distributed limiting is unavailable. */
+  failClosed?: boolean;
 }
 
 export interface RateLimitResult {
@@ -44,6 +54,8 @@ export interface RateLimitResult {
   resetAt: number;
   /** Time until reset in milliseconds */
   retryAfter: number;
+  /** The limiter backend is unavailable and this request was blocked. */
+  unavailable?: boolean;
 }
 
 // ─── Redis setup ────────────────────────────────────────────────────────────
@@ -180,27 +192,46 @@ export async function rateLimit(
     limit = 5,
     windowMs = 15 * 60 * 1000,
     keyPrefix = "default",
+    identity,
+    ipLimit,
+    failClosed = false,
   } = config;
 
   const ip = getIpAddress(request);
-  const identifier = `${keyPrefix}:${ip}`;
+  const identifiers = [`${keyPrefix}:ip:${ip}`];
+  if (identity) {
+    identifiers.push(`${keyPrefix}:identity:${await hashIdentifier(identity)}`);
+  }
+  const budgets = identifiers.map((identifier, index) => ({
+    identifier,
+    limit: index === 0 && identity && ipLimit ? ipLimit : limit,
+  }));
 
   // ── Upstash path (production) ──
   if (useRedis) {
     try {
-      const rl = getUpstashLimiter(keyPrefix, limit, windowMs);
-      const { success, remaining, reset } = await rl.limit(identifier);
-
-      return {
-        allowed: success,
-        remaining,
-        limit,
-        resetAt: reset,
-        retryAfter: success ? 0 : Math.max(0, reset - Date.now()),
-      };
+      const results = await Promise.all(
+        budgets.map(({ identifier, limit: budgetLimit }) =>
+          getUpstashLimiter(keyPrefix, budgetLimit, windowMs).limit(identifier),
+        ),
+      );
+      return combineResults(
+        results.map((result, index) => ({
+          allowed: result.success,
+          remaining: result.remaining,
+          limit: budgets[index].limit,
+          resetAt: result.reset,
+          retryAfter: result.success
+            ? 0
+            : Math.max(0, result.reset - Date.now()),
+        })),
+      );
     } catch (error) {
-      // If Redis is unreachable, fail open (allow the request) to avoid
-      // a total outage. Log the error for ops visibility.
+      if (failClosed) {
+        console.error("[rate-limit] Upstash unavailable — failing closed:", error);
+        return unavailableResult(limit, windowMs);
+      }
+
       console.error("[rate-limit] Upstash error — failing open:", error);
       return {
         allowed: true,
@@ -212,8 +243,59 @@ export async function rateLimit(
     }
   }
 
+  if (failClosed && process.env.NODE_ENV === "production") {
+    console.error("[rate-limit] Upstash credentials are missing — failing closed");
+    return unavailableResult(limit, windowMs);
+  }
+
   // ── In-memory path (local dev) ──
-  return rateLimitInMemory(identifier, limit, windowMs);
+  return combineResults(
+    budgets.map(({ identifier, limit: budgetLimit }) =>
+      rateLimitInMemory(identifier, budgetLimit, windowMs),
+    ),
+  );
+}
+
+function combineResults(results: RateLimitResult[]): RateLimitResult {
+  const blockedResults = results.filter((result) => !result.allowed);
+  if (blockedResults.length === 0) {
+    return {
+      allowed: true,
+      remaining: Math.min(...results.map((result) => result.remaining)),
+      limit: Math.min(...results.map((result) => result.limit)),
+      resetAt: Math.max(...results.map((result) => result.resetAt)),
+      retryAfter: 0,
+    };
+  }
+
+  return {
+    allowed: false,
+    remaining: 0,
+    limit: Math.min(...blockedResults.map((result) => result.limit)),
+    resetAt: Math.max(...blockedResults.map((result) => result.resetAt)),
+    retryAfter: Math.max(...blockedResults.map((result) => result.retryAfter)),
+  };
+}
+
+function unavailableResult(limit: number, windowMs: number): RateLimitResult {
+  return {
+    allowed: false,
+    remaining: 0,
+    limit,
+    resetAt: Date.now() + windowMs,
+    retryAfter: 30_000,
+    unavailable: true,
+  };
+}
+
+async function hashIdentifier(identity: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(identity.trim().toLowerCase()),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 /**
@@ -265,10 +347,91 @@ export const RateLimitPresets = {
     keyPrefix: "share-link-resolve",
   } as RateLimitConfig,
 
-  /** Upload: 20 requests per hour (file uploads) */
+  SIGNUP: {
+    limit: 5,
+    ipLimit: 30,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "signup",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  LOGIN: {
+    limit: 20,
+    ipLimit: 30,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "login",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  TOKEN: {
+    limit: 20,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "oauth-token",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  PASSWORD_RESET: {
+    limit: 5,
+    ipLimit: 30,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "password-reset",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  VERIFY_EMAIL: {
+    limit: 30,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "verify-email",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  AUTO_LOGIN: {
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "auto-login",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  ACCOUNT_ACTION: {
+    limit: 5,
+    ipLimit: 30,
+    windowMs: 60 * 60 * 1000,
+    keyPrefix: "account-action",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  SHARE_MANAGEMENT: {
+    limit: 20,
+    ipLimit: 60,
+    windowMs: 60 * 60 * 1000,
+    keyPrefix: "share-link-management",
+  } as RateLimitConfig,
+
   UPLOAD: {
     limit: 20,
     windowMs: 60 * 60 * 1000,
+    ipLimit: 60,
+    keyPrefix: "upload",
+  } as RateLimitConfig,
+
+  SEARCH: {
+    limit: 60,
+    ipLimit: 300,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "search",
+  } as RateLimitConfig,
+
+  SOCIAL: {
+    limit: 30,
+    ipLimit: 100,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "social",
+  } as RateLimitConfig,
+
+  PUBLIC_READ: {
+    limit: 120,
+    windowMs: 15 * 60 * 1000,
+    keyPrefix: "public-read",
   } as RateLimitConfig,
 } as const;
 
@@ -283,11 +446,45 @@ export function addRateLimitHeaders(
 ): Headers {
   headers.set("X-RateLimit-Limit", result.limit.toString());
   headers.set("X-RateLimit-Remaining", result.remaining.toString());
-  headers.set("X-RateLimit-Reset", result.resetAt.toString());
+  headers.set("X-RateLimit-Reset", Math.ceil(result.resetAt / 1000).toString());
 
   if (!result.allowed) {
     headers.set("Retry-After", Math.ceil(result.retryAfter / 1000).toString());
   }
 
   return headers;
+}
+
+export function rateLimitResponse(
+  result: RateLimitResult,
+  message = "Too many requests. Please try again later.",
+): NextResponse {
+  const unavailable = result.unavailable === true;
+  const headers = new Headers();
+  addRateLimitHeaders(headers, result);
+  if (unavailable) {
+    headers.set("Retry-After", "30");
+  }
+
+  return NextResponse.json(
+    {
+      error: unavailable
+        ? "Request protection is temporarily unavailable. Please try again."
+        : message,
+      code: unavailable ? "RATE_LIMIT_UNAVAILABLE" : "RATE_LIMITED",
+    },
+    {
+      status: unavailable ? 503 : 429,
+      headers,
+    },
+  );
+}
+
+export async function enforceRateLimit(
+  request: Request,
+  config: RateLimitConfig,
+  message?: string,
+): Promise<NextResponse | null> {
+  const result = await rateLimit(request, config);
+  return result.allowed ? null : rateLimitResponse(result, message);
 }

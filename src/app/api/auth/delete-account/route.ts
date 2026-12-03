@@ -9,6 +9,7 @@ import {
   deleteAccountAndQueueMedia,
   processAccountMediaCleanup,
 } from "@/lib/account-deletion";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -19,6 +20,12 @@ export async function DELETE(req: NextRequest) {
   if (!authResult.authorized || !authResult.user) {
     return authErrorResponse(authResult);
   }
+
+  const limited = await enforceRateLimit(req, {
+    ...RateLimitPresets.ACCOUNT_ACTION,
+    identity: `user:${authResult.user.id}`,
+  });
+  if (limited) return limited;
 
   let cleanupId: string | null;
   try {
