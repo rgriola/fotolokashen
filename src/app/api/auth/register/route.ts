@@ -10,6 +10,10 @@ import {
 import { sendVerificationEmail } from "@/lib/email";
 import { apiResponse, apiError, setAuthCookie } from "@/lib/api-middleware";
 import { validateUsername, isUsernameAvailable } from "@/lib/username-utils";
+import {
+  enforceRateLimit,
+  RateLimitPresets,
+} from "@/lib/rate-limit";
 
 // Validation schema for registration
 const registerSchema = z.object({
@@ -52,6 +56,12 @@ export async function POST(request: NextRequest) {
         "VALIDATION_ERROR",
       );
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SIGNUP,
+      identity: `email:${validation.data.email}`,
+    });
+    if (limited) return limited;
 
     const { email, username, password, firstName, lastName, dateOfBirth } =
       validation.data;

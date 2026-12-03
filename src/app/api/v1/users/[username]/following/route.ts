@@ -1,12 +1,19 @@
 import { NextRequest } from "next/server";
 import { apiError, apiResponse } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ username: string }> },
 ) {
   try {
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SEARCH,
+      keyPrefix: "public-following",
+    });
+    if (limited) return limited;
+
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
     const limit = Math.min(parseInt(searchParams.get("limit") || "20"), 100);

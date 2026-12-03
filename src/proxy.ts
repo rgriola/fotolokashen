@@ -21,6 +21,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
   addRateLimitHeaders,
+  rateLimitResponse,
   rateLimit,
   RateLimitPresets,
 } from "@/lib/rate-limit";
@@ -115,10 +116,7 @@ export async function proxy(request: NextRequest) {
     if (!limit.allowed) {
       const message = "Too many requests. Try again later.";
       const response = pathname.startsWith("/api/share/")
-        ? NextResponse.json(
-            { error: message, code: "RATE_LIMIT_EXCEEDED" },
-            { status: 429 },
-          )
+        ? rateLimitResponse(limit, message)
         : new NextResponse(message, { status: 429 });
       response.headers.set("Cache-Control", "private, no-store");
       response.headers.set("Referrer-Policy", "no-referrer");

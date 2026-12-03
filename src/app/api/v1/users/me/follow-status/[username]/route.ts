@@ -6,6 +6,7 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 export async function GET(
   request: NextRequest,
@@ -20,6 +21,12 @@ export async function GET(
     }
 
     const currentUser = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SEARCH,
+      identity: `user:${currentUser.id}`,
+      keyPrefix: "follow-status",
+    });
+    if (limited) return limited;
 
     // Await params (Next.js 15+)
     const { username } = await params;

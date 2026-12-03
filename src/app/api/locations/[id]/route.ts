@@ -11,6 +11,7 @@ import {
   VisibilityConflictError,
   updateVersionedVisibility,
 } from "@/lib/visibility-concurrency";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/locations/[id]
@@ -32,6 +33,13 @@ export async function GET(
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      keyPrefix: "location-read",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const { id: idParam } = await params;
     const id = parseInt(idParam);
 
@@ -111,6 +119,13 @@ export async function PATCH(
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SOCIAL,
+      keyPrefix: "location-edit",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const { id: idParam } = await params;
     const id = parseInt(idParam);
     const body = await request.json();
@@ -471,6 +486,13 @@ export async function DELETE(
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SOCIAL,
+      keyPrefix: "location-save-delete",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const { id: idParam } = await params;
     const id = parseInt(idParam);
 

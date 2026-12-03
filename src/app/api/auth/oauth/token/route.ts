@@ -3,6 +3,7 @@ import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, serializeUser } from "@/lib/api-middleware";
 import { generateToken, JWT_EXPIRY_SECONDS } from "@/lib/auth";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * How long a superseded iOS session stays valid after a new one is issued.
@@ -39,6 +40,9 @@ async function supersedeIosSessions(userId: number): Promise<void> {
  */
 export async function POST(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, RateLimitPresets.TOKEN);
+    if (limited) return limited;
+
     const body = await request.json();
     const { grant_type, client_id } = body;
 

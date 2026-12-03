@@ -7,11 +7,7 @@ import {
   withAuth,
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
-import {
-  rateLimit,
-  RateLimitPresets,
-  addRateLimitHeaders,
-} from "@/lib/rate-limit";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import type { PublicUser } from "@/types/user";
 
 // Preset group types (always returned alongside custom types)
@@ -22,6 +18,13 @@ const PRESET_GROUP_TYPES = ["EVENT", "ROUTE", "STORY", "COVERAGE"];
  * List preset types + user's custom group types
  */
 export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
+  const limited = await enforceRateLimit(request, {
+    ...RateLimitPresets.LENIENT,
+    keyPrefix: "user-group-types-get",
+    identity: `user:${user.id}`,
+  });
+  if (limited) return limited;
+
   const customTypes = await prisma.userGroupType.findMany({
     where: { userId: user.id },
     orderBy: { typeName: "asc" },
@@ -44,21 +47,6 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
  */
 export async function POST(request: NextRequest) {
   try {
-    // Rate limit
-    const rateLimitResult = await rateLimit(request, {
-      ...RateLimitPresets.LENIENT,
-      keyPrefix: "user-group-types-post",
-    });
-    if (!rateLimitResult.allowed) {
-      const response = apiError(
-        `Too many requests. Please try again in ${Math.ceil(rateLimitResult.retryAfter / 1000)} seconds.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-      addRateLimitHeaders(response.headers, rateLimitResult);
-      return response;
-    }
-
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
       return apiError(
@@ -69,6 +57,13 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.LENIENT,
+      keyPrefix: "user-group-types-post",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const body = await request.json();
 
     let { typeName } = body;

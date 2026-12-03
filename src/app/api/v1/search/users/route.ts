@@ -17,8 +17,15 @@ import {
   type SearchType,
 } from "@/lib/search-utils";
 import { withAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 export const GET = withAuth(async (request, user) => {
+  const limited = await enforceRateLimit(request, {
+    ...RateLimitPresets.SEARCH,
+    identity: `user:${user.id}`,
+  });
+  if (limited) return limited;
+
   const { searchParams } = new URL(request.url);
 
   const query = searchParams.get("q");

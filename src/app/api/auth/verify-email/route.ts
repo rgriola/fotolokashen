@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { apiResponse, apiError } from "@/lib/api-middleware";
 import { sendWelcomeEmail } from "@/lib/email";
 import { hashToken } from "@/lib/auth";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 type VerificationUser = {
   id: number;
@@ -40,6 +41,9 @@ function isTokenExpired(expiry: Date | null): boolean {
 
 export async function GET(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, RateLimitPresets.VERIFY_EMAIL);
+    if (limited) return limited;
+
     const token = request.nextUrl.searchParams.get("token");
 
     if (!token) {

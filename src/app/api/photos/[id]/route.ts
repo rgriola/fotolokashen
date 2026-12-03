@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { deleteFromImageKit } from "@/lib/storage";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * DELETE /api/photos/[id]
@@ -23,6 +24,13 @@ export async function DELETE(
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SOCIAL,
+      identity: `user:${user.id}`,
+      keyPrefix: "photo-delete",
+    });
+    if (limited) return limited;
+
     const { id } = await params;
     const photoId = parseInt(id);
 

@@ -7,6 +7,7 @@ import { sanitizeText } from "@/lib/sanitize";
 import { FILE_SIZE_LIMITS, FOLDER_PATHS } from "@/lib/constants/upload";
 import prisma from "@/lib/prisma";
 import sharp from "sharp";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * POST /api/photos/upload
@@ -25,6 +26,13 @@ export async function POST(request: NextRequest) {
       return apiError("Authentication required", 401);
     }
     const user = authResult.user;
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      keyPrefix: "photos-upload",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
 
     // 2. Extract form data
     const formData = await request.formData();

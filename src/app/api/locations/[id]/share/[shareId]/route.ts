@@ -6,6 +6,7 @@ import {
   requireAuth,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 type RouteContext = {
   params: Promise<{ id: string; shareId: string }>;
@@ -24,6 +25,13 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) return authErrorResponse(auth);
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.SHARE_MANAGEMENT,
+      keyPrefix: "share-link-revoke",
+      identity: `user:${auth.user.id}`,
+    });
+    if (limited) return limited;
 
     const { id, shareId: shareIdParam } = await params;
     const locationId = parsePositiveId(id);

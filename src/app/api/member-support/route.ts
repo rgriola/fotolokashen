@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
-import { rateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email";
 
 // Environment variables
@@ -189,20 +189,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate limiting: 5 requests per hour for authenticated users
-    const rateLimitResult = await rateLimit(request, {
+    const limited = await enforceRateLimit(request, {
       limit: 5,
+      ipLimit: 20,
       windowMs: 60 * 60 * 1000, // 1 hour
       keyPrefix: "member-support",
+      identity: `user:${user.id}`,
     });
-
-    if (!rateLimitResult.allowed) {
-      const retryMinutes = Math.ceil(rateLimitResult.retryAfter / 60000);
-      return apiError(
-        `Too many support requests. Please try again in ${retryMinutes} minute${retryMinutes === 1 ? "" : "s"}.`,
-        429,
-        "RATE_LIMIT_EXCEEDED",
-      );
-    }
+    if (limited) return limited;
 
     // Parse request body
     let body: SupportRequest;

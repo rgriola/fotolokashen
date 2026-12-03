@@ -8,6 +8,7 @@ import {
 } from "@/lib/api-middleware";
 import { getImageKitUrl, getPhotoVariants } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/locations/[id]/photos
@@ -24,6 +25,12 @@ export async function GET(
     if (!authResult.authorized || !authResult.user) {
       return authErrorResponse(authResult);
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      identity: `user:${authResult.user.id}`,
+    });
+    if (limited) return limited;
 
     const { id } = await params;
     const locationId = parseInt(id);
@@ -119,14 +126,6 @@ export async function GET(
     response.headers.set("X-Per-Page", limit.toString());
     response.headers.set("X-Total-Pages", totalPages.toString());
 
-    // Add rate limit headers (placeholder - implement actual rate limiting)
-    response.headers.set("X-RateLimit-Limit", "1000");
-    response.headers.set("X-RateLimit-Remaining", "987");
-    response.headers.set(
-      "X-RateLimit-Reset",
-      Math.floor(Date.now() / 1000 + 900).toString(),
-    );
-
     return response;
   } catch (error) {
     console.error("List photos error:", error);
@@ -151,6 +150,13 @@ export async function POST(
       return apiError("Authentication required", 401);
     }
     const user = authResult.user;
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      keyPrefix: "photo-record-create",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
 
     const { id } = await params;
     const locationId = parseInt(id);

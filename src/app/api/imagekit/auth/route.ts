@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getImageKitAuthParams } from "@/lib/storage";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/imagekit/auth
@@ -18,6 +19,13 @@ export async function GET(request: NextRequest) {
         "UNAUTHORIZED",
       );
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.UPLOAD,
+      keyPrefix: "imagekit-auth",
+      identity: `user:${authResult.user.id}`,
+    });
+    if (limited) return limited;
 
     const authParams = getImageKitAuthParams();
 

@@ -386,7 +386,7 @@ The `platform` parameter appends `&platform=ios` to the verification URL, which 
 | `PATCH /api/v1/users/me` | 100 requests | 15 min | `RateLimitPresets.LENIENT` |
 | `POST /api/locations` | 100 requests | 15 min | `RateLimitPresets.LENIENT` |
 
-> **⚠️ Known Limitation:** All rate limiting uses an **in-memory `Map`** that resets on every Vercel serverless cold start. This makes brute-force protection non-functional in production. Migration to Upstash Redis or Vercel KV is a known pending item.
+> Production rate limiting uses Upstash Redis for shared counters. Authentication limits configured to fail closed return `503` if Redis is missing or unavailable; local development can use the in-memory limiter. Some account cooldowns also use database-backed limits.
 
 ---
 

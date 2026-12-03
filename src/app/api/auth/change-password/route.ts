@@ -97,6 +97,7 @@ export async function POST(request: NextRequest) {
         "Too many password changes. Please wait 1 hour before trying again.",
         429,
         "RATE_LIMITED",
+        { retryAfterSeconds: 60 * 60 },
       );
     }
 

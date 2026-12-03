@@ -9,14 +9,14 @@
 
 ### **1. Rate Limiting System** 🛡️
 
-Comprehensive IP-based rate limiting to prevent brute force attacks and API abuse.
+Distributed IP- and identity-based rate limiting to reduce brute-force attacks and API abuse. Production counters use Upstash Redis; authentication limits configured to fail closed return `503` if Redis is missing or unavailable.
 
 #### **Features**:
 
-- ✅ IP-based tracking (works with proxies/load balancers)
+- ✅ IP- and identity-based tracking
 - ✅ Configurable limits and time windows
 - ✅ Multiple presets for different security levels
-- ✅ Automatic cleanup of expired records
+- ✅ Shared counters across serverless instances with Upstash Redis
 - ✅ Standard rate limit headers (X-RateLimit-*)
 
 #### **File Created**:

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * POST /api/auth/oauth/authorize
@@ -25,6 +26,12 @@ export async function POST(request: NextRequest) {
     if (!authResult.authorized || !authResult.user) {
       return apiError("Authentication required", 401);
     }
+
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.TOKEN,
+      identity: `user:${authResult.user.id}`,
+    });
+    if (limited) return limited;
 
     const body = await request.json();
     const {

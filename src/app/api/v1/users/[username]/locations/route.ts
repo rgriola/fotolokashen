@@ -4,6 +4,7 @@ import { apiError, authErrorResponse, requireAuth } from "@/lib/api-middleware";
 import { getPhotoVariants } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import { normalizeUsername } from "@/lib/username-utils";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 /**
  * GET /api/v1/users/:username/locations
@@ -21,6 +22,13 @@ export async function GET(
     const viewerId = authResult.authorized
       ? (authResult.user?.id ?? null)
       : null;
+    const limited = await enforceRateLimit(request, {
+      ...RateLimitPresets.PUBLIC_READ,
+      identity: viewerId ? `user:${viewerId}` : undefined,
+      keyPrefix: "public-user-locations",
+    });
+    if (limited) return limited;
+
     const { username } = await params;
     const cleanUsername = username.startsWith("@")
       ? username.slice(1)

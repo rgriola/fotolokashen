@@ -161,6 +161,7 @@ export async function POST(request: NextRequest) {
         "You can only change your username once per 30 days. Please try again later.",
         429,
         "RATE_LIMITED_MONTHLY",
+        { retryAfterSeconds: 30 * 24 * 60 * 60 },
       );
     }
 

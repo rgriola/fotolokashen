@@ -12,6 +12,7 @@ import {
   VisibilityConflictError,
   updateVersionedVisibility,
 } from "@/lib/visibility-concurrency";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 export async function PATCH(
   req: NextRequest,
@@ -25,6 +26,13 @@ export async function PATCH(
     }
 
     const user = authResult.user;
+    const limited = await enforceRateLimit(req, {
+      ...RateLimitPresets.SOCIAL,
+      keyPrefix: "location-visibility",
+      identity: `user:${user.id}`,
+    });
+    if (limited) return limited;
+
     const { id } = await params;
     const body = await req.json();
     const { visibility } = body;
