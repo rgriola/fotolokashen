@@ -14,6 +14,22 @@
 
 ## Summary
 
+### Phase 5 upload changes
+
+- `/api/imagekit/auth` and `/api/locations/[id]/photos/request-upload` no longer
+  issue direct-upload credentials; both return `410 DIRECT_UPLOAD_DISABLED`.
+  Current web and iOS location-photo uploads already use `/api/photos/upload`.
+  Older direct-upload clients must update. Previously issued credentials remain
+  valid until their expiry.
+- In-flight direct confirmations use authoritative storage metadata, verify the
+  uploader's photo folder, and fetch signed originals with bounded downloads.
+  The client-provided URL is never fetched.
+- `/api/photos/upload` re-encodes all supported inputs as JPEG, applying
+  orientation and removing embedded EXIF/XMP, even for small JPEGs. Separately
+  submitted metadata remains available for database storage. Existing files,
+  in-flight direct uploads, and profile-specific routes still need separate
+  metadata-removal work before the signed-media rollout is complete.
+
 All 5 image upload entry points now use a unified secure pipeline with:
 - **Server-side virus scanning** (ClamAV)
 - **Server-side HEIC/TIFF → JPEG conversion** (Sharp)
@@ -86,7 +102,7 @@ Server: POST /api/photos/upload
           ↓
         Virus scan (scanFile)
           ↓
-        Convert HEIC/TIFF → JPEG (Sharp - backup if not converted client-side)
+        Apply orientation, strip embedded metadata, and encode JPEG (Sharp)
           ↓
         Compress to target size
           ↓
@@ -152,15 +168,26 @@ Server: POST /api/photos/upload
 - `/api/auth/avatar` - Uses `FILE_SIZE_LIMITS.AVATAR`
 - `/api/auth/banner` - Uses `FILE_SIZE_LIMITS.BANNER`
 - `/api/photos/upload` - Uses `FILE_SIZE_LIMITS.BANNER` for uploadType='banner'
-- `/api/locations/[id]/photos/request-upload` - Uses `FILE_SIZE_LIMITS.PHOTO`
+- `/api/locations/[id]/photos/request-upload` - Retired; returns 410 without issuing credentials
 
 ## Metadata Preservation
 
-EXIF metadata is:
-1. **Extracted client-side** before any conversion
-2. **Sent to server** in metadata field
-3. **Stored in database** (Photo model has lat, lng, takenAt, etc.)
-4. **Sanitized server-side** to prevent XSS in description fields
+Image files are stored without embedded metadata, so EXIF must reach the
+`Photo` columns before the file is stripped:
+
+1. **Client values**: web and iOS send the `metadata` form field; both payload
+   shapes are normalized (`src/lib/photo-exif.ts`).
+2. **Server fallback**: for location uploads, `/api/photos/upload` reads EXIF
+   from the original bytes before re-encoding and fills any field the client
+   did not send. Client values take precedence.
+3. **Upload response**: the merged values are returned as `metadata`; web
+   clients pass them to the save request (`src/lib/photo-exif-payload.ts`).
+4. **Stored in database**: every photo-saving route (`POST /api/locations`,
+   `PUT /api/locations/[id]`, `POST /api/photos`, and iOS association via
+   `POST /api/locations/[id]/photos`) validates and saves GPS, date, camera,
+   lens and exposure fields through `photoExifFromRecord`.
+5. **Sanitized server-side**: text is stripped of markup and capped, numbers
+   are range-checked, and invalid values are dropped.
 
 ## UX Preservation
 

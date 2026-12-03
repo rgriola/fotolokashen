@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { photoExifFromRecord } from "@/lib/photo-exif";
 
 /**
  * GET /api/photos?locationId=xxx
@@ -136,6 +137,7 @@ export async function POST(request: NextRequest) {
         height,
         isPrimary: isPrimary || false,
         caption,
+        ...photoExifFromRecord(body),
       },
     });
 

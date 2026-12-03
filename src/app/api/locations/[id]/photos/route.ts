@@ -9,6 +9,7 @@ import {
 import { getImageKitUrl, getPhotoVariants } from "@/lib/storage";
 import { visibleLocationSaves } from "@/lib/location-visibility";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { photoExifFromRecord } from "@/lib/photo-exif";
 
 /**
  * GET /api/locations/[id]/photos
@@ -175,18 +176,9 @@ export async function POST(
 
     // Parse request body
     const body = await request.json();
-    const {
-      fileId,
-      filePath,
-      url,
-      thumbnailUrl,
-      width,
-      height,
-      caption,
-      gpsLatitude,
-      gpsLongitude,
-      gpsAltitude,
-    } = body;
+    const { fileId, filePath, url, thumbnailUrl, width, height, caption } =
+      body;
+    const exif = photoExifFromRecord(body);
 
     // Validate required fields
     if (!fileId || !filePath || !url) {
@@ -204,10 +196,7 @@ export async function POST(
         originalFilename: filePath.split("/").pop() || "photo.jpg",
         width,
         height,
-        gpsLatitude,
-        gpsLongitude,
-        gpsAltitude,
-        hasGpsData: !!(gpsLatitude && gpsLongitude),
+        ...exif,
         caption,
         uploadSource: "mobile",
       },

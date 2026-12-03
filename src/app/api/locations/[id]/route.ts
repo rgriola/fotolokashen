@@ -12,6 +12,7 @@ import {
   updateVersionedVisibility,
 } from "@/lib/visibility-concurrency";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { photoExifFromRecord } from "@/lib/photo-exif";
 
 /**
  * GET /api/locations/[id]
@@ -405,6 +406,7 @@ export async function PATCH(
                 caption: photo.caption
                   ? sanitizeUserInput(photo.caption)
                   : null,
+                ...photoExifFromRecord(photo),
               })),
             });
           }

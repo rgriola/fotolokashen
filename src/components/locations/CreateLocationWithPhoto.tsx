@@ -548,18 +548,30 @@ export function CreateLocationWithPhoto({
         width: uploadedPhoto.width,
         height: uploadedPhoto.height,
         url: uploadedPhoto.url,
-        // GPS/EXIF metadata
-        gpsLatitude: gpsData?.lat,
-        gpsLongitude: gpsData?.lng,
-        gpsAltitude: gpsData?.altitude,
-        hasGpsData: gpsData?.hasGPS || false,
-        cameraMake: gpsData?.camera?.make,
-        cameraModel: gpsData?.camera?.model,
-        dateTaken: gpsData?.dateTaken,
-        iso: gpsData?.iso,
-        focalLength: gpsData?.focalLength,
-        aperture: gpsData?.aperture,
-        shutterSpeed: gpsData?.exposureTime,
+        // GPS/EXIF metadata: browser-extracted values first, then values the
+        // server read from the original file before stripping it.
+        lensMake: uploadedPhoto.lensMake,
+        lensModel: uploadedPhoto.lensModel,
+        exposureMode: uploadedPhoto.exposureMode,
+        whiteBalance: uploadedPhoto.whiteBalance,
+        flash: uploadedPhoto.flash,
+        orientation: uploadedPhoto.orientation,
+        colorSpace: uploadedPhoto.colorSpace,
+        gpsLatitude: gpsData?.hasGPS ? gpsData.lat : uploadedPhoto.gpsLatitude,
+        gpsLongitude: gpsData?.hasGPS
+          ? gpsData.lng
+          : uploadedPhoto.gpsLongitude,
+        gpsAltitude: gpsData?.hasGPS
+          ? gpsData.altitude
+          : uploadedPhoto.gpsAltitude,
+        hasGpsData: Boolean(gpsData?.hasGPS || uploadedPhoto.hasGpsData),
+        cameraMake: gpsData?.camera?.make ?? uploadedPhoto.cameraMake,
+        cameraModel: gpsData?.camera?.model ?? uploadedPhoto.cameraModel,
+        dateTaken: gpsData?.dateTaken ?? uploadedPhoto.dateTaken,
+        iso: gpsData?.iso ?? uploadedPhoto.iso,
+        focalLength: gpsData?.focalLength ?? uploadedPhoto.focalLength,
+        aperture: gpsData?.aperture ?? uploadedPhoto.aperture,
+        shutterSpeed: gpsData?.exposureTime ?? uploadedPhoto.shutterSpeed,
         uploadSource: UPLOAD_SOURCES.PHOTO_GPS,
       };
 
