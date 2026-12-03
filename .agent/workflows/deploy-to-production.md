@@ -288,9 +288,6 @@ EMAIL_API_KEY=re_xxxxxxxxxxxxxxxxxxxxx
 EMAIL_FROM_ADDRESS=noreply@yourdomain.com
 EMAIL_FROM_NAME=fotolokashen
 
-# AI Features (OpenAI) - for description improvement
-OPENAI_API_KEY=sk-your-openai-api-key
-
 # ClamAV Virus Scanning (REQUIRED for production)
 # Option 1: Self-hosted ClamAV (Docker sidecar or separate service)
 CLAMAV_HOST=your-clamav-host

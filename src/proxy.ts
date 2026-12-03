@@ -41,7 +41,6 @@ const PROTECTED_PREFIXES = [
   "/member-support",
   "/create-with-photo",
   "/admin",
-  "/ai-demo",
   "/preview",
 ];
 
