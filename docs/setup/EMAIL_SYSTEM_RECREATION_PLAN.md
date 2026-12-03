@@ -118,9 +118,11 @@ SLACK_WEBHOOK_URL=<slack_incoming_webhook_url>
 
 ### A) Transactional Outbound
 
-1. Trigger password reset and email verification flows.
+1. Trigger password reset and email verification flows, including the welcome email after verification.
 2. Verify messages are accepted and delivered in Resend logs.
 3. Verify sender identity is `noreply@mail.fotolokashen.com`.
+4. In the received messages, check that web links in HTML and plain text, and image URLs in HTML, use `https://fotolokashen.com`. Keep App Store and other third-party web links out of transactional templates.
+5. Leave [Resend click tracking](https://resend.com/docs/dashboard/domains/tracking) disabled on the transactional sending domain so Resend does not rewrite the links.
 
 ### B) Verification Safety (Scanner-Proof)
 

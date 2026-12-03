@@ -116,29 +116,18 @@ font-family: Arial, Helvetica, sans-serif !important; color: ${COLORS.text};">
 
           <tr>
             <td style="padding: 24px 32px 28px; background-color: ${COLORS.footerBackground}; border-top: 1px solid ${COLORS.border};">
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
-                <tr>
-                  <td style="vertical-align: top;">
-                    <p style="margin: 0 0 12px; color: ${COLORS.text}; font-size: 13px; line-height: 1.6;">
-                      Need help? Reach us at
-                      <a href="mailto:${SUPPORT_EMAIL}" style="color: ${COLORS.text}; text-decoration: none;">${SUPPORT_EMAIL}</a>.
-                    </p>
-                    <p style="margin: 0; color: ${COLORS.text}; font-size: 12px; line-height: 1.6;">
-                      <a href="${APP_URL}" style="color: ${COLORS.text}; text-decoration: none;">Open ${BRAND_NAME}</a>
-                      &nbsp;|&nbsp;
-                      <a href="${APP_URL}/privacy-policy" style="color: ${COLORS.text}; text-decoration: none;">Privacy Policy</a>
-                    </p>
-                    <p style="margin: 10px 0 0; color: ${COLORS.text}; font-size: 12px; line-height: 1.6;">
-                      Copyright ${new Date().getFullYear()} ${BRAND_NAME}. This message is automated. Please do not reply.
-                    </p>
-                  </td>
-                  <td style="vertical-align: top; text-align: right; padding-left: 16px; width: 44px;">
-                    <a href="https://apps.apple.com/us/app/fotolokashen/id6757991683" target="_blank">
-                      <img src="${APP_URL}/AppIcon.png" alt="${BRAND_NAME} - Download on the App Store" width="44" height="44" style="display: block; border: 0; outline: none; text-decoration: none; border-radius: 10px;">
-                    </a>
-                  </td>
-                </tr>
-              </table>
+              <p style="margin: 0 0 12px; color: ${COLORS.text}; font-size: 13px; line-height: 1.6;">
+                Need help? Reach us at
+                <a href="mailto:${SUPPORT_EMAIL}" style="color: ${COLORS.text}; text-decoration: none;">${SUPPORT_EMAIL}</a>.
+              </p>
+              <p style="margin: 0; color: ${COLORS.text}; font-size: 12px; line-height: 1.6;">
+                <a href="${APP_URL}" style="color: ${COLORS.text}; text-decoration: none;">Open ${BRAND_NAME}</a>
+                &nbsp;|&nbsp;
+                <a href="${APP_URL}/privacy-policy" style="color: ${COLORS.text}; text-decoration: none;">Privacy Policy</a>
+              </p>
+              <p style="margin: 10px 0 0; color: ${COLORS.text}; font-size: 12px; line-height: 1.6;">
+                Copyright ${new Date().getFullYear()} ${BRAND_NAME}. This message is automated. Please do not reply.
+              </p>
             </td>
           </tr>
         </table>
@@ -298,21 +287,6 @@ export function welcomeToEmailTemplate(username: string): string {
     <li>Use a photo to create the location</li>
     <li>Connect with your team and share those spots</li>
     </ul>
-
-    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 0 0 18px;">
-      <tr>
-        <td style="vertical-align: middle; padding-right: 10px;">
-          <a href="https://apps.apple.com/us/app/fotolokashen/id6757991683" target="_blank">
-            <img src="${APP_URL}/AppIcon.png" alt="${BRAND_NAME} - Download on the App Store" width="44" height="44" style="display: block; border: 0; outline: none; text-decoration: none; border-radius: 10px;">
-          </a>
-        </td>
-        <td style="vertical-align: middle;">
-          <a href="https://apps.apple.com/us/app/fotolokashen/id6757991683" target="_blank" style="color: ${COLORS.text}; font-size: 15px; font-weight: 600; text-decoration: none;">
-            Download for iOS
-          </a>
-        </td>
-      </tr>
-    </table>
 
     ${emailButton(`${APP_URL}/locations`, "To Fotolokashen")}
 
