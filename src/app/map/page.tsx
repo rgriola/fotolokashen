@@ -33,7 +33,7 @@ import { LocationData } from "@/lib/maps-utils";
 import { Location, Photo } from "@/types/location";
 import type { PublicLocation } from "@/hooks/usePublicLocations";
 import { useAuth } from "@/lib/auth-context";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { GpsPermissionDialog } from "@/components/maps/GpsPermissionDialog";
@@ -60,10 +60,16 @@ import { useMapMarkers } from "./useMapMarkers";
 import { useGpsHandlers } from "./useGpsHandlers";
 import { useMapNavigation } from "./useMapNavigation";
 import { MapInfoWindowContent } from "./MapInfoWindowContent";
+import { sharedLocationMapPin } from "@/lib/shared-location-map";
 
 function MapPageInner() {
   const { user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const sharedPin = useMemo(
+    () => sharedLocationMapPin(searchParams),
+    [searchParams],
+  );
 
   // --- Panel & Sheet State ---
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -350,6 +356,9 @@ function MapPageInner() {
           onClick={handleMapClick}
           className="w-full h-full"
         >
+          {sharedPin && (
+            <CustomMarker position={sharedPin} title="Shared location" />
+          )}
           {/* User location blue dot - only show when GPS is enabled */}
           {gpsEnabled && (
             <UserLocationMarker

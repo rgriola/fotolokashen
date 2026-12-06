@@ -6,6 +6,8 @@ import Image from "next/image";
 import { MapPin, ExternalLink, Smartphone, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/lib/auth-context";
+import { sharedLocationMapUrl } from "@/lib/shared-location-map";
 
 interface SharedPhoto {
   id: number;
@@ -49,11 +51,16 @@ export default function SharedLocationClient({
 }: SharedLocationClientProps) {
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const [appOpenAttempted, setAppOpenAttempted] = useState(false);
+  const { user, isLoading } = useAuth();
 
   const hasPhotos = location.photos.length > 0;
   const currentPhoto = hasPhotos ? location.photos[currentPhotoIndex] : null;
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
+  const mapUrl = sharedLocationMapUrl(location.lat, location.lng);
+  const addressUrl = user
+    ? mapUrl
+    : `/login?returnUrl=${encodeURIComponent(mapUrl)}`;
   const deepLinkUrl = `fotolokashen://share/${token}`;
   const logistics: [string, string][] = [
     ["Access", location.access],
@@ -200,10 +207,15 @@ export default function SharedLocationClient({
           <h1 className="text-xl font-bold text-foreground">{location.name}</h1>
 
           {location.address && (
-            <div className="flex items-start gap-2 text-muted-foreground">
-              <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
-              <p className="text-sm">{location.address}</p>
-            </div>
+            <a
+              href={isLoading ? undefined : addressUrl}
+              aria-disabled={isLoading}
+              aria-label={`View ${location.address} on the fotolokashen map`}
+              className="flex items-start gap-2 text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <MapPin aria-hidden="true" className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="text-sm">{location.address}</span>
+            </a>
           )}
 
           <div className="flex gap-2 pt-1">
