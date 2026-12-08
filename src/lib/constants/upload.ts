@@ -60,12 +60,12 @@ export function getUserRootFolder(userId: number): string {
  */
 export const FILE_SIZE_LIMITS = {
   // Universal maximum - used by all upload endpoints and client validation
-  UPLOAD_MAX: 10, // 10MB - Maximum file size accepted by server
+  UPLOAD_MAX: 15, // 15MB - Maximum file size accepted by server
 
-  // Type-specific limits (can be <= UPLOAD_MAX)
-  PHOTO: 10, // 10MB location photo a user may select (compressed before upload)
-  AVATAR: 5, // 5MB for avatars (smaller images)
-  BANNER: 10, // 10MB for banner images (larger format)
+  // Type-specific limits (can be <= UPLOAD_MAX) Changed Dec 8 2026 10MB to 15MB
+  PHOTO: 15, // 15MB location photo a user may select (compressed before upload)
+  AVATAR: 10, // 10MB for avatars (smaller images)
+  BANNER: 15, // 15MB for banner images (larger format)
 } as const;
 
 /**
@@ -133,7 +133,7 @@ export const IMAGE_QUALITY = {
  * Photo upload limits
  */
 export const PHOTO_LIMITS = {
-  MAX_PHOTOS_PER_LOCATION: 20,
+  MAX_PHOTOS_PER_LOCATION: 25,
   MAX_TAGS_PER_PHOTO: 20,
   MAX_TAG_LENGTH: 25,
 } as const;
@@ -145,7 +145,7 @@ export const TEXT_LIMITS = {
   LOCATION_NAME: 200,
   ADDRESS: 500,
   CAPTION: 200,
-  PRODUCTION_NOTES: 500,
+  PRODUCTION_NOTES: 2000,
   ENTRY_POINT: 200,
   PARKING: 200,
   ACCESS: 200,
