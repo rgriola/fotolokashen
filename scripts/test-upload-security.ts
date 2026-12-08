@@ -19,10 +19,10 @@ async function runTests() {
   console.log("Test 1: FILE_SIZE_LIMITS constants");
   try {
     if (
-      FILE_SIZE_LIMITS.UPLOAD_MAX === 10 &&
-      FILE_SIZE_LIMITS.PHOTO === 10 &&
-      FILE_SIZE_LIMITS.AVATAR === 5 &&
-      FILE_SIZE_LIMITS.BANNER === 10
+      Number(FILE_SIZE_LIMITS.UPLOAD_MAX) === 15 &&
+      Number(FILE_SIZE_LIMITS.PHOTO) === 15 &&
+      Number(FILE_SIZE_LIMITS.AVATAR) === 10 &&
+      Number(FILE_SIZE_LIMITS.BANNER) === 15
     ) {
       console.log("  ✅ PASSED - All file size limits correctly defined");
       passed++;
