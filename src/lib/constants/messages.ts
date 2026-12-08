@@ -74,6 +74,9 @@ export const TOAST = {
     UPLOADED: "Photo uploaded successfully!",
     DELETED: "Photo deleted successfully!",
     UPLOAD_FAILED: "Failed to upload photos",
+    TOO_LARGE_TO_UPLOAD: "Photo is too large to upload. Try a smaller photo.",
+    UPLOAD_SERVER_ERROR: (status: number) =>
+      `Photo upload failed (error ${status}). Please try again.`,
     UPLOAD_REQUIRED: "Please upload a photo",
     NOT_IMAGE: "File must be an image",
     SELECT_IMAGE: "Please select an image file",

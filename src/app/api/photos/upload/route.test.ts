@@ -199,6 +199,16 @@ describe("server-mediated photo upload metadata", () => {
     expect((await response.json()).metadata).toBeNull();
   });
 
+  it("rejects oversized location photos with a JSON 413 before scanning", async () => {
+    const tooLarge = new Uint8Array(4 * 1024 * 1024 + 1);
+    const response = await POST(requestWithImage(tooLarge, "location"));
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(scanFile).not.toHaveBeenCalled();
+    expect(uploadToImageKit).not.toHaveBeenCalled();
+  });
+
   it("does not upload a file that cannot be decoded as an image", async () => {
     const response = await POST(
       requestWithImage(new TextEncoder().encode("not an image"), "location"),

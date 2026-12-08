@@ -62,6 +62,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { usePhotoCacheManager } from "@/hooks/usePhotoCacheManager";
 import { FILE_SIZE_LIMITS, UPLOAD_SOURCES } from "@/lib/constants/upload";
+import { PhotoUploadError } from "@/lib/photo-upload-client";
 import {
   ERROR_MESSAGES,
   SUCCESS_MESSAGES,
@@ -317,7 +318,7 @@ export function CreateLocationWithPhoto({
         setPhotoFile(fileToProcess);
 
         // Step 4: Add to photo cache for deferred upload
-        await photoCacheManager.addPhoto(fileToProcess);
+        await photoCacheManager.addPhoto(fileToProcess, { metadata });
 
         // Step 5: Process GPS data
         if (metadata.hasGPS && metadata.lat && metadata.lng) {
@@ -518,13 +519,14 @@ export function CreateLocationWithPhoto({
     }
 
     setIsSaving(true);
+    // One toast for the whole save: updated in place on success or failure.
+    const toastId = toast.loading(TOAST.UPLOAD_STAGE.UPLOADING);
 
     try {
       // Step 1: Upload photo via deferred upload (secure endpoint)
       console.log(
         "[CreateLocationWithPhoto] Uploading photo via secure endpoint...",
       );
-      toast.info(TOAST.UPLOAD_STAGE.UPLOADING);
 
       let uploadedPhotos: UploadedPhotoData[] = [];
       if (uploadPhotosRef.current) {
@@ -593,12 +595,12 @@ export function CreateLocationWithPhoto({
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         console.error("API Error:", errorData);
         throw new Error(errorData.error || ERROR_MESSAGES.LOCATION.SAVE_FAILED);
       }
 
-      toast.success(TOAST.LOCATION.CREATED_FROM_PHOTO);
+      toast.success(TOAST.LOCATION.CREATED_FROM_PHOTO, { id: toastId });
 
       if (onSuccess) {
         onSuccess();
@@ -606,9 +608,12 @@ export function CreateLocationWithPhoto({
         router.push("/locations");
       }
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Unknown error";
       console.error("Failed to save location:", err);
-      toast.error(`${TOAST.LOCATION.SAVE_FAILED}: ${errorMessage}`);
+      const message =
+        err instanceof PhotoUploadError
+          ? err.message
+          : `${TOAST.LOCATION.SAVE_FAILED}: ${err instanceof Error ? err.message : "Unknown error"}`;
+      toast.error(message, { id: toastId });
     } finally {
       setIsSaving(false);
     }

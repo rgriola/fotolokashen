@@ -63,9 +63,24 @@ export const FILE_SIZE_LIMITS = {
   UPLOAD_MAX: 10, // 10MB - Maximum file size accepted by server
 
   // Type-specific limits (can be <= UPLOAD_MAX)
-  PHOTO: 10, // 10MB for location photos
+  PHOTO: 10, // 10MB location photo a user may select (compressed before upload)
   AVATAR: 5, // 5MB for avatars (smaller images)
   BANNER: 10, // 10MB for banner images (larger format)
+} as const;
+
+/**
+ * Location photo upload pipeline (web + iOS).
+ * Clients resize and compress before POST /api/photos/upload so request bodies
+ * stay below Vercel's ~4.5MB function limit. Values mirror iOS
+ * ImageCompressor.Config.default; keep both in sync.
+ */
+export const PHOTO_UPLOAD = {
+  MAX_REQUEST_MB: 4, // Largest location photo the upload route accepts
+  TARGET_BYTES: 1_500_000,
+  MAX_DIMENSION: 3000,
+  QUALITY_START: 0.9,
+  QUALITY_FLOOR: 0.4,
+  QUALITY_STEP: 0.1,
 } as const;
 
 /**

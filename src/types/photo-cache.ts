@@ -5,6 +5,7 @@
  */
 
 import type { PhotoExifPayload } from "@/lib/photo-exif-payload";
+import type { PhotoMetadata } from "@/lib/photo-utils";
 
 export interface CachedPhoto {
   // Unique identifier for this cached photo
@@ -30,6 +31,9 @@ export interface CachedPhoto {
   uploadProgress: number; // 0-100
   error?: string;
 
+  // EXIF from the original file, sent as the upload `metadata` field
+  uploadMetadata?: Record<string, unknown>;
+
   // ImageKit response (populated after upload)
   imagekitFileId?: string;
   imagekitFilePath?: string;
@@ -51,7 +55,10 @@ export interface UploadedPhotoData extends PhotoExifPayload {
 
 export interface PhotoCacheManagerResult {
   cachedPhotos: CachedPhoto[];
-  addPhoto: (file: File) => Promise<void>;
+  addPhoto: (
+    file: File,
+    options?: { metadata?: PhotoMetadata },
+  ) => Promise<void>;
   removePhoto: (id: string) => void;
   updateCaption: (id: string, caption: string) => void;
   setPrimary: (id: string) => void;

@@ -203,7 +203,9 @@ export function SaveLocationForm({
       try {
         setIsUploadingPhotos(true);
         onUploadingStateChange?.(true);
-        toast.info(TOAST.PHOTO.UPLOADING(cachedPhotos.length));
+        toast.info(TOAST.PHOTO.UPLOADING(cachedPhotos.length), {
+          id: "location-photo-upload",
+        });
 
         // Upload all cached photos to ImageKit using the function from ImageKitUploader
         uploadedPhotos = await uploadPhotosRef.current();
@@ -212,11 +214,13 @@ export function SaveLocationForm({
           "[SaveLocationForm] Photos uploaded successfully:",
           uploadedPhotos,
         );
-        toast.success(TOAST.PHOTO.UPLOAD_SUCCESS(uploadedPhotos.length));
+        toast.success(TOAST.PHOTO.UPLOAD_SUCCESS(uploadedPhotos.length), {
+          id: "location-photo-upload",
+        });
       } catch (error) {
         const message =
           error instanceof Error ? error.message : TOAST.PHOTO.UPLOAD_FAILED;
-        toast.error(message);
+        toast.error(message, { id: "location-photo-upload" });
         setIsUploadingPhotos(false);
         onUploadingStateChange?.(false);
         return; // Don't proceed with location save if photo upload fails
