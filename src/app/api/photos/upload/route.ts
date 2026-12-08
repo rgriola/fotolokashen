@@ -17,7 +17,11 @@ import {
   toUploadResponseMetadata,
   type UploadResponseMetadata,
 } from "@/lib/photo-exif";
-import { FILE_SIZE_LIMITS, FOLDER_PATHS } from "@/lib/constants/upload";
+import {
+  FILE_SIZE_LIMITS,
+  FOLDER_PATHS,
+  PHOTO_UPLOAD,
+} from "@/lib/constants/upload";
 import prisma from "@/lib/prisma";
 import sharp from "sharp";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
@@ -109,10 +113,11 @@ export async function POST(request: NextRequest) {
       console.log(`[Photo Upload] HEIC format detected: ${file.name}`);
     }
 
-    // 5. Validate file size based on type
+    // 5. Validate file size based on type. Location photos are compressed by
+    // clients first; the cap stays below Vercel's request body limit.
     const maxSize =
       uploadType === "location"
-        ? FILE_SIZE_LIMITS.PHOTO
+        ? PHOTO_UPLOAD.MAX_REQUEST_MB
         : uploadType === "banner"
           ? FILE_SIZE_LIMITS.BANNER
           : FILE_SIZE_LIMITS.AVATAR;
@@ -125,7 +130,7 @@ export async function POST(request: NextRequest) {
       );
       return apiError(
         `File size must be less than ${maxSize}MB`,
-        400,
+        413,
         "FILE_TOO_LARGE",
       );
     }

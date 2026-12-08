@@ -17,6 +17,13 @@ import type {
 import { FILE_SIZE_LIMITS, PHOTO_LIMITS } from "@/lib/constants/upload";
 import { needsConversion, convertToJpeg } from "@/lib/image-converter";
 import { photoExifFromUploadMetadata } from "@/lib/photo-exif-payload";
+import { extractPhotoGPS, type PhotoMetadata } from "@/lib/photo-utils";
+import {
+  PhotoUploadError,
+  buildUploadMetadata,
+  compressPhotoForUpload,
+  photoUploadErrorFromResponse,
+} from "@/lib/photo-upload-client";
 
 interface UsePhotoCacheManagerOptions {
   maxPhotos?: number;
@@ -115,10 +122,15 @@ export function usePhotoCacheManager(
   );
 
   /**
-   * Add photo to cache
+   * Add photo to cache. EXIF is read from the original file (or taken from
+   * `options.metadata` when the caller already extracted it) because
+   * conversion and compression drop embedded metadata.
    */
   const addPhoto = useCallback(
-    async (file: File): Promise<void> => {
+    async (
+      file: File,
+      options?: { metadata?: PhotoMetadata },
+    ): Promise<void> => {
       console.log("[PhotoCache] addPhoto called with file:", file.name);
       console.log(
         "[PhotoCache] File size:",
@@ -149,6 +161,8 @@ export function usePhotoCacheManager(
       console.log("[PhotoCache] Validation passed, proceeding with upload...");
 
       try {
+        const exif = options?.metadata ?? (await extractPhotoGPS(file));
+
         // Convert HEIC/TIFF to JPEG if needed (for browser preview)
         let fileToCache = file;
         const originalFilename = file.name;
@@ -194,6 +208,9 @@ export function usePhotoCacheManager(
           }
         }
 
+        // Resize/compress to the shared upload targets (matches iOS)
+        fileToCache = await compressPhotoForUpload(fileToCache);
+
         // Get dimensions from the file to cache (converted or original)
         const { width, height } = await getImageDimensions(fileToCache);
         console.log("[PhotoCache] Got dimensions:", width, "x", height);
@@ -216,6 +233,7 @@ export function usePhotoCacheManager(
           isPrimary: false, // Will be set in the updater function
           uploading: false,
           uploadProgress: 0,
+          uploadMetadata: buildUploadMetadata(exif),
         };
 
         console.log("[PhotoCache] About to call setCachedPhotos...");
@@ -243,7 +261,11 @@ export function usePhotoCacheManager(
         );
       } catch (error) {
         console.error("[PhotoCache] Failed to add photo:", error);
-        toast.error(TOAST.PHOTO.PROCESS_FAILED);
+        toast.error(
+          error instanceof PhotoUploadError
+            ? error.message
+            : TOAST.PHOTO.PROCESS_FAILED,
+        );
       }
     },
     [maxFileSize, getImageDimensions],
@@ -300,12 +322,15 @@ export function usePhotoCacheManager(
    */
   const uploadPhotoSecurely = useCallback(
     async (cachedPhoto: CachedPhoto): Promise<UploadedPhotoData> => {
-      const { file, originalFilename } = cachedPhoto;
+      const { file, originalFilename, uploadMetadata } = cachedPhoto;
 
       // Prepare form data for secure upload endpoint
       const formData = new FormData();
       formData.append("photo", file);
       formData.append("uploadType", "location"); // All cached photos are for locations
+      if (uploadMetadata) {
+        formData.append("metadata", JSON.stringify(uploadMetadata));
+      }
 
       console.log("[PhotoCache] Uploading via secure endpoint...");
 
@@ -317,9 +342,9 @@ export function usePhotoCacheManager(
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        console.error("[PhotoCache] Secure upload failed:", errorData);
-        throw new Error(errorData.error || "Failed to upload photo");
+        const uploadError = await photoUploadErrorFromResponse(response);
+        console.error("[PhotoCache] Secure upload failed:", uploadError);
+        throw uploadError;
       }
 
       const uploadData = await response.json();
@@ -432,8 +457,8 @@ export function usePhotoCacheManager(
       console.log("[PhotoCache] All photos uploaded successfully");
       return uploadedPhotos;
     } catch (error) {
+      // Callers own the user-facing toast so only one error is shown.
       console.error("[PhotoCache] Upload failed:", error);
-      toast.error(TOAST.PHOTO.UPLOAD_FAILED);
       throw error;
     } finally {
       setIsUploading(false);

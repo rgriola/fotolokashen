@@ -20,6 +20,13 @@ export interface PhotoMetadata extends PhotoGPS {
   aperture?: string;
   exposureTime?: string;
   colorSpace?: string;
+  lens?: {
+    make?: string;
+    model?: string;
+  };
+  exposureMode?: string;
+  whiteBalance?: string;
+  flash?: string;
 }
 
 /**
@@ -184,6 +191,15 @@ export async function extractPhotoGPS(file: File): Promise<PhotoMetadata> {
           : `${exif.ExposureTime}s`
         : undefined,
       colorSpace: exif.ColorSpace ? String(exif.ColorSpace) : undefined,
+      lens: {
+        make: exif.LensMake,
+        model: exif.LensModel,
+      },
+      exposureMode:
+        exif.ExposureMode != null ? String(exif.ExposureMode) : undefined,
+      whiteBalance:
+        exif.WhiteBalance != null ? String(exif.WhiteBalance) : undefined,
+      flash: exif.Flash != null ? String(exif.Flash) : undefined,
       hasGPS,
     };
   } catch (error) {
