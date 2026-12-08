@@ -96,6 +96,14 @@ All 5 image upload entry points now use a unified secure pipeline with:
 | Edit Location | EditLocationForm.tsx → usePhotoCacheManager.ts | POST /api/photos/upload | ✅ Full pipeline + browser-side HEIC/TIFF conversion |
 | Create with Photo | CreateLocationWithPhoto.tsx → usePhotoCacheManager.ts | POST /api/photos/upload | ✅ Full pipeline + browser-side HEIC/TIFF conversion |
 
+## Location Photo Count
+
+A location may have up to 25 photos total, including photos already saved.
+Existing locations over the limit retain their photos but cannot add more until
+the count falls below 25. The location photo list defaults to 25 results per
+page; callers can still request a different page size. Upload and photo-record
+creation are rate-limited to 50 requests per user per hour.
+
 ## File Size Limits (Centralized)
 
 All limits defined in `/src/lib/constants/upload.ts`:

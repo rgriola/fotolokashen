@@ -304,8 +304,6 @@ export function SaveLocationForm({
             onUploadReady={(uploadFn) => {
               uploadPhotosRef.current = uploadFn;
             }}
-            maxPhotos={20}
-            // maxFileSize uses default from FILE_SIZE_LIMITS.PHOTO (10 MB)
           />
         </div>
       )}

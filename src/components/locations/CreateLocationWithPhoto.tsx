@@ -63,11 +63,7 @@ import { useAuth } from "@/lib/auth-context";
 import { usePhotoCacheManager } from "@/hooks/usePhotoCacheManager";
 import { FILE_SIZE_LIMITS, UPLOAD_SOURCES } from "@/lib/constants/upload";
 import { PhotoUploadError } from "@/lib/photo-upload-client";
-import {
-  ERROR_MESSAGES,
-  SUCCESS_MESSAGES,
-  TOAST,
-} from "@/lib/constants/messages";
+import { ERROR_MESSAGES, TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import type { UploadedPhotoData } from "@/types/photo-cache";
 

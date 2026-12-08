@@ -31,10 +31,15 @@ interface ImageKitUploaderProps {
   maxPhotos?: number;
   maxFileSize?: number; // in MB
   existingPhotos?: UploadedPhoto[];
+  existingPhotoCount?: number; // Existing photos not represented in the deferred cache
   showPhotoGrid?: boolean; // Whether to show the photo grid preview
   uploadMode?: UploadMode; // 'immediate' (default) or 'deferred' (cache first)
   onCachedPhotosChange?: (cachedPhotos: CachedPhoto[]) => void; // For deferred mode
   onUploadReady?: (uploadFn: () => Promise<UploadedPhotoData[]>) => void; // Expose upload function
+  onCacheControlsReady?: (controls: {
+    removePhoto: (id: string) => void;
+    clearCache: () => void;
+  }) => void;
 }
 import { FILE_SIZE_LIMITS, PHOTO_LIMITS } from "@/lib/constants/upload";
 
@@ -51,10 +56,12 @@ export function ImageKitUploader({
   maxPhotos = PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION,
   maxFileSize = FILE_SIZE_LIMITS.PHOTO,
   existingPhotos = [],
+  existingPhotoCount = 0,
   showPhotoGrid = true, // Default to true for backward compatibility
   uploadMode = "immediate", // Default to immediate for backward compatibility
   onCachedPhotosChange,
   onUploadReady,
+  onCacheControlsReady,
 }: ImageKitUploaderProps) {
   const { user } = useAuth();
 
@@ -101,6 +108,20 @@ export function ImageKitUploader({
       onUploadReady(photoCacheManager.uploadAllToImageKit);
     }
   }, [isDeferred, onUploadReady, photoCacheManager.uploadAllToImageKit]);
+
+  useEffect(() => {
+    if (isDeferred && onCacheControlsReady) {
+      onCacheControlsReady({
+        removePhoto: photoCacheManager.removePhoto,
+        clearCache: photoCacheManager.clearCache,
+      });
+    }
+  }, [
+    isDeferred,
+    onCacheControlsReady,
+    photoCacheManager.removePhoto,
+    photoCacheManager.clearCache,
+  ]);
 
   // Update photos when existingPhotos prop changes (comparing to previous value, not current state)
   useEffect(() => {
@@ -241,7 +262,7 @@ export function ImageKitUploader({
 
     // Get current count based on mode
     const currentCount = isDeferred
-      ? photoCacheManager.cachedPhotos.length
+      ? existingPhotoCount + photoCacheManager.cachedPhotos.length
       : photos.length;
 
     // Check max photos limit
@@ -415,7 +436,8 @@ transition-colors duration-200
           disabled={
             uploading ||
             (isDeferred
-              ? photoCacheManager.cachedPhotos.length >= maxPhotos
+              ? existingPhotoCount + photoCacheManager.cachedPhotos.length >=
+                maxPhotos
               : photos.length >= maxPhotos)
           }
         />
@@ -439,9 +461,9 @@ transition-colors duration-200
               </p>
               <p className="text-xs text-muted-foreground">
                 {isDeferred
-                  ? photoCacheManager.cachedPhotos.length
+                  ? existingPhotoCount + photoCacheManager.cachedPhotos.length
                   : photos.length}{" "}
-                of {maxPhotos} photos {isDeferred ? "ready" : "uploaded"}
+                of {maxPhotos} photos
               </p>
             </div>
           </div>

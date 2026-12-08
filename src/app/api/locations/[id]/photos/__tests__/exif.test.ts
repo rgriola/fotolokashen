@@ -4,8 +4,10 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/lib/prisma", () => ({
   default: {
-    location: { findUnique: vi.fn() },
-    photo: { create: vi.fn() },
+    location: { findUnique: vi.fn(), findFirst: vi.fn() },
+    photo: { create: vi.fn(), count: vi.fn(), findMany: vi.fn() },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }));
 
@@ -39,7 +41,7 @@ vi.mock("@/lib/storage", () => ({
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";
 import { getStorageFileDetails } from "@/lib/storage";
-import { POST } from "../route";
+import { GET, POST } from "../route";
 
 const params = { params: Promise.resolve({ id: "9" }) };
 
@@ -64,6 +66,10 @@ const base = {
 describe("POST /api/locations/[id]/photos EXIF", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((
+      fn: (tx: unknown) => unknown,
+    ) => fn(prisma)) as never);
+    vi.mocked(prisma.photo.count).mockResolvedValue(0);
     vi.mocked(requireAuth).mockResolvedValue({
       authorized: true,
       user: { id: 4 },
@@ -164,5 +170,39 @@ describe("POST /api/locations/[id]/photos EXIF", () => {
 
     expect(response.status).toBe(400);
     expect(prisma.photo.create).not.toHaveBeenCalled();
+  });
+
+  it("allows the 25th photo but rejects the 26th", async () => {
+    vi.mocked(prisma.photo.count).mockResolvedValue(24);
+    expect((await associate(base)).status).toBe(201);
+
+    vi.mocked(prisma.photo.count).mockResolvedValue(25);
+    const response = await associate(base);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "A location can have at most 25 photos.",
+    });
+    expect(prisma.photo.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns up to 25 photos by default", async () => {
+    vi.mocked(prisma.location.findFirst).mockResolvedValue({ id: 9 } as never);
+    vi.mocked(prisma.photo.count).mockResolvedValue(25);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
+
+    const response = await GET(
+      new NextRequest("https://example.test/api/locations/9/photos"),
+      params,
+    );
+
+    expect(response.status).toBe(200);
+    expect(prisma.photo.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 25 }),
+    );
+    expect((await response.json()).pagination).toMatchObject({
+      limit: 25,
+      total: 25,
+      totalPages: 1,
+    });
   });
 });

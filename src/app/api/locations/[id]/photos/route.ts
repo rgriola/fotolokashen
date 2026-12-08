@@ -11,6 +11,11 @@ import { visibleLocationSaves } from "@/lib/location-visibility";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import {
+  assertLocationPhotoCapacity,
+  LocationPhotoLimitError,
+} from "@/lib/location-photo-limit";
+import { PHOTO_LIMITS } from "@/lib/constants/upload";
 
 /**
  * GET /api/locations/[id]/photos
@@ -54,7 +59,13 @@ export async function GET(
     // Parse pagination parameters
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
-    const limit = Math.min(parseInt(searchParams.get("limit") || "20"), 100);
+    const limit = Math.min(
+      parseInt(
+        searchParams.get("limit") ||
+          String(PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION),
+      ),
+      100,
+    );
     const skip = (page - 1) * limit;
 
     // Get total count
@@ -143,6 +154,7 @@ export async function POST(
 
     const limited = await enforceRateLimit(request, {
       ...RateLimitPresets.UPLOAD,
+      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
       keyPrefix: "photo-record-create",
       identity: `user:${user.id}`,
     });
@@ -178,20 +190,23 @@ export async function POST(
     }
 
     // Create photo record
-    const photo = await prisma.photo.create({
-      data: {
-        locationId,
-        placeId: location.placeId,
-        userId: user.id,
-        imagekitFileId: fileId,
-        imagekitFilePath: filePath,
-        originalFilename: filePath.split("/").pop() || "photo.jpg",
-        width,
-        height,
-        ...exif,
-        caption,
-        uploadSource: "mobile",
-      },
+    const photo = await prisma.$transaction(async (tx) => {
+      await assertLocationPhotoCapacity(tx, locationId, 1);
+      return tx.photo.create({
+        data: {
+          locationId,
+          placeId: location.placeId,
+          userId: user.id,
+          imagekitFileId: fileId,
+          imagekitFilePath: filePath,
+          originalFilename: filePath.split("/").pop() || "photo.jpg",
+          width,
+          height,
+          ...exif,
+          caption,
+          uploadSource: "mobile",
+        },
+      });
     });
 
     // Format response
@@ -213,6 +228,9 @@ export async function POST(
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
+    if (error instanceof LocationPhotoLimitError) {
+      return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
+    }
     console.error("Create photo error:", error);
     return apiError("Failed to create photo", 500);
   }

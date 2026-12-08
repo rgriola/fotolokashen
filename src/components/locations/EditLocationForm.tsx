@@ -48,6 +48,7 @@ import Image from "next/image";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
+import { PHOTO_LIMITS } from "@/lib/constants/upload";
 
 const editLocationSchema = z.object({
   id: z.number(),
@@ -128,6 +129,10 @@ export function EditLocationForm({
   const [cachedPhotos, setCachedPhotos] = useState<any[]>([]);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
   const uploadPhotosRef = useRef<(() => Promise<any[]>) | null>(null);
+  const cacheControlsRef = useRef<{
+    removePhoto: (id: string) => void;
+    clearCache: () => void;
+  } | null>(null);
 
   // Photo delete confirmation dialog state
   const [showPhotoDeleteDialog, setShowPhotoDeleteDialog] = useState(false);
@@ -376,7 +381,7 @@ export function EditLocationForm({
     setPhotosToDelete([]);
 
     // Clear cached photos (new uploads)
-    setCachedPhotos([]);
+    cacheControlsRef.current?.clearCache();
 
     // Reset photos to original
     const originalPhotos = (location.photos || []).map((photo: any) => ({
@@ -397,6 +402,15 @@ export function EditLocationForm({
   };
 
   const handleSubmit = async (data: EditLocationFormData) => {
+    if (
+      cachedPhotos.length > 0 &&
+      photos.length - photosToDelete.length + cachedPhotos.length >
+        PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION
+    ) {
+      toast.error(TOAST.PHOTO.MAX_PHOTOS(PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION));
+      return;
+    }
+
     let uploadedPhotos: any[] = [];
 
     // If there are cached photos (new uploads), upload them first
@@ -504,7 +518,7 @@ export function EditLocationForm({
       await onSubmit(submitData);
 
       // Clear photo cache on successful save
-      setCachedPhotos([]);
+      cacheControlsRef.current?.clearCache();
     } catch (error) {
       // Error handling is done by parent, but we keep photos cached
       console.error("Edit location error:", error);
@@ -533,8 +547,10 @@ export function EditLocationForm({
     } else {
       // This is a cached photo (not yet uploaded) - remove it from cache
       const cachedIndex = index - photos.length;
-      const newCachedPhotos = cachedPhotos.filter((_, i) => i !== cachedIndex);
-      setCachedPhotos(newCachedPhotos);
+      const cachedPhoto = cachedPhotos[cachedIndex];
+      if (cachedPhoto) {
+        cacheControlsRef.current?.removePhoto(cachedPhoto.id);
+      }
     }
   };
 
@@ -570,25 +586,25 @@ export function EditLocationForm({
         )}
 
         {/* Photo Upload Section - Reveals beneath button when toggled */}
-        {showPhotoUpload && (
-          <div className="space-y-2">
-            {cachedPhotos.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {cachedPhotos.length} photo(s) ready • Will upload when you save
-              </p>
-            )}
-            <ImageKitUploader
-              uploadMode="deferred"
-              onCachedPhotosChange={setCachedPhotos}
-              onUploadReady={(uploadFn) => {
-                uploadPhotosRef.current = uploadFn;
-              }}
-              maxPhotos={20}
-              // maxFileSize uses default from FILE_SIZE_LIMITS.PHOTO (10 MB)
-              showPhotoGrid={false}
-            />
-          </div>
-        )}
+        <div className={showPhotoUpload ? "space-y-2" : "hidden"}>
+          {cachedPhotos.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {cachedPhotos.length} photo(s) ready • Will upload when you save
+            </p>
+          )}
+          <ImageKitUploader
+            uploadMode="deferred"
+            onCachedPhotosChange={setCachedPhotos}
+            onUploadReady={(uploadFn) => {
+              uploadPhotosRef.current = uploadFn;
+            }}
+            onCacheControlsReady={(controls) => {
+              cacheControlsRef.current = controls;
+            }}
+            existingPhotoCount={photos.length - photosToDelete.length}
+            showPhotoGrid={false}
+          />
+        </div>
 
         {/* Photo Carousel (if photos exist) */}
         {photos.length > 0 || cachedPhotos.length > 0 ? (
@@ -603,7 +619,6 @@ export function EditLocationForm({
             onPhotosChange={() => {}} // Not used in edit mode
             onRemovePhoto={handleRemovePhoto}
             photosToDelete={photosToDelete}
-            maxPhotos={20}
             locationName={location.name}
           />
         ) : (
