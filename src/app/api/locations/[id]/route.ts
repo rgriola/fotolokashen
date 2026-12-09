@@ -1,4 +1,8 @@
 import { NextRequest } from "next/server";
+import {
+  assertLocationPhotoCapacity,
+  LocationPhotoLimitError,
+} from "@/lib/location-photo-limit";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
@@ -421,6 +425,11 @@ export async function PATCH(
           }
 
           if (photosToCreate.length > 0) {
+            await assertLocationPhotoCapacity(
+              tx,
+              location.id,
+              photosToCreate.length,
+            );
             await tx.photo.createMany({
               data: photosToCreate.map((photo: any, index: number) => ({
                 locationId: location.id, // Link to user's specific location
@@ -470,9 +479,8 @@ export async function PATCH(
         },
       });
 
-      // Fetch photos separately (Photo model uses placeId, not locationId FK)
       const photos = await tx.photo.findMany({
-        where: { placeId: location.placeId },
+        where: { locationId: location.id },
         orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
       });
 
@@ -488,6 +496,9 @@ export async function PATCH(
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error: any) {
+    if (error instanceof LocationPhotoLimitError) {
+      return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
+    }
     if (error instanceof VisibilityConflictError) {
       return apiError(error.message, 409, "VISIBILITY_CONFLICT");
     }

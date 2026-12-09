@@ -14,6 +14,7 @@ import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { isLocationVisibility } from "@/lib/location-visibility";
+import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import type { PublicUser } from "@/types/user";
 
 /**
@@ -348,6 +349,14 @@ export async function POST(request: NextRequest) {
           },
         ];
       });
+
+      if (photoReferences.length > PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION) {
+        return apiError(
+          `A location can have at most ${PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION} photos.`,
+          400,
+          "PHOTO_LIMIT_EXCEEDED",
+        );
+      }
 
       if (!(await photoUploadsBelongToUser(photoReferences, user.id))) {
         return apiError(

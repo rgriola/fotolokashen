@@ -20,6 +20,7 @@ import {
 import {
   FILE_SIZE_LIMITS,
   FOLDER_PATHS,
+  PHOTO_LIMITS,
   PHOTO_UPLOAD,
 } from "@/lib/constants/upload";
 import prisma from "@/lib/prisma";
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
 
     const limited = await enforceRateLimit(request, {
       ...RateLimitPresets.UPLOAD,
+      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
       keyPrefix: "photos-upload",
       identity: `user:${user.id}`,
     });

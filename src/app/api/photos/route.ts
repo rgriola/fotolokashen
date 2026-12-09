@@ -5,6 +5,11 @@ import { attachSignedPhotoUrls } from "@/lib/storage";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import {
+  assertLocationPhotoCapacity,
+  LocationPhotoLimitError,
+} from "@/lib/location-photo-limit";
+import { PHOTO_LIMITS } from "@/lib/constants/upload";
 
 /**
  * GET /api/photos?locationId=xxx
@@ -86,6 +91,7 @@ export async function POST(request: NextRequest) {
     const user = authResult.user;
     const limited = await enforceRateLimit(request, {
       ...RateLimitPresets.UPLOAD,
+      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
       identity: `user:${user.id}`,
       keyPrefix: "photo-record-create",
     });
@@ -138,28 +144,34 @@ export async function POST(request: NextRequest) {
     }
 
     // Create photo record linked to user's specific location
-    const photo = await prisma.photo.create({
-      data: {
-        locationId,
-        placeId,
-        userId: user.id,
-        imagekitFileId,
-        imagekitFilePath,
-        originalFilename,
-        fileSize,
-        mimeType,
-        width,
-        height,
-        isPrimary: isPrimary || false,
-        caption,
-        ...photoExifFromRecord(body),
-      },
+    const photo = await prisma.$transaction(async (tx) => {
+      await assertLocationPhotoCapacity(tx, locationId, 1);
+      return tx.photo.create({
+        data: {
+          locationId,
+          placeId,
+          userId: user.id,
+          imagekitFileId,
+          imagekitFilePath,
+          originalFilename,
+          fileSize,
+          mimeType,
+          width,
+          height,
+          isPrimary: isPrimary || false,
+          caption,
+          ...photoExifFromRecord(body),
+        },
+      });
     });
 
     const response = apiResponse({ photo: attachSignedPhotoUrls(photo) }, 201);
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error: any) {
+    if (error instanceof LocationPhotoLimitError) {
+      return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
+    }
     console.error("Error saving photo:", error);
     return apiError("Failed to save photo", 500, "SAVE_ERROR");
   }
