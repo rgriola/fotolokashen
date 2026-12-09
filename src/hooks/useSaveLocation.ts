@@ -6,20 +6,21 @@ import {
   rateLimitRetryMessage,
 } from "@/lib/photo-upload-client";
 import type { UploadedPhotoData } from "@/types/photo-cache";
+import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
-interface SaveLocationData {
+interface SaveLocationData extends LocationAdditionalFields {
   placeId: string;
   name: string;
   address?: string;
   lat: number;
   lng: number;
   type?: string;
-  indoorOutdoor?: string; // "indoor" | "outdoor" | "both"
   street?: string;
   number?: string;
   city?: string;
   state?: string;
   zipcode?: string;
+  productionDate?: string;
   productionNotes?: string;
   entryPoint?: string;
   parking?: string;

@@ -21,9 +21,15 @@ export const VALIDATION_CONFIG = {
     },
     notes: {
       min: 0,
-      max: 500,
-      label: "Notes",
+      max: 2000,
+      label: "Production Notes",
     },
+    details: { min: 0, max: 2000, label: "Location Details" },
+    operatingHours: { min: 0, max: 500, label: "Operating Hours" },
+    contactPerson: { min: 0, max: 100, label: "Contact Person" },
+    contactPhone: { min: 0, max: 50, label: "Contact Phone" },
+    restrictions: { min: 0, max: 2000, label: "Restrictions" },
+    bestTimeOfDay: { min: 0, max: 100, label: "Best Time of Day" },
     caption: {
       min: 0,
       max: 20,

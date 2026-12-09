@@ -7,18 +7,19 @@ import {
 } from "@/lib/photo-upload-client";
 import type { Location } from "@/types/location";
 import type { LocationVisibility } from "@/lib/location-visibility";
+import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
-interface UpdateLocationFields {
+interface UpdateLocationFields extends LocationAdditionalFields {
   id: number;
   name?: string;
   address?: string;
   type?: string;
-  indoorOutdoor?: string;
   street?: string;
   number?: string;
   city?: string;
   state?: string;
   zipcode?: string;
+  productionDate?: string | null;
   productionNotes?: string;
   entryPoint?: string;
   parking?: string;

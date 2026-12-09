@@ -21,12 +21,16 @@ import { TOAST } from "@/lib/constants/messages";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { TagInput } from "@/components/locations/TagInput";
 import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
-import {
-  indoorOutdoorSchema,
-  DEFAULT_INDOOR_OUTDOOR,
-} from "@/lib/form-constants";
+import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { useAuth } from "@/lib/auth-context";
 import { sanitizeUserInput } from "@/lib/sanitize";
+import { VALIDATION_CONFIG } from "@/lib/validation-config";
+import {
+  locationAdditionalFieldDefaults,
+  locationAdditionalFieldsSchema,
+  locationNotesSchema,
+} from "@/lib/location-form-fields";
+import { LocationAdditionalFields } from "@/components/locations/LocationAdditionalFields";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
 const saveLocationSchema = z.object({
@@ -40,7 +44,7 @@ const saveLocationSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   type: z.string().min(1, "Type is required"),
-  indoorOutdoor: indoorOutdoorSchema,
+  ...locationAdditionalFieldsSchema.shape,
 
   // Address components (read-only from Google, but validate anyway)
   street: z.string().max(200).optional(),
@@ -50,11 +54,8 @@ const saveLocationSchema = z.object({
   zipcode: z.string().max(20).optional(),
 
   // Production details - User editable
-  productionNotes: z
-    .string()
-    .max(500, "Production notes must be 500 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
+  productionDate: z.string().optional(),
+  productionNotes: locationNotesSchema("Production notes"),
   entryPoint: z
     .string()
     .max(200, "Entry point must be 200 characters or less")
@@ -138,6 +139,8 @@ export function SaveLocationForm({
       isFavorite: initialData?.isFavorite || false,
       personalRating: initialData?.personalRating || 0,
       color: initialData?.color || "",
+      productionDate: initialData?.productionDate || "",
+      ...locationAdditionalFieldDefaults(),
       ...initialData,
     },
   });
@@ -161,6 +164,8 @@ export function SaveLocationForm({
         isFavorite: initialData.isFavorite || false,
         personalRating: initialData.personalRating || 0,
         color: initialData.color || "",
+        productionDate: initialData.productionDate || "",
+        ...locationAdditionalFieldDefaults(),
         ...initialData,
       });
     }
@@ -451,7 +456,8 @@ export function SaveLocationForm({
                 Production Notes
               </Label>
               <span className="text-xs text-muted-foreground">
-                {productionNotesCount}/500 characters
+                {productionNotesCount}/{VALIDATION_CONFIG.location.notes.max}{" "}
+                characters
               </span>
             </div>
             <Textarea
@@ -459,7 +465,7 @@ export function SaveLocationForm({
               {...form.register("productionNotes")}
               placeholder="Special considerations..."
               rows={3}
-              maxLength={500}
+              maxLength={VALIDATION_CONFIG.location.notes.max}
               className={
                 form.formState.errors.productionNotes
                   ? "border-destructive ring-destructive ring-2"
@@ -474,6 +480,24 @@ export function SaveLocationForm({
           </div>
 
           <TagInput tags={tags} onTagsChange={setTags} />
+
+          <div>
+            <Label htmlFor="productionDate">Production Date</Label>
+            <Input
+              id="productionDate"
+              type="date"
+              {...form.register("productionDate")}
+            />
+          </div>
+          <LocationAdditionalFields
+            register={(name, options) => form.register(name, options)}
+            environment={form.watch("indoorOutdoor")}
+            onEnvironmentChange={(value) =>
+              form.setValue("indoorOutdoor", value, { shouldDirty: true })
+            }
+            detailsCount={form.watch("details")?.length || 0}
+            errors={form.formState.errors}
+          />
 
           <div>
             <Label htmlFor="parking" className="pb-2">
