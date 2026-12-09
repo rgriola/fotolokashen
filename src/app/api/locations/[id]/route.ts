@@ -8,7 +8,12 @@ import {
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
-import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
+import { sanitizeUserInput } from "@/lib/sanitize";
+import {
+  isJsonObject,
+  locationInputSchema,
+  locationTagsSchema,
+} from "@/lib/location-input";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
@@ -130,7 +135,18 @@ export async function PATCH(
     }
 
     const user = authResult.user;
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return apiError("Invalid JSON body", 400, "VALIDATION_ERROR");
+      }
+      throw error;
+    }
+    if (!isJsonObject(body)) {
+      return apiError("Expected a JSON object", 400, "VALIDATION_ERROR");
+    }
     const hasNewPhotos = Array.isArray(body.photos) && body.photos.some((photo: any) => !photo?.id);
     const limited = await enforceRateLimit(request, {
       ...(hasNewPhotos ? RateLimitPresets.PHOTO_ASSOCIATION : {
@@ -185,6 +201,19 @@ export async function PATCH(
         "Permission denied. Only the creator or admin can edit this location.",
         403,
         "FORBIDDEN",
+      );
+    }
+
+    const fields = locationInputSchema.safeParse(body);
+    const parsedTags = locationTagsSchema.safeParse(body.tags);
+    if (!fields.success || !parsedTags.success) {
+      const issues = !fields.success
+        ? fields.error.issues
+        : !parsedTags.success ? parsedTags.error.issues : [];
+      return apiError(
+        issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
+        400,
+        "VALIDATION_ERROR",
       );
     }
 
@@ -245,11 +274,7 @@ export async function PATCH(
       await tx.location.update({
         where: { id },
         data: {
-          // Basic info
-          ...(body.name && { name: sanitizeUserInput(body.name) }),
-          ...(body.address && { address: sanitizeUserInput(body.address) }),
-          ...(body.type && { type: body.type }),
-          ...(body.rating !== undefined && { rating: body.rating }),
+          ...fields.data,
           // Address components
           ...(body.street !== undefined && {
             street: sanitizeUserInput(body.street),
@@ -265,33 +290,6 @@ export async function PATCH(
           }),
           ...(body.zipcode !== undefined && {
             zipcode: sanitizeUserInput(body.zipcode),
-          }),
-          // Production details
-          ...(body.productionDate !== undefined && {
-            productionDate: body.productionDate
-              ? new Date(body.productionDate)
-              : null,
-          }),
-          ...(body.productionNotes !== undefined && {
-            productionNotes: sanitizeUserInput(body.productionNotes),
-          }),
-          ...(body.entryPoint !== undefined && {
-            entryPoint: sanitizeUserInput(body.entryPoint),
-          }),
-          ...(body.parking !== undefined && {
-            parking: sanitizeUserInput(body.parking),
-          }),
-          ...(body.access !== undefined && {
-            access: sanitizeUserInput(body.access),
-          }),
-          ...(body.indoorOutdoor !== undefined && {
-            indoorOutdoor: body.indoorOutdoor,
-          }),
-          // Location details (free-text notes from iOS CreateLocationView)
-          ...(body.details !== undefined && {
-            details: body.details
-              ? sanitizeUserInput(body.details).slice(0, 500)
-              : null,
           }),
           // Metadata
           ...(body.isPermanent !== undefined && {
@@ -339,7 +337,7 @@ export async function PATCH(
         if (existingUserSave) {
           const data = {
             ...(body.tags !== undefined && {
-              tags: body.tags ? sanitizeArray(body.tags) : body.tags,
+              tags: parsedTags.data,
             }),
             ...(body.isFavorite !== undefined && {
               isFavorite: body.isFavorite,

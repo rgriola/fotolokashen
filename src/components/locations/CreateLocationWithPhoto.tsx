@@ -44,10 +44,7 @@ const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
 // Utils and types
 import { reverseGeocodeGPS } from "@/lib/photo-utils";
 import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
-import {
-  indoorOutdoorSchema,
-  DEFAULT_INDOOR_OUTDOOR,
-} from "@/lib/form-constants";
+import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { useAuth } from "@/lib/auth-context";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import {
@@ -61,6 +58,13 @@ import {
 } from "@/lib/photo-upload-client";
 import { ERROR_MESSAGES, TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
+import { VALIDATION_CONFIG } from "@/lib/validation-config";
+import {
+  locationAdditionalFieldDefaults,
+  locationAdditionalFieldsSchema,
+  locationNotesSchema,
+} from "@/lib/location-form-fields";
+import { LocationAdditionalFields } from "@/components/locations/LocationAdditionalFields";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
 const createLocationSchema = z.object({
@@ -74,18 +78,14 @@ const createLocationSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   type: z.string().min(1, "Type is required"),
-  indoorOutdoor: indoorOutdoorSchema,
+  ...locationAdditionalFieldsSchema.shape,
   street: z.string().max(200).optional(),
   number: z.string().max(50).optional(),
   city: z.string().max(100).optional(),
   state: z.string().max(100).optional(),
   zipcode: z.string().max(20).optional(),
   productionDate: z.string().optional(),
-  productionNotes: z
-    .string()
-    .max(500, "Production notes must be 500 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
+  productionNotes: locationNotesSchema("Production notes"),
   entryPoint: z
     .string()
     .max(200, "Entry point must be 200 characters or less")
@@ -190,6 +190,7 @@ export function CreateLocationWithPhoto({
       productionDate: "",
       isFavorite: false,
       personalRating: 0,
+      ...locationAdditionalFieldDefaults(),
     },
   });
 
@@ -756,7 +757,7 @@ export function CreateLocationWithPhoto({
               <div className="flex justify-between items-center">
                 <Label htmlFor="productionNotes">Production Notes</Label>
                 <span className="text-xs text-muted-foreground">
-                  {productionNotesCount}/500
+                  {productionNotesCount}/{VALIDATION_CONFIG.location.notes.max}
                 </span>
               </div>
               <Textarea
@@ -764,7 +765,83 @@ export function CreateLocationWithPhoto({
                 {...form.register("productionNotes")}
                 placeholder="Special considerations..."
                 className="mt-1"
+                maxLength={VALIDATION_CONFIG.location.notes.max}
               />
+              {form.formState.errors.productionNotes && (
+                <p className="text-sm text-destructive">
+                  {form.formState.errors.productionNotes.message}
+                </p>
+              )}
+            </div>
+
+            <LocationAdditionalFields
+              register={(name, options) => form.register(name, options)}
+              environment={form.watch("indoorOutdoor")}
+              onEnvironmentChange={(value) =>
+                form.setValue("indoorOutdoor", value, { shouldDirty: true })
+              }
+              detailsCount={form.watch("details")?.length || 0}
+              errors={form.formState.errors}
+            />
+            <div>
+              <Label htmlFor="parking">Parking</Label>
+              <Input
+                id="parking"
+                {...form.register("parking")}
+                placeholder="Parking info"
+              />
+              {form.formState.errors.parking && (
+                <p className="text-sm text-destructive">
+                  {form.formState.errors.parking.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="entryPoint">Entry Point</Label>
+              <Input
+                id="entryPoint"
+                {...form.register("entryPoint")}
+                placeholder="Main entrance"
+              />
+              {form.formState.errors.entryPoint && (
+                <p className="text-sm text-destructive">
+                  {form.formState.errors.entryPoint.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="access">Access</Label>
+              <Input
+                id="access"
+                {...form.register("access")}
+                placeholder="How to access"
+              />
+              {form.formState.errors.access && (
+                <p className="text-sm text-destructive">
+                  {form.formState.errors.access.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="personalRating">Rating</Label>
+              <Select
+                value={String(form.watch("personalRating") ?? 0)}
+                onValueChange={(value) =>
+                  form.setValue("personalRating", Number(value))
+                }
+              >
+                <SelectTrigger id="personalRating">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0">No rating</SelectItem>
+                  {[1, 2, 3, 4, 5].map((rating) => (
+                    <SelectItem key={rating} value={String(rating)}>
+                      {rating} {rating === 1 ? "star" : "stars"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Submit Button */}

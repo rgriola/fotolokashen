@@ -25,7 +25,7 @@ export function SaveLocationPanel({
     // Store for quick save
     formDataRef.current = data;
 
-    console.log("[SaveLocationPanel] Submitting data:", data);
+    console.log("[SaveLocationPanel] Submitting data");
 
     await saveLocation.mutateAsync(data);
     onSuccess?.();

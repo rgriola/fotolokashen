@@ -38,10 +38,7 @@ import { PhotoCarouselManager } from "@/components/ui/PhotoCarouselManager";
 import { TagInput } from "@/components/locations/TagInput";
 import { UnsavedChangesBanner } from "@/components/locations/UnsavedChangesBanner";
 import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
-import {
-  indoorOutdoorSchema,
-  DEFAULT_INDOOR_OUTDOOR,
-} from "@/lib/form-constants";
+import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { Location, UserSave } from "@/types/location";
 import { useAuth } from "@/lib/auth-context";
 import Image from "next/image";
@@ -50,6 +47,13 @@ import { TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import { deletePhotoRecord } from "@/lib/photo-delete-client";
+import { VALIDATION_CONFIG } from "@/lib/validation-config";
+import {
+  locationAdditionalFieldDefaults,
+  locationAdditionalFieldsSchema,
+  locationNotesSchema,
+} from "@/lib/location-form-fields";
+import { LocationAdditionalFields } from "@/components/locations/LocationAdditionalFields";
 
 const editLocationSchema = z.object({
   id: z.number(),
@@ -60,15 +64,11 @@ const editLocationSchema = z.object({
     .transform(sanitizeUserInput),
   address: z.string().optional(),
   type: z.string().min(1, "Type is required"),
-  indoorOutdoor: indoorOutdoorSchema,
+  ...locationAdditionalFieldsSchema.shape,
 
   // Production details
   productionDate: z.string().optional(),
-  productionNotes: z
-    .string()
-    .max(500, "Production notes must be 500 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
+  productionNotes: locationNotesSchema("Production notes"),
   entryPoint: z
     .string()
     .max(200, "Entry point must be 200 characters or less")
@@ -167,6 +167,7 @@ export function EditLocationForm({
       isFavorite: userSave.isFavorite || false,
       personalRating: userSave.personalRating || 0,
       color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
+      ...locationAdditionalFieldDefaults(location),
     },
   });
 
@@ -196,6 +197,19 @@ export function EditLocationForm({
     name: "entryPoint",
   });
   const watchedAccess = useWatch({ control: form.control, name: "access" });
+  const watchedAdditionalFields = useWatch({
+    control: form.control,
+    name: [
+      "details",
+      "operatingHours",
+      "contactPerson",
+      "contactPhone",
+      "permitRequired",
+      "permitCost",
+      "restrictions",
+      "bestTimeOfDay",
+    ],
+  });
 
   // Subscribe to formState to ensure reactivity
   const { isDirty, dirtyFields } = form.formState;
@@ -243,6 +257,7 @@ export function EditLocationForm({
       isFavorite: userSave.isFavorite || false,
       personalRating: userSave.personalRating || 0,
       color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
+      ...locationAdditionalFieldDefaults(location),
     });
   }, [locationId, location, userSave, form]);
 
@@ -292,6 +307,17 @@ export function EditLocationForm({
     if (dirtyFields.indoorOutdoor) {
       changedFields.push(`Setting: ${watchedIndoorOutdoor}`);
     }
+    if (dirtyFields.details) changedFields.push("Location details updated");
+    if (dirtyFields.operatingHours)
+      changedFields.push("Operating hours updated");
+    if (dirtyFields.contactPerson) changedFields.push("Contact person updated");
+    if (dirtyFields.contactPhone) changedFields.push("Contact phone updated");
+    if (dirtyFields.permitRequired)
+      changedFields.push("Permit requirement updated");
+    if (dirtyFields.permitCost) changedFields.push("Permit cost updated");
+    if (dirtyFields.restrictions) changedFields.push("Restrictions updated");
+    if (dirtyFields.bestTimeOfDay)
+      changedFields.push("Best time of day updated");
 
     // Check if tags changed (compare arrays) - independent of form dirty state
     const currentTags = JSON.stringify([...tags].sort());
@@ -343,6 +369,7 @@ export function EditLocationForm({
     watchedEntryPoint,
     watchedAccess,
     watchedIndoorOutdoor,
+    JSON.stringify(watchedAdditionalFields),
     JSON.stringify(tags),
     JSON.stringify(userSave.tags || []),
     photosToDelete.length,
@@ -370,10 +397,17 @@ export function EditLocationForm({
       entryPoint: location.entryPoint || "",
       parking: location.parking || "",
       access: location.access || "",
+      productionDate: location.productionDate
+        ? (() => {
+            const d = new Date(location.productionDate);
+            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+          })()
+        : "",
       caption: userSave.caption || "",
       isFavorite: userSave.isFavorite || false,
       personalRating: userSave.personalRating || 0,
       color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
+      ...locationAdditionalFieldDefaults(location),
     });
 
     // Reset tags
@@ -507,13 +541,21 @@ export function EditLocationForm({
         name: data.name,
         type: data.type,
         indoorOutdoor: finalIndoorOutdoor,
-        productionDate: data.productionDate || undefined,
+        productionDate: data.productionDate || null,
         productionNotes: data.productionNotes,
+        details: data.details,
+        operatingHours: data.operatingHours,
+        contactPerson: data.contactPerson,
+        contactPhone: data.contactPhone,
+        permitRequired: data.permitRequired,
+        permitCost: data.permitCost,
+        restrictions: data.restrictions,
+        bestTimeOfDay: data.bestTimeOfDay,
         entryPoint: data.entryPoint,
         parking: data.parking,
         access: data.access,
         caption: data.caption,
-        tags: tags.length > 0 ? tags : undefined,
+        tags,
         isFavorite: data.isFavorite,
         personalRating: data.personalRating,
         color: finalColor,
@@ -732,6 +774,30 @@ export function EditLocationForm({
             </div>
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="personalRating">Rating</Label>
+            <Select
+              value={String(watchedPersonalRating ?? 0)}
+              onValueChange={(value) =>
+                form.setValue("personalRating", Number(value), {
+                  shouldDirty: true,
+                })
+              }
+            >
+              <SelectTrigger id="personalRating">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">No rating</SelectItem>
+                {[1, 2, 3, 4, 5].map((rating) => (
+                  <SelectItem key={rating} value={String(rating)}>
+                    {rating} {rating === 1 ? "star" : "stars"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {/* Address and GPS Coordinates Combined */}
           <div className="space-y-2">
             <Label htmlFor="address" className="text-sm text-muted-foreground">
@@ -769,7 +835,8 @@ export function EditLocationForm({
                 Production Notes
               </Label>
               <span className="text-xs text-muted-foreground">
-                {productionNotesCount}/500 characters
+                {productionNotesCount}/{VALIDATION_CONFIG.location.notes.max}{" "}
+                characters
               </span>
             </div>
             <Textarea
@@ -777,7 +844,7 @@ export function EditLocationForm({
               {...form.register("productionNotes")}
               placeholder="Special considerations..."
               rows={2}
-              maxLength={500}
+              maxLength={VALIDATION_CONFIG.location.notes.max}
               className={
                 form.formState.errors.productionNotes
                   ? "border-destructive ring-destructive ring-2"
@@ -792,6 +859,16 @@ export function EditLocationForm({
           </div>
 
           <TagInput tags={tags} onTagsChange={setTags} />
+
+          <LocationAdditionalFields
+            register={(name, options) => form.register(name, options)}
+            environment={watchedIndoorOutdoor}
+            onEnvironmentChange={(value) =>
+              form.setValue("indoorOutdoor", value, { shouldDirty: true })
+            }
+            detailsCount={form.watch("details")?.length || 0}
+            errors={form.formState.errors}
+          />
 
           <div>
             <Label htmlFor="parking" className="pb-2">

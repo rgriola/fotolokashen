@@ -59,20 +59,46 @@ describe("saveLocationRequest", () => {
     ).rejects.toThrow("try again in about 2 minutes");
   });
 
+  it("sends editable location fields without losing zero or false values", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(Response.json({ userSave: { id: 1 } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await saveLocationRequest({
+      placeId: "p",
+      name: "Location",
+      lat: 1,
+      lng: 2,
+      details: "Description",
+      productionNotes: "Notes",
+      indoorOutdoor: "both",
+      contactPerson: "Contact",
+      permitRequired: false,
+      permitCost: 0,
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({
+      details: "Description",
+      productionNotes: "Notes",
+      indoorOutdoor: "both",
+      contactPerson: "Contact",
+      permitRequired: false,
+      permitCost: 0,
+    });
+  });
+
   it("explains how to recover when staged photos are no longer available", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json(
-            {
-              error: "Uploaded photo is invalid",
-              code: "INVALID_PHOTO_UPLOAD",
-            },
-            { status: 400 },
-          ),
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            error: "Uploaded photo is invalid",
+            code: "INVALID_PHOTO_UPLOAD",
+          },
+          { status: 400 },
         ),
+      ),
     );
     await expect(
       saveLocationRequest({ placeId: "p", name: "Location", lat: 1, lng: 2 }),

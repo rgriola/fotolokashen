@@ -39,13 +39,13 @@ export function EditLocationPanel({
   }, [updateLocation.isPending, onSavingChange]);
 
   const handleSubmit = async (data: any) => {
-    console.log("[EditLocationPanel] Updating location:", data);
+    console.log("[EditLocationPanel] Updating location");
 
     // Merge isFavorite and indoorOutdoor from header with form data
     const updateData = {
       ...data,
       isFavorite: isFavorite ?? data.isFavorite,
-      indoorOutdoor: indoorOutdoor ?? data.indoorOutdoor,
+      indoorOutdoor: data.indoorOutdoor ?? indoorOutdoor,
     };
 
     await updateLocation.mutateAsync(updateData);

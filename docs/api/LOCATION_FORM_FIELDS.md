@@ -1,0 +1,43 @@
+# JSON location create/edit fields
+
+`POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
+location metadata. PATCH uses the **Location ID**, not a UserSave ID.
+Authentication and existing creator/admin editing permissions are unchanged.
+Contact fields remain private to existing authorized location views; public and
+shared response allowlists are unchanged.
+
+| Field | Accepted value / maximum characters |
+| --- | --- |
+| name | Nonempty string, 50 |
+| type | Optional text |
+| rating | Number from 0 to 5, or null |
+| productionDate | ISO calendar date or ISO datetime, or null |
+| productionNotes | Text, 2000 |
+| details | Text, 2000 |
+| entryPoint, parking, access | Optional text |
+| indoorOutdoor | `indoor`, `outdoor`, `both`, or null |
+| operatingHours | Text, 500 |
+| contactPerson | Text, 100 |
+| contactPhone | Text, 50 (not a numeric value) |
+| permitRequired | Boolean |
+| permitCost | Finite nonnegative number, or null |
+| restrictions | Text, 2000 |
+| bestTimeOfDay | Text, 100 |
+| tags | Up to 20 strings, each 1–25 characters |
+
+Omitted fields are left unchanged on PATCH. Empty strings or null clear nullable
+text fields, productionDate, and indoorOutdoor. Use null to clear permitCost or
+rating, false to unset permitRequired, and [] (or null) to clear tags.
+Zero costs/ratings and false booleans are preserved. Name and address cannot be
+cleared. Create still requires placeId, name, address, and lat/lng (legacy
+latitude/longitude are also accepted).
+
+Text lengths are checked on submitted strings before existing HTML/control/URL
+sanitization; overlong text is rejected, never truncated. Invalid field values
+return HTTP 400 with `VALIDATION_ERROR`, before any writes. Existing unrelated
+request properties and visibility/photo handling remain supported.
+
+Deploy migration `20261209150000_expand_location_details` before enabling longer
+details submissions. It only widens locations.details from VARCHAR(500) to
+VARCHAR(2000); productionNotes already uses unrestricted PostgreSQL text.
+Migration execution is a separate deployment step.

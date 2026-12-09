@@ -7,8 +7,12 @@ import {
   withAuth,
   parseBoundsFilter,
 } from "@/lib/api-middleware";
-import { VALIDATION_CONFIG } from "@/lib/validation-config";
-import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
+import { sanitizeUserInput } from "@/lib/sanitize";
+import {
+  isJsonObject,
+  locationInputSchema,
+  locationTagsSchema,
+} from "@/lib/location-input";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
@@ -150,7 +154,18 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return apiError("Invalid JSON body", 400, "VALIDATION_ERROR");
+      }
+      throw error;
+    }
+    if (!isJsonObject(body)) {
+      return apiError("Expected a JSON object", 400, "VALIDATION_ERROR");
+    }
     const hasPhotos = Array.isArray(body.photos) && body.photos.length > 0;
     const limited = await enforceRateLimit(request, {
       ...(hasPhotos ? RateLimitPresets.PHOTO_ASSOCIATION : {
@@ -161,36 +176,36 @@ export async function POST(request: NextRequest) {
     });
     if (limited) return limited;
 
+    const fields = locationInputSchema.safeParse(body);
+    const parsedTags = locationTagsSchema.safeParse(body.tags);
+    if (!fields.success || !parsedTags.success) {
+      const issues = !fields.success
+        ? fields.error.issues
+        : !parsedTags.success ? parsedTags.error.issues : [];
+      return apiError(
+        issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+
     // Extract and sanitize inputs
     // NOTE: Coordinates accept BOTH `lat`/`lng` (canonical, per MOBILE_API_SCHEMAS.md)
     // AND `latitude`/`longitude` (legacy). Canonical wins when both are present.
     let {
       placeId,
-      name,
-      address,
-      type,
-      rating,
       // Address components
       street,
       number,
       city,
       state,
       zipcode,
-      // Production details
-      productionDate,
-      productionNotes,
-      entryPoint,
-      parking,
-      access,
-      // Indoor/Outdoor
-      indoorOutdoor,
       // Photo data
       isPermanent,
-      // Location details (from iOS Create Location form)
-      details,
       // Location group (optional — links to LocationGroup)
       groupId,
     } = body;
+    const { name, address, type, indoorOutdoor } = fields.data;
 
     // Normalize coordinates: prefer canonical lat/lng, fall back to latitude/longitude
     const latitude: number | undefined =
@@ -199,20 +214,11 @@ export async function POST(request: NextRequest) {
       body.lng !== undefined ? body.lng : body.longitude;
 
     // Sanitize all text inputs (strips HTML, control chars, URLs)
-    name = sanitizeUserInput(name);
-    address = sanitizeUserInput(address);
-    productionNotes = productionNotes
-      ? sanitizeUserInput(productionNotes)
-      : undefined;
-    entryPoint = entryPoint ? sanitizeUserInput(entryPoint) : undefined;
-    parking = parking ? sanitizeUserInput(parking) : undefined;
-    access = access ? sanitizeUserInput(access) : undefined;
     street = street ? sanitizeUserInput(street) : undefined;
     number = number ? sanitizeUserInput(number) : undefined;
     city = city ? sanitizeUserInput(city) : undefined;
     state = state ? sanitizeUserInput(state) : undefined;
     zipcode = zipcode ? sanitizeUserInput(zipcode) : undefined;
-    details = details ? sanitizeUserInput(details) : undefined;
 
     if (process.env.NODE_ENV !== "production") {
       console.log("[Save Location] Received data:", {
@@ -246,68 +252,12 @@ export async function POST(request: NextRequest) {
       return apiError("Missing required fields", 400, "VALIDATION_ERROR");
     }
 
-    // Validation - Max length checks
-    const { location: locationLimits } = VALIDATION_CONFIG;
-
-    if (name.length > locationLimits.name.max) {
-      console.error(
-        `[Save Location] Name too long: ${name.length} chars (max ${locationLimits.name.max})`,
-      );
-      return apiError(
-        `${locationLimits.name.label} must be ${locationLimits.name.max} characters or less`,
-        400,
-        "VALIDATION_ERROR",
-      );
-    }
-
-    if (address.length > locationLimits.address.max) {
-      console.error(
-        `[Save Location] Address too long: ${address.length} chars (max ${locationLimits.address.max})`,
-      );
-      return apiError(
-        `${locationLimits.address.label} must be ${locationLimits.address.max} characters or less`,
-        400,
-        "VALIDATION_ERROR",
-      );
-    }
-
-    if (productionNotes && productionNotes.length > locationLimits.notes.max) {
-      return apiError(
-        `Production notes must be ${locationLimits.notes.max} characters or less`,
-        400,
-        "VALIDATION_ERROR",
-      );
-    }
-
-    if (details && details.length > 500) {
-      return apiError(
-        "Location details must be 500 characters or less",
-        400,
-        "VALIDATION_ERROR",
-      );
-    }
-
     // Extract UserSave fields from body
-    const { tags, isFavorite, personalRating, color, visibility } = body;
+    const { isFavorite, personalRating, color, visibility } = body;
+    const tags = parsedTags.data;
 
     if (visibility !== undefined && !isLocationVisibility(visibility)) {
       return apiError("Invalid visibility value", 400, "INVALID_VISIBILITY");
-    }
-
-    // Validate tags if provided (before entering transaction)
-    if (tags && Array.isArray(tags)) {
-      if (tags.length > 20) {
-        return apiError("Maximum 20 tags allowed", 400, "VALIDATION_ERROR");
-      }
-      for (const tag of tags) {
-        if (typeof tag !== "string" || tag.length > 25) {
-          return apiError(
-            "Tags must be strings with max 25 characters",
-            400,
-            "VALIDATION_ERROR",
-          );
-        }
-      }
     }
 
     // Validate groupId if provided (must belong to this user)
@@ -388,24 +338,13 @@ export async function POST(request: NextRequest) {
           address,
           lat: latitude,
           lng: longitude,
-          ...(type && { type }),
-          ...(rating !== undefined && rating !== null && { rating }),
+          ...fields.data,
           // Address components
           ...(street && { street }),
           ...(number && { number }),
           ...(city && { city }),
           ...(state && { state }),
           ...(zipcode && { zipcode }),
-          // Production details
-          ...(productionDate && { productionDate: new Date(productionDate) }),
-          ...(productionNotes && { productionNotes }),
-          ...(entryPoint && { entryPoint }),
-          ...(parking && { parking }),
-          ...(access && { access }),
-          // Indoor/Outdoor
-          ...(indoorOutdoor && { indoorOutdoor }),
-          // Location details
-          ...(details && { details }),
           // Metadata
           ...(isPermanent !== undefined && { isPermanent }),
           createdBy: user.id,
@@ -425,7 +364,7 @@ export async function POST(request: NextRequest) {
         data: {
           userId: user.id,
           locationId: location.id,
-          tags: tags ? sanitizeArray(tags) : undefined,
+          tags,
           isFavorite: isFavorite || false,
           personalRating: personalRating || undefined,
           color: color || undefined,
