@@ -36,6 +36,8 @@ interface ImageKitUploaderProps {
   uploadMode?: UploadMode; // 'immediate' (default) or 'deferred' (cache first)
   onCachedPhotosChange?: (cachedPhotos: CachedPhoto[]) => void; // For deferred mode
   onUploadReady?: (uploadFn: () => Promise<UploadedPhotoData[]>) => void; // Expose upload function
+  onProcessingChange?: (processing: boolean) => void;
+  disabled?: boolean;
   onCacheControlsReady?: (controls: {
     removePhoto: (id: string) => void;
     clearCache: () => void;
@@ -61,6 +63,8 @@ export function ImageKitUploader({
   uploadMode = "immediate", // Default to immediate for backward compatibility
   onCachedPhotosChange,
   onUploadReady,
+  onProcessingChange,
+  disabled = false,
   onCacheControlsReady,
 }: ImageKitUploaderProps) {
   const { user } = useAuth();
@@ -85,6 +89,8 @@ export function ImageKitUploader({
   // State for immediate mode
   const [photos, setPhotos] = useState<UploadedPhoto[]>(existingPhotos);
   const [uploading, setUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const processingRef = useRef(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevExistingPhotosRef = useRef<string>(JSON.stringify(existingPhotos));
@@ -108,6 +114,12 @@ export function ImageKitUploader({
       onUploadReady(photoCacheManager.uploadAllToImageKit);
     }
   }, [isDeferred, onUploadReady, photoCacheManager.uploadAllToImageKit]);
+
+  useEffect(() => {
+    if (isDeferred && !processing && !processingRef.current) {
+      onProcessingChange?.(false);
+    }
+  }, [isDeferred, processing, cachedPhotosArray, onProcessingChange]);
 
   useEffect(() => {
     if (isDeferred && onCacheControlsReady) {
@@ -256,7 +268,8 @@ export function ImageKitUploader({
 
   // Handle file selection
   const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || disabled || processingRef.current)
+      return;
 
     const fileArray = Array.from(files);
 
@@ -294,17 +307,25 @@ export function ImageKitUploader({
         photoCacheManager.addPhoto,
       );
 
-      for (const file of validFiles) {
-        try {
-          console.log("[ImageKitUploader] Calling addPhoto for:", file.name);
-          await photoCacheManager.addPhoto(file);
-          console.log("[ImageKitUploader] addPhoto returned for:", file.name);
-        } catch (error) {
-          console.error("[ImageKitUploader] addPhoto threw error:", error);
-          const message =
-            error instanceof Error ? error.message : "Failed to add photo";
-          toast.error(message);
+      processingRef.current = true;
+      setProcessing(true);
+      onProcessingChange?.(true);
+      try {
+        for (const file of validFiles) {
+          try {
+            console.log("[ImageKitUploader] Calling addPhoto for:", file.name);
+            await photoCacheManager.addPhoto(file);
+            console.log("[ImageKitUploader] addPhoto returned for:", file.name);
+          } catch (error) {
+            console.error("[ImageKitUploader] addPhoto threw error:", error);
+            const message =
+              error instanceof Error ? error.message : "Failed to add photo";
+            toast.error(message);
+          }
         }
+      } finally {
+        processingRef.current = false;
+        setProcessing(false);
       }
       // Note: State update is async, actual count will be logged by useEffect
       // Success toast removed - user can see photos displayed in the form
@@ -429,12 +450,17 @@ transition-colors duration-200
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/heic,image/heif,image/tiff,.heic,.heif,.tif,.tiff"
           multiple
-          onChange={(e) => handleFiles(e.target.files)}
+          onChange={(e) => {
+            void handleFiles(e.target.files);
+            e.target.value = "";
+          }}
           className="hidden"
           disabled={
+            disabled ||
             uploading ||
+            processing ||
             (isDeferred
               ? existingPhotoCount + photoCacheManager.cachedPhotos.length >=
                 maxPhotos
@@ -442,7 +468,7 @@ transition-colors duration-200
           }
         />
 
-        {uploading ? (
+        {uploading || processing ? (
           <div className="flex flex-col items-center gap-2">
             <Loader2 className="w-8 h-8 animate-spin text-primary" />
             <p className="text-sm text-muted-foreground">
@@ -489,7 +515,9 @@ transition-colors duration-200
                       type="button"
                       variant="destructive"
                       size="icon"
-                      className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity w-6 h-6"
+                      disabled={disabled || processing}
+                      aria-label={`Remove ${cachedPhoto.originalFilename}`}
+                      className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity w-6 h-6"
                       onClick={() =>
                         photoCacheManager.removePhoto(cachedPhoto.id)
                       }
@@ -507,7 +535,9 @@ transition-colors duration-200
                   <input
                     type="text"
                     placeholder={PLACEHOLDER_TEXT.CAPTION_DEFERRED}
+                    aria-label={`Caption for ${cachedPhoto.originalFilename}`}
                     value={cachedPhoto.caption || ""}
+                    disabled={disabled || processing}
                     onChange={(e) =>
                       photoCacheManager.updateCaption(
                         cachedPhoto.id,
