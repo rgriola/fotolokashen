@@ -164,7 +164,7 @@ describe("direct-upload confirmation", () => {
       fileId: FILE_ID,
       filePath: FILE_PATH,
       fileType: "image",
-      size: 10 * 1024 * 1024 + 1,
+      size: 15 * 1024 * 1024 + 1,
     });
 
     const response = await POST(makeRequest(), makeParams());
@@ -175,7 +175,7 @@ describe("direct-upload confirmation", () => {
 
   it("stops a response that exceeds the scan size limit while streaming", async () => {
     vi.mocked(fetch).mockResolvedValue(
-      new Response(new Uint8Array(10 * 1024 * 1024 + 1)),
+      new Response(new Uint8Array(15 * 1024 * 1024 + 1)),
     );
 
     const response = await POST(makeRequest(), makeParams());
