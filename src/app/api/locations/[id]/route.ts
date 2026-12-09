@@ -77,6 +77,8 @@ export async function GET(
                 id: true,
                 imagekitFilePath: true,
                 isPrimary: true,
+                caption: true,
+                originalFilename: true,
               },
             },
           },
@@ -442,6 +444,14 @@ export async function PATCH(
               })),
               user.id,
             );
+            const selectedPrimary = photosToCreate.findIndex(
+              (photo: { isPrimary?: boolean }) => photo.isPrimary === true,
+            );
+            const primaryIndex = existingPhotos.some((photo: { isPrimary?: boolean }) => photo.isPrimary === true)
+              ? -1
+              : selectedPrimary >= 0
+                ? selectedPrimary
+                : body.photos.length === photosToCreate.length ? 0 : -1;
             await tx.photo.createMany({
               data: photosToCreate.map((photo: any, index: number) => ({
                 locationId: location.id, // Link to user's specific location
@@ -454,8 +464,7 @@ export async function PATCH(
                 mimeType: photo.mimeType,
                 width: photo.width,
                 height: photo.height,
-                isPrimary:
-                  index === 0 && body.photos.length === photosToCreate.length, // Only set primary if all submitted photos are new uniques
+                isPrimary: index === primaryIndex,
                 caption: photo.caption
                   ? sanitizeUserInput(photo.caption)
                   : null,

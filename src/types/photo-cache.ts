@@ -61,7 +61,7 @@ export interface PhotoCacheManagerResult {
   ) => Promise<void>;
   removePhoto: (id: string) => void;
   updateCaption: (id: string, caption: string) => void;
-  setPrimary: (id: string) => void;
+  setPrimary: (id: string | null) => void;
   uploadAllToImageKit: (placeId?: string) => Promise<UploadedPhotoData[]>;
   clearCache: () => void;
   isUploading: boolean;

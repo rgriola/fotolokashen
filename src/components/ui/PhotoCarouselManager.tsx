@@ -33,7 +33,8 @@ interface Photo {
 
 interface PhotoCarouselManagerProps {
   photos: Photo[];
-  onPhotosChange: (photos: Photo[]) => void;
+  onCaptionChange: (index: number, caption: string) => void;
+  onSetPrimary: (index: number) => void;
   onRemovePhoto: (index: number) => void;
   maxPhotos?: number;
   photosToDelete?: number[]; // IDs of photos marked for deletion
@@ -42,7 +43,8 @@ interface PhotoCarouselManagerProps {
 
 export function PhotoCarouselManager({
   photos,
-  onPhotosChange,
+  onCaptionChange,
+  onSetPrimary,
   onRemovePhoto,
   photosToDelete = [],
   locationName,
@@ -54,17 +56,11 @@ export function PhotoCarouselManager({
   const [imageLoadError, setImageLoadError] = useState(false);
 
   const handleSetPrimary = (index: number) => {
-    const newPhotos = photos.map((photo, i) => ({
-      ...photo,
-      isPrimary: i === index,
-    }));
-    onPhotosChange(newPhotos);
+    onSetPrimary(index);
   };
 
   const handleCaptionChange = (index: number, caption: string) => {
-    const newPhotos = [...photos];
-    newPhotos[index] = { ...newPhotos[index], caption };
-    onPhotosChange(newPhotos);
+    onCaptionChange(index, caption);
   };
 
   const goToPrevious = () => {
@@ -166,7 +162,7 @@ export function PhotoCarouselManager({
               e.stopPropagation();
               handleSetPrimary(currentIndex);
             }}
-            disabled={currentPhoto.isPrimary}
+            disabled={currentPhoto.isPrimary || Boolean(isCurrentPhotoMarkedForDeletion)}
             title={currentPhoto.isPrimary ? "Primary Photo" : "Set as Primary"}
           >
             <Star
@@ -286,6 +282,7 @@ export function PhotoCarouselManager({
           <input
             type="text"
             placeholder="Add caption (100 chars max)"
+            aria-label={`Caption for ${currentPhoto.originalFilename}`}
             value={currentPhoto.caption || ""}
             onChange={(e) => handleCaptionChange(currentIndex, e.target.value)}
             maxLength={100}

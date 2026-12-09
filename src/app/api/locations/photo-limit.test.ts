@@ -48,6 +48,7 @@ function requestWithPhotos(count: number, primaryIndex?: number) {
         fileId: `file-${index}`,
         filePath: `/photo-${index}.jpg`,
         isPrimary: primaryIndex === index,
+        caption: `Caption ${index}`,
       })),
     }),
   });
@@ -85,6 +86,16 @@ describe("POST /api/locations photo limit", () => {
     expect(data.map((photo) => photo.isPrimary)).toEqual(
       primaryIndex === 2 ? [false, false, true] : [true, false, false],
     );
+  });
+
+  it("persists each uploaded photo's caption when creating a location", async () => {
+    expect((await POST(requestWithPhotos(3))).status).toBe(201);
+    expect(prisma.photo.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({ imagekitFileId: "file-0", caption: "Caption 0" }),
+        expect.objectContaining({ imagekitFileId: "file-2", caption: "Caption 2" }),
+      ]),
+    });
   });
 
   it("rejects an atomic location save when cleanup has fenced an upload", async () => {

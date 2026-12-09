@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { PhotoCarouselManager } from "@/components/ui/PhotoCarouselManager";
+import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 import { TagInput } from "@/components/locations/TagInput";
 import { UnsavedChangesBanner } from "@/components/locations/UnsavedChangesBanner";
 import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
@@ -127,11 +128,13 @@ export function EditLocationForm({
   const [changes, setChanges] = useState<string[]>([]);
 
   // Deferred photo upload state (new photos staged but not yet uploaded)
-  const [cachedPhotos, setCachedPhotos] = useState<any[]>([]);
+  const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
-  const uploadPhotosRef = useRef<(() => Promise<any[]>) | null>(null);
+  const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(null);
   const cacheControlsRef = useRef<{
     removePhoto: (id: string) => void;
+    updateCaption: (id: string, caption: string) => void;
+    setPrimary: (id: string | null) => void;
     clearCache: () => void;
   } | null>(null);
 
@@ -139,7 +142,7 @@ export function EditLocationForm({
   const [showPhotoDeleteDialog, setShowPhotoDeleteDialog] = useState(false);
   const pendingSubmitRef = useRef<{
     data: EditLocationFormData;
-    uploadedPhotos: any[];
+    uploadedPhotos: UploadedPhotoData[];
   } | null>(null);
   const finalizeInProgressRef = useRef(false);
 
@@ -447,7 +450,7 @@ export function EditLocationForm({
       return;
     }
 
-    let uploadedPhotos: any[] = [];
+    let uploadedPhotos: UploadedPhotoData[] = [];
 
     // If there are cached photos (new uploads), upload them first
     if (cachedPhotos.length > 0 && uploadPhotosRef.current) {
@@ -467,7 +470,7 @@ export function EditLocationForm({
 
         console.log(
           "[EditLocationForm] Photos uploaded successfully:",
-          uploadedPhotos,
+          uploadedPhotos.length,
         );
         toast.success(TOAST.PHOTO.UPLOAD_SUCCESS(uploadedPhotos.length), {
           id: "location-photo-upload",
@@ -497,7 +500,7 @@ export function EditLocationForm({
 
   const finalizeSubmit = async (
     data: EditLocationFormData,
-    uploadedPhotos: any[],
+    uploadedPhotos: UploadedPhotoData[],
   ) => {
     if (finalizeInProgressRef.current) return;
     finalizeInProgressRef.current = true;
@@ -529,7 +532,16 @@ export function EditLocationForm({
       const finalIndoorOutdoor = data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR;
 
       // Combine existing photos with newly uploaded photos
-      const allPhotos = [...photos, ...uploadedPhotos];
+      const hasExistingPrimary = photos.some(
+        (photo) => photo.isPrimary && !photosToDelete.includes(photo.id),
+      );
+      const allPhotos = [
+        ...photos,
+        ...uploadedPhotos.map((photo) => ({
+          ...photo,
+          isPrimary: hasExistingPrimary ? false : photo.isPrimary,
+        })),
+      ];
 
       // Filter out deleted photos from the combined array
       const remainingPhotos = allPhotos.filter(
@@ -605,6 +617,25 @@ export function EditLocationForm({
     }
   };
 
+  const handlePhotoCaptionChange = (index: number, caption: string) => {
+    if (index < photos.length) {
+      setPhotos((previous) =>
+        previous.map((photo, i) => (i === index ? { ...photo, caption } : photo)),
+      );
+    } else {
+      const cached = cachedPhotos[index - photos.length];
+      if (cached) cacheControlsRef.current?.updateCaption(cached.id, caption);
+    }
+  };
+
+  const handleSetPrimaryPhoto = (index: number) => {
+    setPhotos((previous) =>
+      previous.map((photo, i) => ({ ...photo, isPrimary: i === index })),
+    );
+    const cached = cachedPhotos[index - photos.length];
+    cacheControlsRef.current?.setPrimary(cached?.id ?? null);
+  };
+
   // Character count helper using watched value
   const productionNotesCount = watchedProductionNotes?.length || 0;
 
@@ -664,10 +695,20 @@ export function EditLocationForm({
               ...photos,
               ...cachedPhotos.map((cached) => ({
                 ...cached,
+                id: undefined,
+                imagekitFileId: cached.imagekitFileId ?? "",
+                imagekitFilePath: cached.imagekitFilePath ?? "",
+                isPrimary:
+                  cached.isPrimary &&
+                  !photos.some(
+                    (photo) =>
+                      photo.isPrimary && !photosToDelete.includes(photo.id),
+                  ),
                 url: cached.url || cached.preview, // Use preview URL for cached photos
               })),
             ]}
-            onPhotosChange={() => {}} // Not used in edit mode
+            onCaptionChange={handlePhotoCaptionChange}
+            onSetPrimary={handleSetPrimaryPhoto}
             onRemovePhoto={handleRemovePhoto}
             photosToDelete={photosToDelete}
             locationName={location.name}
