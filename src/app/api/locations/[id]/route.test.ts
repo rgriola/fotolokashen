@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PATCH } from "./route";
+import { DELETE, PATCH } from "./route";
 
 vi.mock("@/lib/api-middleware", () => ({
   requireAuth: vi.fn(),
@@ -11,15 +11,27 @@ vi.mock("@/lib/api-middleware", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   default: {
-    location: { findUnique: vi.fn(), update: vi.fn() },
-    userSave: { findFirst: vi.fn() },
-    photo: { findMany: vi.fn(), count: vi.fn(), createMany: vi.fn() },
-    $queryRaw: vi.fn(),
+    location: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    userSave: { findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
+    photo: {
+      findMany: vi.fn(),
+      count: vi.fn(),
+      createMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
+    $queryRaw: vi.fn().mockResolvedValue([{ mediaDeletionPending: false }]),
     $transaction: vi.fn(),
+    stagedPhotoUpload: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      upsert: vi.fn(),
+    },
   },
 }));
 
-vi.mock("@/lib/photo-upload-ownership", () => ({
+vi.mock("@/lib/photo-upload-ownership", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/photo-upload-ownership")>()),
   photoUploadsBelongToUser: vi.fn().mockResolvedValue(true),
 }));
 
@@ -39,7 +51,9 @@ vi.mock("@/lib/storage", () => ({
 }));
 
 import { requireAuth } from "@/lib/api-middleware";
-import { canEditLocation } from "@/lib/permissions";
+import { canDeleteUserSave, canEditLocation } from "@/lib/permissions";
+import { deleteFromImageKit } from "@/lib/storage";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import prisma from "@/lib/prisma";
 
 function makeRequest(body: object) {
@@ -53,10 +67,301 @@ function makeRequest(body: object) {
 describe("PATCH /api/locations/[id] visibility validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(photoUploadsBelongToUser).mockResolvedValue(true);
     vi.mocked(requireAuth).mockResolvedValue({
       authorized: true,
       user: { id: 1 },
     } as never);
+  });
+
+  describe("DELETE /api/locations/[id] last-save deletion", () => {
+    const saved = { id: 7, userId: 1, locationId: 9 };
+    const photo = {
+      id: 8,
+      userId: 1,
+      imagekitFileId: "file-1",
+      imagekitFilePath: "/development/users/1/photos/a.jpg",
+    };
+    const location = {
+      id: 9,
+      createdBy: 1,
+      mediaDeletionPending: true,
+      savedBy: [saved],
+      photos: [photo],
+    };
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.mocked(requireAuth).mockResolvedValue({
+        authorized: true,
+        user: { id: 1 },
+      } as never);
+      vi.mocked(prisma.userSave.findUnique).mockResolvedValue(saved as never);
+      vi.mocked(canDeleteUserSave).mockReturnValue(true);
+      vi.mocked(prisma.location.findUnique).mockResolvedValue(
+        location as never,
+      );
+      vi.mocked(prisma.photo.findFirst).mockResolvedValue(null);
+      vi.mocked(prisma.stagedPhotoUpload.findUnique).mockResolvedValue(null);
+      vi.mocked(prisma.stagedPhotoUpload.upsert).mockReset();
+      vi.mocked(prisma.stagedPhotoUpload.updateMany).mockReset();
+      vi.mocked(prisma.$transaction).mockImplementation(((
+        fn: (tx: unknown) => unknown,
+      ) => fn(prisma)) as never);
+      vi.mocked(deleteFromImageKit).mockResolvedValue({ success: true });
+    });
+
+    it("deletes the last creator's location and unshared media after committing fences", async () => {
+      vi.mocked(deleteFromImageKit).mockImplementationOnce(async () => {
+        expect(prisma.location.update).toHaveBeenCalledWith({
+          where: { id: 9 },
+          data: { mediaDeletionPending: true },
+        });
+        expect(prisma.stagedPhotoUpload.upsert).toHaveBeenCalled();
+        expect(prisma.location.delete).not.toHaveBeenCalled();
+        return { success: true };
+      });
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        deleted: {
+          userSave: true,
+          location: true,
+          photos: 1,
+          imagekitFiles: 1,
+        },
+      });
+      expect(prisma.location.delete).toHaveBeenCalledWith({ where: { id: 9 } });
+    });
+
+    it("preserves storage shared with another location while deleting this location", async () => {
+      vi.mocked(prisma.photo.findFirst).mockResolvedValue({ id: 123 } as never);
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        deleted: { location: true, photos: 1, imagekitFiles: 0 },
+      });
+      expect(deleteFromImageKit).not.toHaveBeenCalled();
+      expect(prisma.stagedPhotoUpload.upsert).not.toHaveBeenCalled();
+    });
+
+    it("deletes a file once when duplicate Photo rows reference it only within this location", async () => {
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({
+        ...location,
+        photos: [photo, { ...photo, id: 11 }],
+      } as never);
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        deleted: { photos: 2, imagekitFiles: 1 },
+      });
+      expect(deleteFromImageKit).toHaveBeenCalledOnce();
+    });
+
+    it("returns 503 without deleting the location/save after storage failure", async () => {
+      vi.mocked(deleteFromImageKit).mockResolvedValue({ success: false });
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "STORAGE_DELETE_FAILED",
+      });
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+      expect(prisma.userSave.delete).not.toHaveBeenCalled();
+      expect(prisma.stagedPhotoUpload.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ lastError: expect.any(String) }),
+        }),
+      );
+    });
+
+    it("refuses unshared blob deletion when uploader ownership is unverifiable", async () => {
+      vi.mocked(photoUploadsBelongToUser).mockResolvedValue(false);
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "PHOTO_OWNERSHIP_UNVERIFIED",
+      });
+      expect(deleteFromImageKit).not.toHaveBeenCalled();
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+    });
+
+    it("recovers a partial storage deletion using persisted fences on retry", async () => {
+      const second = {
+        ...photo,
+        id: 9,
+        imagekitFileId: "file-2",
+        imagekitFilePath: "/development/users/1/photos/b.jpg",
+      };
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({
+        ...location,
+        photos: [photo, second],
+      } as never);
+      const stages = new Map<string, Record<string, unknown>>();
+      vi.mocked(prisma.stagedPhotoUpload.findUnique).mockImplementation(
+        (async ({ where }: { where: { fileId: string } }) =>
+          stages.get(where.fileId) ?? null) as never,
+      );
+      vi.mocked(prisma.stagedPhotoUpload.upsert).mockImplementation((async ({
+        where,
+        create,
+      }: {
+        where: { fileId: string };
+        create: Record<string, unknown>;
+      }) => {
+        const row = { ...create, status: "deleting" };
+        stages.set(where.fileId, row);
+        return row;
+      }) as never);
+      vi.mocked(prisma.stagedPhotoUpload.updateMany).mockImplementation(
+        (async ({
+          where,
+          data,
+        }: {
+          where: { fileId: string };
+          data: Record<string, unknown>;
+        }) => {
+          Object.assign(stages.get(where.fileId)!, data);
+          return { count: 1 };
+        }) as never,
+      );
+      vi.mocked(deleteFromImageKit)
+        .mockResolvedValueOnce({ success: true })
+        .mockResolvedValueOnce({ success: false });
+      expect(
+        (
+          await DELETE(makeRequest({}), {
+            params: Promise.resolve({ id: "7" }),
+          })
+        ).status,
+      ).toBe(503);
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+      vi.mocked(photoUploadsBelongToUser).mockResolvedValue(false);
+      expect(
+        (
+          await DELETE(makeRequest({}), {
+            params: Promise.resolve({ id: "7" }),
+          })
+        ).status,
+      ).toBe(200);
+      expect(photoUploadsBelongToUser).toHaveBeenCalledTimes(2);
+      expect(prisma.location.delete).toHaveBeenCalledOnce();
+    });
+
+    it("only unsaves when another user still saves the location", async () => {
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({
+        ...location,
+        mediaDeletionPending: false,
+        savedBy: [saved, { id: 11, userId: 2 }],
+      } as never);
+      expect(
+        (
+          await DELETE(makeRequest({}), {
+            params: Promise.resolve({ id: "7" }),
+          })
+        ).status,
+      ).toBe(200);
+      expect(prisma.userSave.delete).toHaveBeenCalledWith({
+        where: { id: 7, userId: 1 },
+      });
+
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+      expect(deleteFromImageKit).not.toHaveBeenCalled();
+    });
+
+    it("only unsaves a non-creator's final save", async () => {
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({
+        ...location,
+        createdBy: 2,
+        mediaDeletionPending: false,
+      } as never);
+      const response = await DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        deleted: { location: false },
+      });
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+      expect(deleteFromImageKit).not.toHaveBeenCalled();
+    });
+    it("rejects association into a location already fenced for deletion", async () => {
+      vi.mocked(canEditLocation).mockReturnValue(true);
+      vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+        { mediaDeletionPending: true },
+      ]);
+      const response = await PATCH(
+        makeRequest({
+          photos: [{ imagekitFileId: "file-2", imagekitFilePath: "/b.jpg" }],
+        }),
+        { params: Promise.resolve({ id: "9" }) },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "LOCATION_DELETION_PENDING",
+      });
+      expect(prisma.photo.createMany).not.toHaveBeenCalled();
+    });
+
+    it("blocks a concurrent association while ImageKit deletion is still in flight", async () => {
+      let finishStorage!: (result: { success: boolean }) => void;
+      let signalStorage!: () => void;
+      const storageStarted = new Promise<void>((resolve) => {
+        signalStorage = resolve;
+      });
+      vi.mocked(deleteFromImageKit).mockImplementationOnce(() => {
+        signalStorage();
+        return new Promise((resolve) => {
+          finishStorage = resolve;
+        });
+      });
+      const deletion = DELETE(makeRequest({}), {
+        params: Promise.resolve({ id: "7" }),
+      });
+      await storageStarted;
+      vi.mocked(canEditLocation).mockReturnValue(true);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([
+        { mediaDeletionPending: true },
+      ]);
+      const association = await PATCH(
+        makeRequest({
+          photos: [
+            { imagekitFileId: "new-file", imagekitFilePath: "/new.jpg" },
+          ],
+        }),
+        { params: Promise.resolve({ id: "9" }) },
+      );
+      expect(association.status).toBe(409);
+      expect(prisma.photo.createMany).not.toHaveBeenCalled();
+      expect(prisma.location.delete).not.toHaveBeenCalled();
+      finishStorage({ success: true });
+      expect((await deletion).status).toBe(200);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([
+        { mediaDeletionPending: false },
+      ]);
+    });
+
+    it("does not unsave another user's record", async () => {
+      vi.mocked(canDeleteUserSave).mockReturnValue(false);
+      expect(
+        (
+          await DELETE(makeRequest({}), {
+            params: Promise.resolve({ id: "7" }),
+          })
+        ).status,
+      ).toBe(403);
+      expect(prisma.userSave.delete).not.toHaveBeenCalled();
+    });
   });
 
   it.each(["unknown", "unlisted", "followers", null, { visibility: "public" }])(

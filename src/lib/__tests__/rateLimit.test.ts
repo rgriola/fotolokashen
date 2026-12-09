@@ -62,6 +62,24 @@ describe("rate limiting", () => {
     vi.restoreAllMocks();
   });
 
+  it.each(["PHOTO_UPLOAD", "PHOTO_ASSOCIATION"] as const)(
+    "enforces the approved hourly account and IP budgets for %s",
+    async (preset) => {
+      const { rateLimit, RateLimitPresets } = await loadRateLimitModule({});
+      const config = RateLimitPresets[preset];
+      const accountRequest = new Request("https://example.test", { headers: { "x-real-ip": "192.0.2.1" } });
+      for (let index = 0; index < 150; index++) {
+        expect((await rateLimit(accountRequest, { ...config, identity: "user:1" })).allowed).toBe(true);
+      }
+      expect((await rateLimit(accountRequest, { ...config, identity: "user:1" })).allowed).toBe(false);
+      const sharedIpRequest = new Request("https://example.test", { headers: { "x-real-ip": "192.0.2.2" } });
+      for (let index = 0; index < 300; index++) {
+        expect((await rateLimit(sharedIpRequest, { ...config, identity: `user:${index + 2}` })).allowed).toBe(true);
+      }
+      expect((await rateLimit(sharedIpRequest, { ...config, identity: "user:999" })).allowed).toBe(false);
+    },
+  );
+
   it("enforces both the IP and normalized identity budgets", async () => {
     const { rateLimit } = await loadRateLimitModule({});
     const request = new Request("https://example.test", {

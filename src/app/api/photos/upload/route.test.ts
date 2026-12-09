@@ -39,12 +39,19 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({
-  default: { securityLog: { create: vi.fn() } },
+  default: {
+    securityLog: { create: vi.fn() },
+    stagedPhotoUpload: {
+      create: vi.fn().mockResolvedValue({ id: "intent-1" }),
+      update: vi.fn().mockResolvedValue({}),
+    },
+  },
 }));
 
 import { requireAuth } from "@/lib/api-middleware";
 import { uploadToImageKit } from "@/lib/storage";
 import { scanFile } from "@/lib/virus-scan";
+import prisma from "@/lib/prisma";
 
 function requestWithImage(
   image: Uint8Array<ArrayBuffer>,
@@ -78,6 +85,25 @@ describe("server-mediated photo upload metadata", () => {
       filePath: "/development/users/4/photos/test.jpg",
       url: "https://example.test/test.jpg",
     });
+    vi.mocked(prisma.stagedPhotoUpload.create).mockResolvedValue({ id: "intent-1" } as never);
+    vi.mocked(prisma.stagedPhotoUpload.update).mockResolvedValue({} as never);
+  });
+
+  it("fails closed before contacting storage if staging cannot be persisted", async () => {
+    const source = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).jpeg().toBuffer();
+    vi.mocked(prisma.stagedPhotoUpload.create).mockRejectedValueOnce(new Error("Database unavailable"));
+    expect((await POST(requestWithImage(source, "location"))).status).toBe(500);
+    expect(uploadToImageKit).not.toHaveBeenCalled();
+  });
+
+  it("does not return an upload reference if completion cannot be persisted", async () => {
+    const source = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).jpeg().toBuffer();
+    vi.mocked(prisma.stagedPhotoUpload.update).mockRejectedValueOnce(new Error("Database unavailable"));
+    expect((await POST(requestWithImage(source, "location"))).status).toBe(500);
+    expect(uploadToImageKit).toHaveBeenCalledOnce();
+    expect(vi.mocked(prisma.stagedPhotoUpload.create).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(uploadToImageKit).mock.invocationCallOrder[0],
+    );
   });
 
   it.each(["location", "avatar", "banner"] as const)(
@@ -126,6 +152,13 @@ describe("server-mediated photo upload metadata", () => {
       expect([metadata.width, metadata.height]).toEqual([4, 8]);
       const uploadResponse = await response.json();
       if (uploadType === "location") {
+        expect(prisma.stagedPhotoUpload.update).toHaveBeenCalledWith({
+          where: { id: "intent-1" },
+          data: {
+            fileId: "test-file",
+            filePath: "/development/users/4/photos/test.jpg",
+          },
+        });
         expect(uploadResponse.metadata).toMatchObject({
           hasGPS: true,
           gpsLatitude: 37,
@@ -134,6 +167,7 @@ describe("server-mediated photo upload metadata", () => {
         expect(uploadResponse.upload.url).toBe("https://example.test/signed");
         expect(uploadResponse.signedUrlExpiresAt).not.toBeNull();
       } else {
+        expect(prisma.stagedPhotoUpload.create).not.toHaveBeenCalled();
         expect(uploadResponse.upload.url).toBe("https://example.test/test.jpg");
         expect(uploadResponse.signedUrlExpiresAt).toBeNull();
       }

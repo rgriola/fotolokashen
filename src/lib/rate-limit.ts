@@ -407,6 +407,22 @@ export const RateLimitPresets = {
     keyPrefix: "share-link-management",
   } as RateLimitConfig,
 
+  PHOTO_UPLOAD: {
+    limit: 150,
+    ipLimit: 300,
+    windowMs: 60 * 60 * 1000,
+    keyPrefix: "photos-upload",
+    failClosed: true,
+  } as RateLimitConfig,
+
+  PHOTO_ASSOCIATION: {
+    limit: 150,
+    ipLimit: 300,
+    windowMs: 60 * 60 * 1000,
+    keyPrefix: "photo-record-create",
+    failClosed: true,
+  } as RateLimitConfig,
+
   UPLOAD: {
     limit: 20,
     windowMs: 60 * 60 * 1000,

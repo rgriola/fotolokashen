@@ -6,6 +6,28 @@
  * allowlist specific characters — lets users keep context like %, @, #, $, etc.
  */
 
+function stripTags(input: string): string {
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const start = input.indexOf("<", cursor);
+    if (start === -1) return result + input.slice(cursor);
+
+    if (start + 1 === input.length || input[start + 1] === ">") {
+      result += input.slice(cursor, start + 1);
+      cursor = start + 1;
+      continue;
+    }
+
+    result += input.slice(cursor, start);
+    const end = input.indexOf(">", start + 1);
+    if (end === -1) return result;
+    cursor = end + 1;
+  }
+  return result;
+}
+
 /**
  * Sanitize user text input — strips HTML tags and control characters.
  * Safe for all free-text fields (names, notes, captions, etc.).
@@ -14,8 +36,7 @@
 export function sanitizeUserInput(input: string | null | undefined): string {
   if (!input) return "";
 
-  return input
-    .replace(/<\/?[^>]+(>|$)/g, "") // Strip all HTML tags
+  return stripTags(input)
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "") // Strip control chars (keep \t \n \r)
     .replace(/[\u200B-\u200F\u2028-\u202F\uFEFF]/g, "") // Strip zero-width/invisible chars
     .replace(/https?:\/\/\S+/gi, "") // Strip http:// and https:// URLs
@@ -30,8 +51,7 @@ export function sanitizeUserInput(input: string | null | undefined): string {
 export function sanitizeText(input: string | null | undefined): string {
   if (!input) return "";
 
-  // Strip all HTML tags and trim whitespace using regex
-  return input.replace(/<\/?[^>]+(>|$)/g, "").trim();
+  return stripTags(input).trim();
 }
 
 /**

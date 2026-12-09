@@ -120,6 +120,10 @@ Signed images, including avatars and banners, are a separate rollout phase.
 Do not enable ImageKit's unsigned-request restriction until that phase and the
 required iOS update are complete. Until then, the one-hour ImageKit signatures
 on shared photos are not enforced against requests that remove the signature.
+Staged-upload retention, shared rate limits, atomic saves, and deployment
+requirements are documented in
+[Staged photo cleanup](../deployment/STAGED_PHOTO_CLEANUP.md).
+
 Uploads through `/api/photos/upload` are re-encoded with their orientation
 applied and embedded metadata stripped. Existing files, the profile-specific
 upload routes and the legacy direct-to-CDN path still require separate

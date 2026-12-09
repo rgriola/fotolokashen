@@ -130,6 +130,7 @@ model Location {
   type             String?
   rating           Float?
   createdBy        Int
+  mediaDeletionPending Boolean       @default(false)
   lastModifiedBy   Int?
   lastModifiedAt   DateTime?
   productionDate   DateTime?
@@ -244,6 +245,24 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// Only server-observed uploads enter this ledger; legacy storage is never swept.
+model StagedPhotoUpload {
+  id            String   @id @default(uuid())
+  userId        Int
+  fileId        String?  @unique
+  filePath      String?  @unique
+  uploadName    String?
+  status        String   @default("pending")
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  nextAttemptAt DateTime @default(now())
+  attempts      Int      @default(0)
+  lastError     String?
+
+  @@index([status, expiresAt, nextAttemptAt])
+  @@map("staged_photo_uploads")
 }
 
 model Photo {

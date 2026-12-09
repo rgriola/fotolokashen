@@ -49,6 +49,7 @@ import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
+import { deletePhotoRecord } from "@/lib/photo-delete-client";
 
 const editLocationSchema = z.object({
   id: z.number(),
@@ -97,7 +98,7 @@ interface EditLocationFormProps {
   locationId: number;
   location: Location;
   userSave: UserSave;
-  onSubmit: (data: any) => void;
+  onSubmit: (data: any) => Promise<void>;
   isPending?: boolean;
   showPhotoUpload?: boolean;
   onPhotoUploadToggle?: () => void;
@@ -140,6 +141,7 @@ export function EditLocationForm({
     data: EditLocationFormData;
     uploadedPhotos: any[];
   } | null>(null);
+  const finalizeInProgressRef = useRef(false);
 
   const form = useForm<EditLocationFormData>({
     resolver: zodResolver(editLocationSchema),
@@ -463,65 +465,72 @@ export function EditLocationForm({
     data: EditLocationFormData,
     uploadedPhotos: any[],
   ) => {
-    // Delete marked photos from the server
-    if (photosToDelete.length > 0) {
-      for (const photoId of photosToDelete) {
-        try {
-          const response = await fetch(`/api/photos/${photoId}`, {
-            method: "DELETE",
-            credentials: "include",
-          });
-
-          if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            console.error("Failed to delete photo from server:", errorData);
+    if (finalizeInProgressRef.current) return;
+    finalizeInProgressRef.current = true;
+    try {
+      // Delete marked photos from the server
+      if (photosToDelete.length > 0) {
+        for (const photoId of photosToDelete) {
+          try {
+            await deletePhotoRecord(photoId);
+            setPhotos((previous) =>
+              previous.filter((photo) => photo.id !== photoId),
+            );
+            setPhotosToDelete((previous) =>
+              previous.filter((id) => id !== photoId),
+            );
+          } catch (error) {
+            console.error("Error deleting photo:", error);
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : TOAST.PHOTO.DELETE_FAILED,
+            );
+            return;
           }
-        } catch (error) {
-          console.error("Error deleting photo:", error);
         }
       }
 
-      // Clear the deletion queue after deleting
-      setPhotosToDelete([]);
-    }
+      const finalColor = data.color || TYPE_COLOR_MAP[data.type || ""] || "";
+      const finalIndoorOutdoor = data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR;
 
-    const finalColor = data.color || TYPE_COLOR_MAP[data.type || ""] || "";
-    const finalIndoorOutdoor = data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR;
+      // Combine existing photos with newly uploaded photos
+      const allPhotos = [...photos, ...uploadedPhotos];
 
-    // Combine existing photos with newly uploaded photos
-    const allPhotos = [...photos, ...uploadedPhotos];
+      // Filter out deleted photos from the combined array
+      const remainingPhotos = allPhotos.filter(
+        (photo) => !photo.id || !photosToDelete.includes(photo.id),
+      );
 
-    // Filter out deleted photos from the combined array
-    const remainingPhotos = allPhotos.filter(
-      (photo) => !photo.id || !photosToDelete.includes(photo.id),
-    );
+      const submitData = {
+        id: data.id,
+        name: data.name,
+        type: data.type,
+        indoorOutdoor: finalIndoorOutdoor,
+        productionDate: data.productionDate || undefined,
+        productionNotes: data.productionNotes,
+        entryPoint: data.entryPoint,
+        parking: data.parking,
+        access: data.access,
+        caption: data.caption,
+        tags: tags.length > 0 ? tags : undefined,
+        isFavorite: data.isFavorite,
+        personalRating: data.personalRating,
+        color: finalColor,
+        photos: remainingPhotos.length > 0 ? remainingPhotos : undefined,
+      };
 
-    const submitData = {
-      id: data.id,
-      name: data.name,
-      type: data.type,
-      indoorOutdoor: finalIndoorOutdoor,
-      productionDate: data.productionDate || undefined,
-      productionNotes: data.productionNotes,
-      entryPoint: data.entryPoint,
-      parking: data.parking,
-      access: data.access,
-      caption: data.caption,
-      tags: tags.length > 0 ? tags : undefined,
-      isFavorite: data.isFavorite,
-      personalRating: data.personalRating,
-      color: finalColor,
-      photos: remainingPhotos.length > 0 ? remainingPhotos : undefined,
-    };
+      try {
+        await onSubmit(submitData);
 
-    try {
-      await onSubmit(submitData);
-
-      // Clear photo cache on successful save
-      cacheControlsRef.current?.clearCache();
-    } catch (error) {
-      // Error handling is done by parent, but we keep photos cached
-      console.error("Edit location error:", error);
+        // Clear photo cache on successful save
+        cacheControlsRef.current?.clearCache();
+      } catch (error) {
+        // Error handling is done by parent, but we keep photos cached
+        console.error("Edit location error:", error);
+      }
+    } finally {
+      finalizeInProgressRef.current = false;
     }
   };
 

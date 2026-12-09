@@ -1,5 +1,5 @@
 /** Verifies browser photo upload helpers shared by the web upload forms. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PHOTO_UPLOAD } from "@/lib/constants/upload";
 import { TOAST } from "@/lib/constants/messages";
 import { normalizeUploadMetadata } from "@/lib/photo-exif";
@@ -31,6 +31,37 @@ describe("photoUploadErrorFromResponse", () => {
       new Response("<html>Bad Gateway</html>", { status: 502 }),
     );
     expect(error.message).toBe(TOAST.PHOTO.UPLOAD_SERVER_ERROR(502));
+  });
+
+  it("uses Retry-After to explain when a throttled upload can be retried", async () => {
+    const error = await photoUploadErrorFromResponse(
+      new Response("Too many requests", {
+        status: 429,
+        headers: { "Retry-After": "61" },
+      }),
+    );
+    expect(error.status).toBe(429);
+    expect(error.message).toBe(TOAST.PHOTO.RATE_LIMIT_RETRY(2));
+  });
+
+  it("handles date and invalid Retry-After headers", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const dateError = await photoUploadErrorFromResponse(
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "Thu, 01 Jan 2026 00:01:00 GMT" },
+        }),
+      );
+      expect(dateError.message).toBe(TOAST.PHOTO.RATE_LIMIT_RETRY(1));
+      const invalid = await photoUploadErrorFromResponse(
+        new Response(null, { status: 429, headers: { "Retry-After": "bad" } }),
+      );
+      expect(invalid.message).toBe(TOAST.PHOTO.RATE_LIMITED);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

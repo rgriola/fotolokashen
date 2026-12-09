@@ -1,6 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
+import {
+  photoAssociationErrorMessage,
+  rateLimitRetryMessage,
+} from "@/lib/photo-upload-client";
 import type { Location } from "@/types/location";
 import type { LocationVisibility } from "@/lib/location-visibility";
 
@@ -57,8 +61,16 @@ export function useUpdateLocation() {
       });
 
       if (!response.ok) {
+        if (response.status === 429) {
+          throw new Error(rateLimitRetryMessage(response));
+        }
         const error = await response.json();
-        throw new Error(error.message || "Failed to update location");
+        throw new Error(
+          photoAssociationErrorMessage(error.code) ||
+            error.error ||
+            error.message ||
+            "Failed to update location",
+        );
       }
 
       return response.json();

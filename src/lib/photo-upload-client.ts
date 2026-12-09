@@ -22,12 +22,39 @@ export class PhotoUploadError extends Error {
   }
 }
 
+export function rateLimitRetryMessage(response: Response): string {
+  const retryAfter = response.headers.get("Retry-After")?.trim();
+  let seconds: number | undefined;
+  if (retryAfter && /^\d+$/.test(retryAfter)) {
+    seconds = Number(retryAfter);
+  } else if (retryAfter) {
+    const date = Date.parse(retryAfter);
+    if (Number.isFinite(date)) {
+      seconds = Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+  }
+  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0
+    ? TOAST.PHOTO.RATE_LIMIT_RETRY(Math.ceil(seconds / 60))
+    : TOAST.PHOTO.RATE_LIMITED;
+}
+
+export function photoAssociationErrorMessage(
+  code: unknown,
+): string | undefined {
+  return code === "PHOTO_UPLOAD_UNAVAILABLE" || code === "INVALID_PHOTO_UPLOAD"
+    ? TOAST.PHOTO.UPLOAD_UNAVAILABLE
+    : undefined;
+}
+
 /** Builds a user-facing error from a failed upload response of any body type. */
 export async function photoUploadErrorFromResponse(
   response: Response,
 ): Promise<PhotoUploadError> {
   if (response.status === 413) {
     return new PhotoUploadError(TOAST.PHOTO.TOO_LARGE_TO_UPLOAD, 413);
+  }
+  if (response.status === 429) {
+    return new PhotoUploadError(rateLimitRetryMessage(response), 429);
   }
   try {
     const body: unknown = await response.json();

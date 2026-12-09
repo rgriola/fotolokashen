@@ -268,7 +268,13 @@ export function ImageKitUploader({
 
   // Handle file selection
   const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || disabled || processingRef.current)
+    if (
+      !files ||
+      files.length === 0 ||
+      disabled ||
+      processingRef.current ||
+      photoCacheManager.isUploading
+    )
       return;
 
     const fileArray = Array.from(files);
@@ -461,6 +467,7 @@ transition-colors duration-200
             disabled ||
             uploading ||
             processing ||
+            photoCacheManager.isUploading ||
             (isDeferred
               ? existingPhotoCount + photoCacheManager.cachedPhotos.length >=
                 maxPhotos
@@ -515,7 +522,9 @@ transition-colors duration-200
                       type="button"
                       variant="destructive"
                       size="icon"
-                      disabled={disabled || processing}
+                      disabled={
+                        disabled || processing || photoCacheManager.isUploading
+                      }
                       aria-label={`Remove ${cachedPhoto.originalFilename}`}
                       className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity w-6 h-6"
                       onClick={() =>
@@ -537,7 +546,9 @@ transition-colors duration-200
                     placeholder={PLACEHOLDER_TEXT.CAPTION_DEFERRED}
                     aria-label={`Caption for ${cachedPhoto.originalFilename}`}
                     value={cachedPhoto.caption || ""}
-                    disabled={disabled || processing}
+                    disabled={
+                      disabled || processing || photoCacheManager.isUploading
+                    }
                     onChange={(e) =>
                       photoCacheManager.updateCaption(
                         cachedPhoto.id,

@@ -20,12 +20,15 @@ import {
 import {
   FILE_SIZE_LIMITS,
   FOLDER_PATHS,
-  PHOTO_LIMITS,
   PHOTO_UPLOAD,
 } from "@/lib/constants/upload";
 import prisma from "@/lib/prisma";
 import sharp from "sharp";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import {
+  beginStagedPhotoUpload,
+  completeStagedPhotoUpload,
+} from "@/lib/staged-photo-uploads";
 
 /**
  * POST /api/photos/upload
@@ -46,9 +49,7 @@ export async function POST(request: NextRequest) {
     const user = authResult.user;
 
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.UPLOAD,
-      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
-      keyPrefix: "photos-upload",
+      ...RateLimitPresets.PHOTO_UPLOAD,
       identity: `user:${user.id}`,
     });
     if (limited) return limited;
@@ -299,6 +300,9 @@ export async function POST(request: NextRequest) {
     console.log(
       `[Photo Upload] Uploading to ImageKit: ${uploadFolder}/${fileName}`,
     );
+    const staged = uploadType === "location"
+      ? await beginStagedPhotoUpload(user.id, fileName)
+      : null;
     const uploadResult = await uploadToImageKit({
       file: processedBuffer, // Use processed/compressed buffer
       fileName,
@@ -306,12 +310,20 @@ export async function POST(request: NextRequest) {
       tags: [uploadType, `user-${user.id}`],
     });
 
-    if (!uploadResult.success || !uploadResult.url || !uploadResult.filePath) {
+    if (!uploadResult.success || !uploadResult.url || !uploadResult.filePath || !uploadResult.fileId) {
       console.error(
         `[Photo Upload] ImageKit upload failed:`,
         uploadResult.error,
       );
       return apiError("Failed to upload to CDN", 500, "CDN_ERROR");
+    }
+
+    if (staged) {
+      await completeStagedPhotoUpload(
+        staged.id,
+        uploadResult.fileId,
+        uploadResult.filePath,
+      );
     }
 
     console.log(
@@ -377,7 +389,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("[Photo Upload] Unexpected error:", error);
     return apiError(
-      error instanceof Error ? error.message : "Upload failed",
+      "Upload failed",
       500,
       "UPLOAD_ERROR",
     );

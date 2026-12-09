@@ -2,7 +2,7 @@
  * Photo Cache Manager Hook
  *
  * Manages photos in browser cache before uploading to ImageKit
- * Prevents orphaned photos by only uploading when user saves location
+ * Uploads cached photos when the user saves and reuses successful uploads on retry.
  */
 
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
@@ -24,6 +24,7 @@ import {
   compressPhotoForUpload,
   photoUploadErrorFromResponse,
 } from "@/lib/photo-upload-client";
+import { uploadCachedPhotos } from "@/lib/resumable-photo-upload";
 
 interface UsePhotoCacheManagerOptions {
   maxPhotos?: number;
@@ -42,6 +43,8 @@ export function usePhotoCacheManager(
   const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const completedUploadsRef = useRef(new Map<string, UploadedPhotoData>());
+  const uploadInProgressRef = useRef(false);
 
   // Debug: Log every time cachedPhotos changes
   useEffect(() => {
@@ -275,6 +278,7 @@ export function usePhotoCacheManager(
    * Remove photo from cache
    */
   const removePhoto = useCallback((id: string): void => {
+    completedUploadsRef.current.delete(id);
     setCachedPhotos((prev) => {
       const photoToRemove = prev.find((p) => p.id === id);
       if (photoToRemove) {
@@ -381,8 +385,11 @@ export function usePhotoCacheManager(
       return [];
     }
 
+    if (uploadInProgressRef.current) {
+      throw new Error("Photo upload is already in progress.");
+    }
+    uploadInProgressRef.current = true;
     setIsUploading(true);
-    const uploadedPhotos: UploadedPhotoData[] = [];
 
     try {
       console.log(
@@ -391,76 +398,71 @@ export function usePhotoCacheManager(
         "photos...",
       );
 
-      // Upload each photo
-      for (let i = 0; i < cachedPhotos.length; i++) {
-        const cachedPhoto = cachedPhotos[i];
+      return await uploadCachedPhotos(
+        cachedPhotos,
+        completedUploadsRef.current,
+        uploadPhotoSecurely,
+        {
+          started: (cachedPhoto) => {
+            setCachedPhotos((prev) =>
+              prev.map((p) =>
+                p.id === cachedPhoto.id
+                  ? {
+                      ...p,
+                      uploading: true,
+                      uploadProgress: 0,
+                      error: undefined,
+                    }
+                  : p,
+              ),
+            );
+          },
+          succeeded: (cachedPhoto, uploadedPhoto) => {
+            setCachedPhotos((prev) =>
+              prev.map((p) =>
+                p.id === cachedPhoto.id
+                  ? {
+                      ...p,
+                      uploading: false,
+                      uploadProgress: 100,
+                      imagekitFileId: uploadedPhoto.imagekitFileId,
+                      imagekitFilePath: uploadedPhoto.imagekitFilePath,
+                      url: uploadedPhoto.url,
+                    }
+                  : p,
+              ),
+            );
+          },
+          failed: (cachedPhoto, error) => {
+            console.error(
+              "[PhotoCache] Failed to upload photo:",
+              cachedPhoto.id,
+              error,
+            );
 
-        try {
-          // Update uploading state
-          setCachedPhotos((prev) =>
-            prev.map((p) =>
-              p.id === cachedPhoto.id
-                ? { ...p, uploading: true, uploadProgress: 0 }
-                : p,
-            ),
-          );
-
-          // Upload via secure server endpoint
-          const uploadedPhoto = await uploadPhotoSecurely(cachedPhoto);
-          uploadedPhotos.push(uploadedPhoto);
-
-          // Update success state
-          setCachedPhotos((prev) =>
-            prev.map((p) =>
-              p.id === cachedPhoto.id
-                ? {
-                    ...p,
-                    uploading: false,
-                    uploadProgress: 100,
-                    imagekitFileId: uploadedPhoto.imagekitFileId,
-                    imagekitFilePath: uploadedPhoto.imagekitFilePath,
-                    url: uploadedPhoto.url,
-                  }
-                : p,
-            ),
-          );
-
-          console.log(
-            `[PhotoCache] Uploaded ${i + 1}/${cachedPhotos.length}:`,
-            uploadedPhoto.imagekitFilePath,
-          );
-        } catch (error) {
-          console.error(
-            "[PhotoCache] Failed to upload photo:",
-            cachedPhoto.id,
-            error,
-          );
-
-          // Update error state
-          setCachedPhotos((prev) =>
-            prev.map((p) =>
-              p.id === cachedPhoto.id
-                ? {
-                    ...p,
-                    uploading: false,
-                    error:
-                      error instanceof Error ? error.message : "Upload failed",
-                  }
-                : p,
-            ),
-          );
-
-          throw error; // Stop on first error
-        }
-      }
-
-      console.log("[PhotoCache] All photos uploaded successfully");
-      return uploadedPhotos;
+            setCachedPhotos((prev) =>
+              prev.map((p) =>
+                p.id === cachedPhoto.id
+                  ? {
+                      ...p,
+                      uploading: false,
+                      error:
+                        error instanceof Error
+                          ? error.message
+                          : "Upload failed",
+                    }
+                  : p,
+              ),
+            );
+          },
+        },
+      );
     } catch (error) {
       // Callers own the user-facing toast so only one error is shown.
       console.error("[PhotoCache] Upload failed:", error);
       throw error;
     } finally {
+      uploadInProgressRef.current = false;
       setIsUploading(false);
     }
   }, [cachedPhotos, uploadPhotoSecurely]);
@@ -470,6 +472,7 @@ export function usePhotoCacheManager(
    */
   const clearCache = useCallback((): void => {
     console.log("[PhotoCache] Clearing cache, photos:", cachedPhotos.length);
+    completedUploadsRef.current.clear();
 
     // Revoke all object URLs
     cachedPhotos.forEach((photo) => {
