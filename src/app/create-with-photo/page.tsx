@@ -40,7 +40,7 @@ function CreateWithPhotoPageInner() {
                 Snap & Save
               </h1>
               <p className="text-xs sm:text-sm text-muted-foreground">
-                Upload a photo to create a location
+                Upload photos to create a location
               </p>
             </div>
             <Dialog>
@@ -63,10 +63,15 @@ function CreateWithPhotoPageInner() {
                 </DialogHeader>
                 <div className="space-y-4">
                   <ol className="list-decimal list-inside space-y-2 text-sm text-foreground">
-                    <li>Upload a photo (we'll extract GPS if available)</li>
-                    <li>If no GPS, select the location on the map</li>
+                    <li>
+                      Upload up to 25 photos (we'll use GPS from the first)
+                    </li>
+                    <li>
+                      Change the location or select it on the map if there is no
+                      GPS
+                    </li>
                     <li>Add location details (name, type, notes)</li>
-                    <li>Save to create your location with the photo</li>
+                    <li>Save to create your location with the photos</li>
                   </ol>
                   <div className="p-3 bg-primary/10 dark:bg-primary/10 rounded-lg border border-primary/20 dark:border-primary">
                     <p className="text-xs text-primary dark:text-primary">

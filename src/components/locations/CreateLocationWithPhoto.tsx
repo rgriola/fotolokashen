@@ -4,7 +4,6 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,13 +25,9 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import {
-  Upload,
   Camera,
   MapPin,
   X,
-  AlertCircle,
-  Info,
-  FileText,
   Tag,
   Navigation,
   Loader2,
@@ -47,25 +42,22 @@ import type { LocationData } from "@/lib/maps-utils";
 const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
 
 // Utils and types
-import {
-  extractPhotoGPS,
-  reverseGeocodeGPS,
-  formatGPSCoordinates,
-} from "@/lib/photo-utils";
-import type { PhotoMetadata } from "@/lib/photo-utils";
-import { convertToJpeg, needsConversion } from "@/lib/image-converter";
+import { reverseGeocodeGPS } from "@/lib/photo-utils";
 import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
 import {
   indoorOutdoorSchema,
   DEFAULT_INDOOR_OUTDOOR,
 } from "@/lib/form-constants";
 import { useAuth } from "@/lib/auth-context";
-import { usePhotoCacheManager } from "@/hooks/usePhotoCacheManager";
-import { FILE_SIZE_LIMITS, UPLOAD_SOURCES } from "@/lib/constants/upload";
+import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
+import {
+  firstPhotoCoordinates,
+  locationPhotoPayload,
+} from "@/lib/create-location-photos";
 import { PhotoUploadError } from "@/lib/photo-upload-client";
 import { ERROR_MESSAGES, TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
-import type { UploadedPhotoData } from "@/types/photo-cache";
+import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
 const createLocationSchema = z.object({
   placeId: z.string().min(1, "Place ID is required").max(255),
@@ -139,19 +131,15 @@ export function CreateLocationWithPhoto({
   const availableTypes = getAvailableTypes(isAdmin);
 
   // Photo state
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [originalFilename, setOriginalFilename] = useState<string>("");
-  const [preview, setPreview] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState(false);
-  const [isConverting, setIsConverting] = useState(false);
+  const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [showMetadata, setShowMetadata] = useState(false);
 
   // GPS/Location state
-  const [gpsData, setGpsData] = useState<PhotoMetadata | null>(null);
-  const [gpsSource, setGpsSource] = useState<
-    "exif" | "device" | "manual" | null
-  >(null);
+  const [photoLocation, setPhotoLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [gpsSource, setGpsSource] = useState<"exif" | "manual" | null>(null);
   const [manualLocation, setManualLocation] = useState<{
     lat: number;
     lng: number;
@@ -165,20 +153,15 @@ export function CreateLocationWithPhoto({
 
   // Form state
   const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
 
   // Photo cache manager for deferred upload
-  const photoCacheManager = usePhotoCacheManager();
   const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(
     null,
   );
-
-  // Store upload function reference
-  useEffect(() => {
-    uploadPhotosRef.current = photoCacheManager.uploadAllToImageKit;
-  }, [photoCacheManager.uploadAllToImageKit]);
+  const manualSelectionRef = useRef(false);
+  const manualRequestRef = useRef(0);
 
   // Generate stable placeId
   const fallbackPlaceIdRef = useRef(`photo-${Date.now()}`);
@@ -224,171 +207,108 @@ export function CreateLocationWithPhoto({
     }
   }, [isMapsLoaded]);
 
-  // Cleanup object URL on unmount
-  useEffect(() => {
-    return () => {
-      if (preview) {
-        URL.revokeObjectURL(preview);
-      }
-    };
-  }, [preview]);
-
   // Computed: Is location ready (GPS from photo or manual selection)?
-  const hasLocation = Boolean(
-    (gpsData?.hasGPS && gpsData.lat && gpsData.lng) || manualLocation,
-  );
+  const hasLocation = Boolean(photoLocation || manualLocation);
 
   // Computed: Final coordinates
-  const finalLat = manualLocation?.lat ?? gpsData?.lat ?? 0;
-  const finalLng = manualLocation?.lng ?? gpsData?.lng ?? 0;
+  const finalLat = manualLocation?.lat ?? photoLocation?.lat ?? 0;
+  const finalLng = manualLocation?.lng ?? photoLocation?.lng ?? 0;
 
   // Computed: Is form ready to save?
   const canSave = Boolean(
-    photoFile && hasLocation && form.watch("name") && form.watch("type"),
+    cachedPhotos.length &&
+    !isProcessing &&
+    hasLocation &&
+    form.watch("name") &&
+    form.watch("type"),
   );
 
-  /**
-   * Handle file selection
-   */
-  const handleFileSelect = useCallback(
-    async (file: File) => {
-      // Validate file type
-      if (!file.type.startsWith("image/")) {
-        setError("Please select an image file");
-        return;
-      }
+  const firstPhoto = cachedPhotos[0];
+  const firstPhotoId = firstPhoto?.id;
+  const firstCoordinates = firstPhotoCoordinates(cachedPhotos);
+  const firstLatitude = firstCoordinates?.lat;
+  const firstLongitude = firstCoordinates?.lng;
+  useEffect(() => {
+    if (!firstPhotoId) {
+      manualSelectionRef.current = false;
+      manualRequestRef.current += 1;
+      setManualLocation(null);
+    }
+    if (manualSelectionRef.current) return;
+    let active = true;
+    if (firstLatitude === undefined || firstLongitude === undefined) {
+      setPhotoLocation(null);
+      setGpsSource(null);
+      setAddressData(null);
+      setIsManualLocationMode(Boolean(firstPhotoId));
+      form.setValue("placeId", fallbackPlaceIdRef.current);
+      form.setValue("address", "");
+      form.setValue("street", "");
+      form.setValue("city", "");
+      form.setValue("state", "");
+      form.setValue("zipcode", "");
+      return;
+    }
 
-      // Validate file size
-      const maxBytes = FILE_SIZE_LIMITS.PHOTO * 1024 * 1024;
-      if (file.size > maxBytes) {
-        setError(`File size must be less than ${FILE_SIZE_LIMITS.PHOTO}MB`);
-        return;
-      }
-
-      // Minimum size check (detect fake files)
-      if (file.size < 1024) {
-        setError("File appears to be invalid (too small)");
-        return;
-      }
-
-      setError(null);
-      setIsProcessing(true);
-      setOriginalFilename(file.name);
-
-      try {
-        // Step 1: Extract GPS from ORIGINAL file (before conversion strips EXIF)
-        console.log("📸 Step 1: Extracting metadata from ORIGINAL file...");
-        const metadata = await extractPhotoGPS(file);
-        setGpsData(metadata);
-
-        // Step 2: Convert HEIC/TIFF to JPEG if needed
-        let fileToProcess = file;
-        if (needsConversion(file)) {
-          console.log("🔄 Converting", file.type, "to JPEG...");
-          setIsConverting(true);
-          toast.info(TOAST.PHOTO.CONVERTING(file.name));
-
-          try {
-            const convertedBlob = await convertToJpeg(file);
-            const newFilename = file.name.replace(
-              /\.(heic|heif|tif|tiff)$/i,
-              ".jpg",
-            );
-            fileToProcess = new File([convertedBlob], newFilename, {
-              type: "image/jpeg",
-            });
-            console.log("✅ Conversion complete:", newFilename);
-          } catch (conversionError) {
-            console.error("❌ Conversion failed:", conversionError);
-            toast.error(TOAST.PHOTO.CONVERSION_FAILED);
-            setIsProcessing(false);
-            setIsConverting(false);
-            return;
-          }
-          setIsConverting(false);
-        }
-
-        // Step 3: Create preview
-        const objectUrl = URL.createObjectURL(fileToProcess);
-        setPreview(objectUrl);
-        setPhotoFile(fileToProcess);
-
-        // Step 4: Add to photo cache for deferred upload
-        await photoCacheManager.addPhoto(fileToProcess, { metadata });
-
-        // Step 5: Process GPS data
-        if (metadata.hasGPS && metadata.lat && metadata.lng) {
-          console.log("✅ GPS found in photo EXIF");
-          setGpsSource("exif");
-
-          // Reverse geocode
-          const address = await reverseGeocodeGPS(metadata.lat, metadata.lng);
-          setAddressData(address);
-
-          // Update form with GPS data
-          form.setValue("lat", metadata.lat);
-          form.setValue("lng", metadata.lng);
-          form.setValue(
-            "placeId",
-            address?.placeId || fallbackPlaceIdRef.current,
-          );
+    const lat = firstLatitude;
+    const lng = firstLongitude;
+    setPhotoLocation({ lat, lng });
+    setGpsSource("exif");
+    setIsManualLocationMode(false);
+    form.setValue("lat", lat);
+    form.setValue("lng", lng);
+    form.setValue("placeId", fallbackPlaceIdRef.current);
+    setAddressData(null);
+    form.setValue("street", "");
+    form.setValue("city", "");
+    form.setValue("state", "");
+    form.setValue("zipcode", "");
+    if (!form.getValues("name")) form.setValue("name", "Photo Location");
+    form.setValue(
+      "address",
+      `Location at ${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+    );
+    if (!isMapsLoaded) return;
+    void reverseGeocodeGPS(lat, lng)
+      .then((address) => {
+        if (!active || manualSelectionRef.current) return;
+        setAddressData(address);
+        form.setValue(
+          "placeId",
+          address?.placeId || fallbackPlaceIdRef.current,
+        );
+        if (form.getValues("name") === "Photo Location") {
           form.setValue("name", address?.name || "Photo Location");
-          form.setValue(
-            "address",
-            address?.address ||
-              `Location at ${metadata.lat.toFixed(6)}, ${metadata.lng.toFixed(6)}`,
-          );
-          form.setValue("street", address?.street || "");
-          form.setValue("city", address?.city || "");
-          form.setValue("state", address?.state || "");
-          form.setValue("zipcode", address?.zipcode || "");
-        } else {
-          console.log(
-            "⚠️ No GPS in photo EXIF - enabling manual location mode",
-          );
-          setIsManualLocationMode(true);
-          form.setValue("placeId", fallbackPlaceIdRef.current);
         }
-      } catch (err) {
-        console.error("Error processing photo:", err);
-        setError("Failed to process photo. Please try another image.");
-      } finally {
-        setIsProcessing(false);
-      }
-    },
-    [form, photoCacheManager],
-  );
-
-  /**
-   * Handle drag and drop
-   */
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      const file = e.dataTransfer.files[0];
-      if (file) {
-        handleFileSelect(file);
-      }
-    },
-    [handleFileSelect],
-  );
+        form.setValue(
+          "address",
+          address?.address ||
+            `Location at ${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        );
+        form.setValue("street", address?.street || "");
+        form.setValue("city", address?.city || "");
+        form.setValue("state", address?.state || "");
+        form.setValue("zipcode", address?.zipcode || "");
+      })
+      .catch((error) => {
+        console.error("Failed to reverse geocode photo location:", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [firstPhotoId, firstLatitude, firstLongitude, form, isMapsLoaded]);
 
   /**
    * Handle manual location selection from Places Autocomplete
    */
   const handlePlaceSelected = useCallback(
     async (place: LocationData) => {
+      if (isSaving) return;
+      manualRequestRef.current += 1;
       const coordinates = { lat: place.latitude, lng: place.longitude };
+      manualSelectionRef.current = true;
       setManualLocation(coordinates);
       setGpsSource("manual");
-
-      // Update GPS data
-      setGpsData((prev) => ({
-        ...prev!,
-        hasGPS: true,
-        lat: place.latitude,
-        lng: place.longitude,
-      }));
 
       // Update address data
       const newAddress: AddressData = {
@@ -414,7 +334,7 @@ export function CreateLocationWithPhoto({
       form.setValue("state", place.state || "");
       form.setValue("zipcode", place.zipcode || "");
     },
-    [form],
+    [form, isSaving],
   );
 
   /**
@@ -422,24 +342,31 @@ export function CreateLocationWithPhoto({
    */
   const handleMapClick = useCallback(
     async (e: google.maps.MapMouseEvent) => {
-      if (e.latLng) {
+      if (e.latLng && !isSaving) {
         const lat = e.latLng.lat();
         const lng = e.latLng.lng();
+        const request = ++manualRequestRef.current;
 
+        manualSelectionRef.current = true;
         setManualLocation({ lat, lng });
         setGpsSource("manual");
+        form.setValue("lat", lat);
+        form.setValue("lng", lng);
+        form.setValue("placeId", fallbackPlaceIdRef.current);
+        form.setValue(
+          "address",
+          `Location at ${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        );
+        setAddressData(null);
+        form.setValue("street", "");
+        form.setValue("city", "");
+        form.setValue("state", "");
+        form.setValue("zipcode", "");
 
         // Reverse geocode
         const address = await reverseGeocodeGPS(lat, lng);
+        if (request !== manualRequestRef.current) return;
         setAddressData(address);
-
-        // Update GPS data
-        setGpsData((prev) => ({
-          ...prev!,
-          hasGPS: true,
-          lat,
-          lng,
-        }));
 
         // Update form
         form.setValue("lat", lat);
@@ -460,29 +387,8 @@ export function CreateLocationWithPhoto({
         form.setValue("zipcode", address?.zipcode || "");
       }
     },
-    [form],
+    [form, isSaving],
   );
-
-  /**
-   * Clear photo and reset
-   */
-  const handleClearPhoto = useCallback(() => {
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
-    setPhotoFile(null);
-    setOriginalFilename("");
-    setPreview(null);
-    setPreviewError(false);
-    setGpsData(null);
-    setGpsSource(null);
-    setManualLocation(null);
-    setIsManualLocationMode(false);
-    setAddressData(null);
-    setError(null);
-    photoCacheManager.clearCache();
-    form.reset();
-  }, [preview, form, photoCacheManager]);
 
   /**
    * Handle tag add
@@ -509,7 +415,7 @@ export function CreateLocationWithPhoto({
       return;
     }
 
-    if (!photoFile) {
+    if (cachedPhotos.length === 0 || isProcessing) {
       toast.error(TOAST.PHOTO.UPLOAD_REQUIRED);
       return;
     }
@@ -533,45 +439,8 @@ export function CreateLocationWithPhoto({
         throw new Error("Photo upload failed");
       }
 
-      const uploadedPhoto = uploadedPhotos[0];
-      console.log("[CreateLocationWithPhoto] Photo uploaded:", uploadedPhoto);
-
       // Step 2: Prepare photo data for API
-      const photoData = {
-        fileId: uploadedPhoto.imagekitFileId,
-        filePath: uploadedPhoto.imagekitFilePath,
-        name: uploadedPhoto.originalFilename,
-        size: uploadedPhoto.fileSize,
-        type: uploadedPhoto.mimeType,
-        width: uploadedPhoto.width,
-        height: uploadedPhoto.height,
-        url: uploadedPhoto.url,
-        // GPS/EXIF metadata: browser-extracted values first, then values the
-        // server read from the original file before stripping it.
-        lensMake: uploadedPhoto.lensMake,
-        lensModel: uploadedPhoto.lensModel,
-        exposureMode: uploadedPhoto.exposureMode,
-        whiteBalance: uploadedPhoto.whiteBalance,
-        flash: uploadedPhoto.flash,
-        orientation: uploadedPhoto.orientation,
-        colorSpace: uploadedPhoto.colorSpace,
-        gpsLatitude: gpsData?.hasGPS ? gpsData.lat : uploadedPhoto.gpsLatitude,
-        gpsLongitude: gpsData?.hasGPS
-          ? gpsData.lng
-          : uploadedPhoto.gpsLongitude,
-        gpsAltitude: gpsData?.hasGPS
-          ? gpsData.altitude
-          : uploadedPhoto.gpsAltitude,
-        hasGpsData: Boolean(gpsData?.hasGPS || uploadedPhoto.hasGpsData),
-        cameraMake: gpsData?.camera?.make ?? uploadedPhoto.cameraMake,
-        cameraModel: gpsData?.camera?.model ?? uploadedPhoto.cameraModel,
-        dateTaken: gpsData?.dateTaken ?? uploadedPhoto.dateTaken,
-        iso: gpsData?.iso ?? uploadedPhoto.iso,
-        focalLength: gpsData?.focalLength ?? uploadedPhoto.focalLength,
-        aperture: gpsData?.aperture ?? uploadedPhoto.aperture,
-        shutterSpeed: gpsData?.exposureTime ?? uploadedPhoto.shutterSpeed,
-        uploadSource: UPLOAD_SOURCES.PHOTO_GPS,
-      };
+      const photoData = locationPhotoPayload(uploadedPhotos);
 
       // Step 3: Save location with photo
       const { lat, lng, ...rest } = data;
@@ -580,7 +449,7 @@ export function CreateLocationWithPhoto({
         latitude: lat,
         longitude: lng,
         tags: tags.length > 0 ? tags : undefined,
-        photos: [photoData],
+        photos: photoData,
       };
 
       const response = await fetch("/api/locations", {
@@ -619,176 +488,38 @@ export function CreateLocationWithPhoto({
 
   return (
     <div className="space-y-6">
-      {/* Error Alert */}
-      {error && (
-        <div className="p-4 bg-destructive/10 dark:bg-destructive/10 border border-destructive/20 dark:border-destructive rounded-lg flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="text-sm font-medium text-destructive dark:text-destructive-foreground mb-1">
-              Error
-            </p>
-            <p className="text-sm text-destructive dark:text-destructive">
-              {error}
-            </p>
-          </div>
-          <button
-            onClick={() => setError(null)}
-            className="text-destructive hover:text-destructive"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* Photo Upload Section */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Camera className="w-5 h-5 text-success" />
-            <CardTitle className="text-lg">Photo</CardTitle>
-            {isConverting && (
-              <Badge variant="secondary" className="ml-auto">
-                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                Converting...
-              </Badge>
-            )}
-            {isProcessing && !isConverting && (
-              <Badge variant="secondary" className="ml-auto">
-                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                Extracting GPS...
-              </Badge>
-            )}
+            <CardTitle className="text-lg">Photos</CardTitle>
           </div>
         </CardHeader>
         <CardContent>
-          {!photoFile ? (
-            /* Upload Drop Zone */
-            <label
-              className="flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-lg cursor-pointer hover:border-success hover:bg-success/10/50 dark:hover:bg-success/10 transition-colors"
-              onDrop={handleDrop}
-              onDragOver={(e) => e.preventDefault()}
-            >
-              <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                <Upload className="w-10 h-10 mb-3 text-muted-foreground" />
-                <p className="mb-2 text-sm text-muted-foreground">
-                  <span className="font-semibold">Click to upload</span> or drag
-                  and drop
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  JPEG, HEIC, TIFF up to {FILE_SIZE_LIMITS.PHOTO}MB
-                </p>
-              </div>
-              <input
-                type="file"
-                className="hidden"
-                accept="image/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleFileSelect(file);
-                }}
-              />
-            </label>
-          ) : (
-            /* Photo Preview */
-            <div className="space-y-4">
-              <div className="relative aspect-video rounded-lg overflow-hidden bg-muted">
-                {preview && !previewError && (
-                  <Image
-                    src={preview}
-                    alt="Photo preview"
-                    fill
-                    className="object-contain"
-                    onError={() => setPreviewError(true)}
-                  />
-                )}
-                {previewError && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <Camera className="w-12 h-12 text-muted-foreground" />
-                  </div>
-                )}
-
-                {/* Filename overlay */}
-                <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-sm rounded px-2 py-1">
-                  <p className="text-xs text-white flex items-center gap-1">
-                    <FileText className="w-3 h-3" />
-                    {originalFilename}
-                  </p>
-                </div>
-
-                {/* Clear button */}
-                <button
-                  onClick={handleClearPhoto}
-                  className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 backdrop-blur-sm rounded-full p-1.5 transition-colors"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
-
-                {/* GPS Status Badge */}
-                <div className="absolute bottom-2 left-2">
-                  {gpsSource === "exif" && (
-                    <Badge className="bg-success">
-                      <MapPin className="w-3 h-3 mr-1" />
-                      GPS from photo
-                    </Badge>
-                  )}
-                  {gpsSource === "manual" && (
-                    <Badge className="bg-primary">
-                      <MapPin className="w-3 h-3 mr-1" />
-                      Location selected
-                    </Badge>
-                  )}
-                  {!gpsSource && !isProcessing && (
-                    <Badge
-                      variant="secondary"
-                      className="bg-warning text-white"
-                    >
-                      <AlertCircle className="w-3 h-3 mr-1" />
-                      No GPS - select below
-                    </Badge>
-                  )}
-                </div>
-
-                {/* Metadata toggle */}
-                {gpsData && (
-                  <button
-                    onClick={() => setShowMetadata(!showMetadata)}
-                    className="absolute bottom-2 right-2 bg-black/60 hover:bg-black/80 backdrop-blur-sm rounded-full p-1.5 transition-colors"
-                  >
-                    <Info className="w-4 h-4 text-white" />
-                  </button>
-                )}
-              </div>
-
-              {/* Metadata panel */}
-              {showMetadata && gpsData && (
-                <div className="p-3 bg-muted rounded-lg text-xs space-y-1">
-                  {gpsData.camera?.make && (
-                    <p>
-                      <span className="text-muted-foreground">Camera:</span>{" "}
-                      {gpsData.camera.make} {gpsData.camera.model}
-                    </p>
-                  )}
-                  {gpsData.dateTaken && (
-                    <p>
-                      <span className="text-muted-foreground">Taken:</span>{" "}
-                      {new Date(gpsData.dateTaken).toLocaleString()}
-                    </p>
-                  )}
-                  {gpsData.hasGPS && gpsData.lat && gpsData.lng && (
-                    <p>
-                      <span className="text-muted-foreground">GPS:</span>{" "}
-                      {formatGPSCoordinates(gpsData.lat, gpsData.lng)}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+          <ImageKitUploader
+            uploadMode="deferred"
+            onCachedPhotosChange={setCachedPhotos}
+            onProcessingChange={setIsProcessing}
+            onUploadReady={(uploadFn) => {
+              uploadPhotosRef.current = uploadFn;
+            }}
+            disabled={isSaving}
+          />
+          {firstPhoto && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {gpsSource === "exif"
+                ? "Location from the first photo. You can change it below."
+                : gpsSource === "manual"
+                  ? "Location selected manually."
+                  : "The first photo has no GPS. Select the location below."}
+            </p>
           )}
         </CardContent>
       </Card>
 
       {/* Manual Location Selection (shown when no GPS) */}
-      {photoFile && isManualLocationMode && isMapsLoaded && (
+      {firstPhoto && isManualLocationMode && isMapsLoaded && (
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -809,9 +540,10 @@ export function CreateLocationWithPhoto({
                 mapContainerStyle={{ width: "100%", height: "100%" }}
                 center={
                   manualLocation ||
+                  photoLocation ||
                   userLocation || { lat: 37.7749, lng: -122.4194 }
                 }
-                zoom={manualLocation ? 15 : 11}
+                zoom={manualLocation || photoLocation ? 15 : 11}
                 onClick={handleMapClick}
                 options={{
                   fullscreenControl: true,
@@ -819,9 +551,9 @@ export function CreateLocationWithPhoto({
                   mapTypeControl: false,
                 }}
               >
-                {manualLocation && (
+                {(manualLocation || photoLocation) && (
                   <Marker
-                    position={manualLocation}
+                    position={(manualLocation || photoLocation)!}
                     animation={google.maps.Animation.DROP}
                   />
                 )}
@@ -845,7 +577,7 @@ export function CreateLocationWithPhoto({
       )}
 
       {/* Location Preview Map (when location is set) */}
-      {hasLocation && isMapsLoaded && !isManualLocationMode && (
+      {firstPhoto && hasLocation && isMapsLoaded && !isManualLocationMode && (
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -854,6 +586,14 @@ export function CreateLocationWithPhoto({
             </div>
           </CardHeader>
           <CardContent>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsManualLocationMode(true)}
+            >
+              Change location
+            </Button>
             <div className="h-48 rounded-lg overflow-hidden border">
               <GoogleMap
                 mapContainerStyle={{ width: "100%", height: "100%" }}
@@ -872,7 +612,7 @@ export function CreateLocationWithPhoto({
       )}
 
       {/* Location Details Form */}
-      <Card className={!photoFile ? "opacity-50 pointer-events-none" : ""}>
+      <Card className={!firstPhoto ? "opacity-50 pointer-events-none" : ""}>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Tag className="w-5 h-5 text-success" />
