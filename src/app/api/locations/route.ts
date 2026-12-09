@@ -13,6 +13,7 @@ import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import { associateStagedPhotos, PhotoUploadUnavailableError } from "@/lib/staged-photo-uploads";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import type { PublicUser } from "@/types/user";
@@ -149,14 +150,16 @@ export async function POST(request: NextRequest) {
     }
 
     const user = authResult.user;
+    const body = await request.json();
+    const hasPhotos = Array.isArray(body.photos) && body.photos.length > 0;
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.LENIENT,
-      keyPrefix: "locations-post",
+      ...(hasPhotos ? RateLimitPresets.PHOTO_ASSOCIATION : {
+        ...RateLimitPresets.LENIENT,
+        keyPrefix: "locations-post",
+      }),
       identity: `user:${user.id}`,
     });
     if (limited) return limited;
-
-    const body = await request.json();
 
     // Extract and sanitize inputs
     // NOTE: Coordinates accept BOTH `lat`/`lng` (canonical, per MOBILE_API_SCHEMAS.md)
@@ -472,6 +475,18 @@ export async function POST(request: NextRequest) {
             );
           }
         } else {
+          const selectedPrimary = uniquePhotos.findIndex(
+            (photo: any) => photo.isPrimary === true,
+          );
+          const primaryIndex = selectedPrimary === -1 ? 0 : selectedPrimary;
+          await associateStagedPhotos(
+            tx,
+            uniquePhotos.map((photo: any) => ({
+              fileId: photo.imagekitFileId || photo.fileId,
+              filePath: photo.imagekitFilePath || photo.filePath,
+            })),
+            user.id,
+          );
           await tx.photo.createMany({
             data: uniquePhotos.map((photo: any, index: number) => ({
               locationId: location.id,
@@ -484,7 +499,7 @@ export async function POST(request: NextRequest) {
               mimeType: photo.mimeType || photo.type,
               width: photo.width,
               height: photo.height,
-              isPrimary: index === 0,
+              isPrimary: index === primaryIndex,
               caption: photo.caption || null,
               // GPS/EXIF metadata (validated and sanitized)
               ...photoExifFromRecord(photo),
@@ -505,6 +520,9 @@ export async function POST(request: NextRequest) {
 
     return apiResponse({ userSave }, 201);
   } catch (error: any) {
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     console.error("Error saving location:", error);
     console.error("Error details:", {
       message: error.message,

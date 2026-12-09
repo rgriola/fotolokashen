@@ -9,6 +9,12 @@ import {
 import { FILE_SIZE_LIMITS, FOLDER_PATHS } from "@/lib/constants/upload";
 import { scanFile } from "@/lib/virus-scan";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { lockLocationForPhotoWrite, LocationDeletionPendingError } from "@/lib/location-photo-limit";
+import {
+  associateStagedPhotos,
+  fencePhotoDeletion,
+  PhotoUploadUnavailableError,
+} from "@/lib/staged-photo-uploads";
 
 function isUploaderPhotoPath(filePath: string, userId: number): boolean {
   const folder = `${FOLDER_PATHS.userPhotos(userId)}/`;
@@ -68,10 +74,10 @@ export async function POST(
     if (!authResult.authorized || !authResult.user) {
       return apiError("Authentication required", 401);
     }
+    const user = authResult.user;
 
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.UPLOAD,
-      keyPrefix: "photo-upload-confirm",
+      ...RateLimitPresets.PHOTO_ASSOCIATION,
       identity: `user:${authResult.user.id}`,
     });
     if (limited) return limited;
@@ -170,18 +176,31 @@ export async function POST(
         scanResult.viruses,
       );
 
-      const removed = await prisma.photo.deleteMany({
-        where: {
-          id: photoId,
-          imagekitFileId: "",
-          userId: authResult.user.id,
-          locationId,
-        },
+      await prisma.$transaction(async (tx) => {
+        await lockLocationForPhotoWrite(tx, locationId);
+        const fenced = await fencePhotoDeletion(tx, {
+          fileId: imagekitFileId,
+          filePath: imagekitFilePath,
+          userId: user.id,
+        });
+        if (!fenced) throw new PhotoUploadUnavailableError();
+        const result = await tx.photo.deleteMany({
+          where: {
+            id: photoId,
+            imagekitFileId: "",
+            userId: user.id,
+            locationId,
+          },
+        });
+        if (result.count !== 1) throw new PhotoUploadUnavailableError();
       });
-      if (removed.count === 0) {
-        return apiError("Photo is no longer pending", 409);
-      }
       const deletion = await deleteFromImageKit(imagekitFileId);
+      if (deletion.success) {
+        await prisma.stagedPhotoUpload.updateMany({
+          where: { fileId: imagekitFileId, status: "deleting" },
+          data: { status: "deleted", lastError: null },
+        });
+      }
 
       // Audit trail
       await prisma.securityLog.create({
@@ -223,18 +242,24 @@ export async function POST(
     // ─────────────────────────────────────────────────────────────────────
 
     // Update photo record with ImageKit details
-    const confirmed = await prisma.photo.updateMany({
-      where: {
-        id: photoId,
-        imagekitFileId: "",
-        userId: authResult.user.id,
-        locationId,
-      },
-      data: { imagekitFileId, imagekitFilePath },
+    await prisma.$transaction(async (tx) => {
+      await lockLocationForPhotoWrite(tx, locationId);
+      await associateStagedPhotos(
+        tx,
+        [{ fileId: imagekitFileId, filePath: imagekitFilePath }],
+        user.id,
+      );
+      const result = await tx.photo.updateMany({
+        where: {
+          id: photoId,
+          imagekitFileId: "",
+          userId: user.id,
+          locationId,
+        },
+        data: { imagekitFileId, imagekitFilePath },
+      });
+      if (result.count !== 1) throw new PhotoUploadUnavailableError();
     });
-
-    if (confirmed.count !== 1)
-      return apiError("Photo is no longer pending", 409);
 
     // Return success with photo details
     const response = apiResponse({
@@ -249,6 +274,12 @@ export async function POST(
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
+    if (error instanceof LocationDeletionPendingError) {
+      return apiError(error.message, 409, "LOCATION_DELETION_PENDING");
+    }
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     console.error("Confirm upload error:", error);
     return apiError("Failed to confirm upload", 500);
   }

@@ -1,25 +1,30 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
+import { rateLimitRetryMessage } from "@/lib/photo-upload-client";
 import type { Location } from "@/types/location";
+
+export async function deleteLocationRequest(id: number) {
+  const response = await fetch(`/api/locations/${id}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!response.ok) {
+    if (response.status === 429)
+      throw new Error(rateLimitRetryMessage(response));
+    const error = await response.json();
+    throw new Error(
+      error.error || error.message || TOAST.LOCATION.DELETE_FAILED,
+    );
+  }
+  return response.json();
+}
 
 export function useDeleteLocation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: number) => {
-      const response = await fetch(`/api/locations/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || "Failed to delete location");
-      }
-
-      return response.json();
-    },
+    mutationFn: deleteLocationRequest,
     onMutate: async (id) => {
       // Cancel outgoing refetches
       await queryClient.cancelQueries({ queryKey: ["locations"] });

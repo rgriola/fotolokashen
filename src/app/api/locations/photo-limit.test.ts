@@ -7,6 +7,11 @@ vi.mock("@/lib/prisma", () => ({
     location: { create: vi.fn() },
     userSave: { create: vi.fn() },
     photo: { createMany: vi.fn() },
+    $queryRaw: vi.fn(),
+    stagedPhotoUpload: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+    },
   },
 }));
 vi.mock("@/lib/api-middleware", () => ({
@@ -30,7 +35,7 @@ import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";
 import { POST } from "./route";
 
-function requestWithPhotos(count: number) {
+function requestWithPhotos(count: number, primaryIndex?: number) {
   return new NextRequest("https://example.test/api/locations", {
     method: "POST",
     body: JSON.stringify({
@@ -42,6 +47,7 @@ function requestWithPhotos(count: number) {
       photos: Array.from({ length: count }, (_, index) => ({
         fileId: `file-${index}`,
         filePath: `/photo-${index}.jpg`,
+        isPrimary: primaryIndex === index,
       })),
     }),
   });
@@ -71,5 +77,23 @@ describe("POST /api/locations photo limit", () => {
       code: "PHOTO_LIMIT_EXCEEDED",
     });
     expect(prisma.location.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, 2])("preserves primary selection %s with first-photo fallback", async (primaryIndex) => {
+    expect((await POST(requestWithPhotos(3, primaryIndex))).status).toBe(201);
+    const data = vi.mocked(prisma.photo.createMany).mock.calls[0][0]?.data as unknown as { isPrimary: boolean }[];
+    expect(data.map((photo) => photo.isPrimary)).toEqual(
+      primaryIndex === 2 ? [false, false, true] : [true, false, false],
+    );
+  });
+
+  it("rejects an atomic location save when cleanup has fenced an upload", async () => {
+    vi.mocked(prisma.stagedPhotoUpload.findUnique).mockResolvedValueOnce({
+      userId: 1, filePath: "/photo-0.jpg", status: "deleting",
+    } as never);
+    const response = await POST(requestWithPhotos(1));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PHOTO_UPLOAD_UNAVAILABLE" });
+    expect(prisma.photo.createMany).not.toHaveBeenCalled();
   });
 });

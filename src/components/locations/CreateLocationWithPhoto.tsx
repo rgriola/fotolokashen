@@ -54,7 +54,11 @@ import {
   firstPhotoCoordinates,
   locationPhotoPayload,
 } from "@/lib/create-location-photos";
-import { PhotoUploadError } from "@/lib/photo-upload-client";
+import {
+  PhotoUploadError,
+  photoAssociationErrorMessage,
+  photoUploadErrorFromResponse,
+} from "@/lib/photo-upload-client";
 import { ERROR_MESSAGES, TOAST } from "@/lib/constants/messages";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
@@ -460,9 +464,16 @@ export function CreateLocationWithPhoto({
       });
 
       if (!response.ok) {
+        if (response.status === 429) {
+          throw await photoUploadErrorFromResponse(response);
+        }
         const errorData = await response.json().catch(() => ({}));
         console.error("API Error:", errorData);
-        throw new Error(errorData.error || ERROR_MESSAGES.LOCATION.SAVE_FAILED);
+        throw new Error(
+          photoAssociationErrorMessage(errorData.code) ||
+            errorData.error ||
+            ERROR_MESSAGES.LOCATION.SAVE_FAILED,
+        );
       }
 
       toast.success(TOAST.LOCATION.CREATED_FROM_PHOTO, { id: toastId });

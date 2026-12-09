@@ -2,12 +2,14 @@ import { NextRequest } from "next/server";
 import {
   assertLocationPhotoCapacity,
   LocationPhotoLimitError,
+  LocationDeletionPendingError,
+  lockLocationForPhotoWrite,
 } from "@/lib/location-photo-limit";
 import prisma from "@/lib/prisma";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
 import { sanitizeUserInput, sanitizeArray } from "@/lib/sanitize";
-import { attachSignedPhotoUrls, deleteFromImageKit } from "@/lib/storage";
+import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
   visibilityVersionError,
@@ -18,6 +20,7 @@ import {
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import { associateStagedPhotos, PhotoUploadUnavailableError, deleteSavedLocationWithMedia, LocationMediaDeletionError } from "@/lib/staged-photo-uploads";
 
 /**
  * GET /api/locations/[id]
@@ -127,17 +130,19 @@ export async function PATCH(
     }
 
     const user = authResult.user;
+    const body = await request.json();
+    const hasNewPhotos = Array.isArray(body.photos) && body.photos.some((photo: any) => !photo?.id);
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.SOCIAL,
-      keyPrefix: "location-edit",
+      ...(hasNewPhotos ? RateLimitPresets.PHOTO_ASSOCIATION : {
+        ...RateLimitPresets.SOCIAL,
+        keyPrefix: "location-edit",
+      }),
       identity: `user:${user.id}`,
     });
     if (limited) return limited;
 
     const { id: idParam } = await params;
     const id = parseInt(idParam);
-    const body = await request.json();
-
     if (
       body.visibility !== undefined &&
       !isLocationVisibility(body.visibility)
@@ -235,6 +240,7 @@ export async function PATCH(
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await lockLocationForPhotoWrite(tx, id);
       // All metadata and photos must roll back if the visibility precondition fails.
       await tx.location.update({
         where: { id },
@@ -386,7 +392,7 @@ export async function PATCH(
         // Update existing photos (caption, isPrimary, etc.)
         for (const photo of existingPhotos) {
           await tx.photo.update({
-            where: { id: photo.id },
+            where: { id: photo.id, locationId: location.id, userId: user.id },
             data: {
               caption: photo.caption ? sanitizeUserInput(photo.caption) : null,
               isPrimary: photo.isPrimary || false,
@@ -429,6 +435,14 @@ export async function PATCH(
               tx,
               location.id,
               photosToCreate.length,
+            );
+            await associateStagedPhotos(
+              tx,
+              photosToCreate.map((photo: any) => ({
+                fileId: photo.imagekitFileId,
+                filePath: photo.imagekitFilePath,
+              })),
+              user.id,
             );
             await tx.photo.createMany({
               data: photosToCreate.map((photo: any, index: number) => ({
@@ -496,6 +510,12 @@ export async function PATCH(
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error: any) {
+    if (error instanceof LocationDeletionPendingError) {
+      return apiError(error.message, 409, "LOCATION_DELETION_PENDING");
+    }
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     if (error instanceof LocationPhotoLimitError) {
       return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
     }
@@ -546,17 +566,9 @@ export async function DELETE(
     const { id: idParam } = await params;
     const id = parseInt(idParam);
 
-    // Get the UserSave with full details
+    // This endpoint addresses the caller's UserSave, not the Location ID.
     const userSave = await prisma.userSave.findUnique({
       where: { id },
-      include: {
-        location: {
-          include: {
-            photos: true,
-            savedBy: true,
-          },
-        },
-      },
     });
 
     if (!userSave) {
@@ -568,65 +580,28 @@ export async function DELETE(
       return apiError("Permission denied", 403, "FORBIDDEN");
     }
 
-    // Check if this is the last user saving this location
-    const otherSaves = userSave.location.savedBy.filter(
-      (save) => save.id !== userSave.id,
-    );
-    const isLastSave = otherSaves.length === 0;
-    const isCreator = userSave.location.createdBy === user.id;
-
-    if (process.env.NODE_ENV !== "production") {
-      console.log(
-        `\n📊 Deletion Impact: creator=${isCreator}, lastSave=${isLastSave}, photos=${userSave.location.photos.length}`,
-      );
-    }
-
-    // CASCADE DELETE: If user is creator and it's the last save, delete everything
-    if (isCreator && isLastSave) {
-      // Step 1: Delete photos from storage
-      if (userSave.location.photos.length > 0) {
-        for (const photo of userSave.location.photos) {
-          try {
-            await deleteFromImageKit(photo.imagekitFileId);
-          } catch (error: unknown) {
-            const errorMessage =
-              error instanceof Error ? error.message : "Unknown error";
-            console.error(
-              `Failed to delete photo ${photo.id} from storage: ${errorMessage}`,
-            );
-          }
-        }
-      }
-
-      // Step 2: Delete location (cascade will handle photos in DB and UserSaves)
-      await prisma.location.delete({
-        where: { id: userSave.locationId },
-      });
-    } else {
-      // Just delete the UserSave (keeps Location for other users or non-creators)
-      await prisma.userSave.delete({
-        where: { id },
-      });
-    }
+    const deleted = await deleteSavedLocationWithMedia(id, userSave.locationId, user.id);
 
     if (process.env.NODE_ENV !== "production") {
       console.log("✅ DELETE LOCATION - COMPLETE");
     }
 
     return apiResponse({
-      message:
-        isCreator && isLastSave
-          ? "Location and all associated photos deleted successfully"
-          : "Location removed from your saves",
+      message: deleted.location
+        ? "Location and all associated photos deleted successfully"
+        : "Location removed from your saves",
       deleted: {
         userSave: true,
-        location: isCreator && isLastSave,
-        photos: isCreator && isLastSave ? userSave.location.photos.length : 0,
-        imagekitFiles:
-          isCreator && isLastSave ? userSave.location.photos.length : 0,
+        ...deleted,
       },
     });
   } catch (error: unknown) {
+    if (error instanceof LocationMediaDeletionError) {
+      return apiError(error.message, error.status, error.code);
+    }
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     if (errorMessage === "UNAUTHORIZED") {

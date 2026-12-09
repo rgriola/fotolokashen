@@ -6,8 +6,12 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     location: { findUnique: vi.fn(), findFirst: vi.fn() },
     photo: { create: vi.fn(), count: vi.fn(), findMany: vi.fn() },
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn().mockResolvedValue([{ mediaDeletionPending: false }]),
     $transaction: vi.fn(),
+    stagedPhotoUpload: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+    },
   },
 }));
 
@@ -76,6 +80,7 @@ describe("POST /api/locations/[id]/photos EXIF", () => {
     } as never);
     vi.mocked(prisma.location.findUnique).mockResolvedValue({
       id: 9,
+      createdBy: 4,
       placeId: "place-9",
     } as never);
     vi.mocked(getStorageFileDetails).mockResolvedValue({
@@ -94,6 +99,22 @@ describe("POST /api/locations/[id]/photos EXIF", () => {
       isPrimary: false,
       ...data,
     })) as never);
+  });
+
+  it("rejects association into another user's location", async () => {
+    vi.mocked(prisma.location.findUnique).mockResolvedValue({
+      id: 9, placeId: "place-9", createdBy: 8,
+    } as never);
+    expect((await associate(base)).status).toBe(403);
+    expect(prisma.photo.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a photo after cleanup has claimed its staged upload", async () => {
+    vi.mocked(prisma.stagedPhotoUpload.findUnique).mockResolvedValueOnce({
+      userId: 4, fileId: base.fileId, filePath: base.filePath, status: "deleting",
+    } as never);
+    expect((await associate(base)).status).toBe(409);
+    expect(prisma.photo.create).not.toHaveBeenCalled();
   });
 
   it("saves every EXIF field sent by iOS", async () => {

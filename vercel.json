@@ -2,6 +2,10 @@
   "buildCommand": "npm run build:production",
   "crons": [
     {
+      "path": "/api/cron/staged-photo-cleanup",
+      "schedule": "30 13 * * *"
+    },
+    {
       "path": "/api/cron/account-media-cleanup",
       "schedule": "0 13 * * *"
     },

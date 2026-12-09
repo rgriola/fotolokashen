@@ -6,7 +6,7 @@ export interface PhotoUploadReference {
   filePath: unknown;
 }
 
-function isUploaderPhotoPath(filePath: string, userId: number): boolean {
+export function isUploaderPhotoPath(filePath: string, userId: number): boolean {
   const folder = `${FOLDER_PATHS.userPhotos(userId)}/`;
   if (!filePath.startsWith(folder)) return false;
   const uploadedName = filePath.slice(folder.length);

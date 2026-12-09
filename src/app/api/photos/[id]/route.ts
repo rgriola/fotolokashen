@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { deleteFromImageKit } from "@/lib/storage";
 import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import { fencePhotoDeletion, lockPhotoFile } from "@/lib/staged-photo-uploads";
 
 /**
  * DELETE /api/photos/[id]
@@ -56,16 +58,81 @@ export async function DELETE(
       );
     }
 
-    // Delete from storage (ImageKit CDN today)
-    const deleteResult = await deleteFromImageKit(photo.imagekitFileId);
-    if (!deleteResult.success) {
-      console.error("Error deleting from storage:", deleteResult.error);
-      // Continue with database deletion even if storage deletion fails
+    const existingFence = await prisma.stagedPhotoUpload.findUnique({
+      where: { fileId: photo.imagekitFileId },
+    });
+    const verifiedRetry =
+      existingFence?.status === "deleting" &&
+      existingFence.userId === photo.userId &&
+      existingFence.filePath === photo.imagekitFilePath;
+    if (
+      !photo.userId ||
+      (!verifiedRetry &&
+        !(await photoUploadsBelongToUser(
+          [{ fileId: photo.imagekitFileId, filePath: photo.imagekitFilePath }],
+          photo.userId,
+        )))
+    ) {
+      return apiError(
+        "Unable to verify photo ownership",
+        409,
+        "PHOTO_OWNERSHIP_UNVERIFIED",
+      );
     }
 
-    // Delete from database
-    await prisma.photo.delete({
-      where: { id: photoId },
+    const shouldDeleteStorage = await prisma.$transaction(async (tx) => {
+      await lockPhotoFile(tx, photo.imagekitFileId, photo.imagekitFilePath);
+      const current = await tx.photo.findUnique({ where: { id: photoId } });
+      if (
+        !current ||
+        current.userId !== photo.userId ||
+        current.imagekitFileId !== photo.imagekitFileId ||
+        current.imagekitFilePath !== photo.imagekitFilePath
+      ) {
+        throw new Error("Photo changed during deletion");
+      }
+      const fenced = await fencePhotoDeletion(
+        tx,
+        {
+          fileId: photo.imagekitFileId,
+          filePath: photo.imagekitFilePath,
+          userId: photo.userId!,
+        },
+        photoId,
+      );
+      if (!fenced) await tx.photo.delete({ where: { id: photoId } });
+      return fenced;
+    });
+    if (!shouldDeleteStorage) {
+      return apiResponse({ message: "Photo deleted successfully" });
+    }
+
+    // The durable fence prevents a concurrent save from reusing this file.
+    const deleteResult = await deleteFromImageKit(photo.imagekitFileId);
+    if (!deleteResult.success) {
+      await prisma.stagedPhotoUpload.updateMany({
+        where: { fileId: photo.imagekitFileId, status: "deleting" },
+        data: { lastError: "Explicit photo deletion failed; retry required" },
+      });
+      return apiError(
+        "Storage deletion failed; retry photo deletion",
+        503,
+        "STORAGE_DELETE_FAILED",
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.photo.deleteMany({
+        where: {
+          id: photoId,
+          imagekitFileId: photo.imagekitFileId,
+          userId: photo.userId,
+        },
+      });
+      await tx.stagedPhotoUpload.updateMany({
+        where: { fileId: photo.imagekitFileId, status: "deleting" },
+        data: { status: "deleted", lastError: null },
+      });
     });
 
     return apiResponse({ message: "Photo deleted successfully" });

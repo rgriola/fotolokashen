@@ -38,7 +38,7 @@ export function EditLocationPanel({
     onSavingChange?.(updateLocation.isPending);
   }, [updateLocation.isPending, onSavingChange]);
 
-  const handleSubmit = (data: any) => {
+  const handleSubmit = async (data: any) => {
     console.log("[EditLocationPanel] Updating location:", data);
 
     // Merge isFavorite and indoorOutdoor from header with form data
@@ -48,11 +48,8 @@ export function EditLocationPanel({
       indoorOutdoor: indoorOutdoor ?? data.indoorOutdoor,
     };
 
-    updateLocation.mutate(updateData, {
-      onSuccess: () => {
-        onSuccess?.();
-      },
-    });
+    await updateLocation.mutateAsync(updateData);
+    onSuccess?.();
   };
 
   return (

@@ -73,8 +73,14 @@ export const TOAST = {
   PHOTO: {
     UPLOADED: "Photo uploaded successfully!",
     DELETED: "Photo deleted successfully!",
+    DELETE_FAILED: "Failed to delete photo. Please try again.",
     UPLOAD_FAILED: "Failed to upload photos",
+    UPLOAD_UNAVAILABLE:
+      "One or more uploaded photos are no longer available. Remove and add them again.",
     TOO_LARGE_TO_UPLOAD: "Photo is too large to upload. Try a smaller photo.",
+    RATE_LIMITED: "Too many requests. Please try again later.",
+    RATE_LIMIT_RETRY: (minutes: number) =>
+      `Too many requests. Please try again in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
     UPLOAD_SERVER_ERROR: (status: number) =>
       `Photo upload failed (error ${status}). Please try again.`,
     UPLOAD_REQUIRED: "Please upload a photo",

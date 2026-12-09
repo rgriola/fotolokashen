@@ -21,17 +21,14 @@ export function SaveLocationPanel({
   const saveLocation = useSaveLocation();
   const formDataRef = useRef<any>(null);
 
-  const handleSubmit = (data: any) => {
+  const handleSubmit = async (data: any) => {
     // Store for quick save
     formDataRef.current = data;
 
     console.log("[SaveLocationPanel] Submitting data:", data);
 
-    saveLocation.mutate(data, {
-      onSuccess: () => {
-        onSuccess?.();
-      },
-    });
+    await saveLocation.mutateAsync(data);
+    onSuccess?.();
   };
 
   const handleQuickSave = () => {

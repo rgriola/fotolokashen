@@ -17,6 +17,15 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(),
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
+    stagedPhotoUpload: {
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     securityLog: { create: vi.fn() },
   },
@@ -82,6 +91,12 @@ function makeParams() {
 describe("direct-upload confirmation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ mediaDeletionPending: false }]);
+    vi.mocked(prisma.$transaction).mockImplementation(((
+      fn: (tx: unknown) => unknown,
+    ) => fn(prisma)) as never);
+    vi.mocked(prisma.stagedPhotoUpload.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.photo.findFirst).mockResolvedValue(null);
     vi.mocked(requireAuth).mockResolvedValue({
       authorized: true,
       user: { id: 4 },
@@ -225,11 +240,24 @@ describe("direct-upload confirmation", () => {
       isInfected: true,
       scannerAvailable: true,
     });
+
     vi.mocked(prisma.photo.deleteMany).mockResolvedValue({ count: 0 });
 
     const response = await POST(makeRequest(), makeParams());
 
     expect(response.status).toBe(409);
+    expect(deleteFromImageKit).not.toHaveBeenCalled();
+  });
+
+  it("never deletes a blocked upload already referenced by another photo", async () => {
+    vi.mocked(scanFile).mockResolvedValue({
+      isInfected: true,
+      scannerAvailable: true,
+    });
+    vi.mocked(prisma.photo.findFirst).mockResolvedValue({ id: 123 } as never);
+    const response = await POST(makeRequest(), makeParams());
+    expect(response.status).toBe(409);
+    expect(prisma.photo.deleteMany).not.toHaveBeenCalled();
     expect(deleteFromImageKit).not.toHaveBeenCalled();
   });
 

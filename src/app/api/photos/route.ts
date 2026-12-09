@@ -8,8 +8,9 @@ import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import {
   assertLocationPhotoCapacity,
   LocationPhotoLimitError,
+  LocationDeletionPendingError,
 } from "@/lib/location-photo-limit";
-import { PHOTO_LIMITS } from "@/lib/constants/upload";
+import { associateStagedPhotos, PhotoUploadUnavailableError } from "@/lib/staged-photo-uploads";
 
 /**
  * GET /api/photos?locationId=xxx
@@ -90,8 +91,7 @@ export async function POST(request: NextRequest) {
 
     const user = authResult.user;
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.UPLOAD,
-      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
+      ...RateLimitPresets.PHOTO_ASSOCIATION,
       identity: `user:${user.id}`,
       keyPrefix: "photo-record-create",
     });
@@ -146,6 +146,7 @@ export async function POST(request: NextRequest) {
     // Create photo record linked to user's specific location
     const photo = await prisma.$transaction(async (tx) => {
       await assertLocationPhotoCapacity(tx, locationId, 1);
+      await associateStagedPhotos(tx, [{ fileId: imagekitFileId, filePath: imagekitFilePath }], user.id);
       return tx.photo.create({
         data: {
           locationId,
@@ -169,6 +170,12 @@ export async function POST(request: NextRequest) {
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error: any) {
+    if (error instanceof LocationDeletionPendingError) {
+      return apiError(error.message, 409, "LOCATION_DELETION_PENDING");
+    }
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     if (error instanceof LocationPhotoLimitError) {
       return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
     }

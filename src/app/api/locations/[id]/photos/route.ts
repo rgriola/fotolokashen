@@ -11,9 +11,11 @@ import { visibleLocationSaves } from "@/lib/location-visibility";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
+import { associateStagedPhotos, PhotoUploadUnavailableError } from "@/lib/staged-photo-uploads";
 import {
   assertLocationPhotoCapacity,
   LocationPhotoLimitError,
+  LocationDeletionPendingError,
 } from "@/lib/location-photo-limit";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 
@@ -153,8 +155,7 @@ export async function POST(
     const user = authResult.user;
 
     const limited = await enforceRateLimit(request, {
-      ...RateLimitPresets.UPLOAD,
-      limit: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION * 2,
+      ...RateLimitPresets.PHOTO_ASSOCIATION,
       keyPrefix: "photo-record-create",
       identity: `user:${user.id}`,
     });
@@ -177,6 +178,9 @@ export async function POST(
 
     // Parse request body
     const body = await request.json();
+    if (location.createdBy !== user.id && !user.isAdmin) {
+      return apiError("Only the location owner can add photos", 403, "FORBIDDEN");
+    }
     const { fileId, filePath, url, width, height, caption } = body;
     const exif = photoExifFromRecord(body);
 
@@ -192,6 +196,7 @@ export async function POST(
     // Create photo record
     const photo = await prisma.$transaction(async (tx) => {
       await assertLocationPhotoCapacity(tx, locationId, 1);
+      await associateStagedPhotos(tx, [{ fileId, filePath }], user.id);
       return tx.photo.create({
         data: {
           locationId,
@@ -228,6 +233,12 @@ export async function POST(
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
+    if (error instanceof LocationDeletionPendingError) {
+      return apiError(error.message, 409, "LOCATION_DELETION_PENDING");
+    }
+    if (error instanceof PhotoUploadUnavailableError) {
+      return apiError(error.message, 409, "PHOTO_UPLOAD_UNAVAILABLE");
+    }
     if (error instanceof LocationPhotoLimitError) {
       return apiError(error.message, 400, "PHOTO_LIMIT_EXCEEDED");
     }
