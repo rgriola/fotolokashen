@@ -58,8 +58,8 @@ describe("validateAndScanUpload", () => {
   });
 
   it("returns error for oversized file", async () => {
-    // Create a file bigger than avatar limit (5MB)
-    const file = createMockFile("big.jpg", 6 * 1024 * 1024, "image/jpeg");
+    // One byte over the 10 MB avatar limit.
+    const file = createMockFile("big.jpg", 10 * 1024 * 1024 + 1, "image/jpeg");
     const formData = new FormData();
     formData.set("photo", file);
     formData.set("uploadType", "avatar");
