@@ -117,7 +117,6 @@ export function SaveLocationForm({
     console.log(
       "[SaveLocationForm] Cached photos changed:",
       cachedPhotos.length,
-      cachedPhotos,
     );
   }, [cachedPhotos]);
 
@@ -217,7 +216,7 @@ export function SaveLocationForm({
 
         console.log(
           "[SaveLocationForm] Photos uploaded successfully:",
-          uploadedPhotos,
+          uploadedPhotos.length,
         );
         toast.success(TOAST.PHOTO.UPLOAD_SUCCESS(uploadedPhotos.length), {
           id: "location-photo-upload",

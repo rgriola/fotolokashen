@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE, PATCH } from "./route";
+import { DELETE, GET, PATCH } from "./route";
 
 vi.mock("@/lib/api-middleware", () => ({
   requireAuth: vi.fn(),
@@ -17,6 +17,7 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       count: vi.fn(),
       createMany: vi.fn(),
+      update: vi.fn(),
       findFirst: vi.fn(),
     },
     $queryRaw: vi.fn().mockResolvedValue([{ mediaDeletionPending: false }]),
@@ -46,7 +47,7 @@ vi.mock("@/lib/sanitize", () => ({
 }));
 
 vi.mock("@/lib/storage", () => ({
-  attachSignedPhotoUrls: vi.fn(),
+  attachSignedPhotoUrls: vi.fn((photo) => photo),
   deleteFromImageKit: vi.fn(),
 }));
 
@@ -429,5 +430,88 @@ describe("PATCH /api/locations/[id] visibility validation", () => {
       code: "PHOTO_LIMIT_EXCEEDED",
     });
     expect(prisma.photo.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves captions for existing and newly added photos and honors the selected primary", async () => {
+    vi.mocked(prisma.location.findUnique).mockResolvedValue({
+      id: 1,
+      placeId: "place-1",
+    } as never);
+    vi.mocked(canEditLocation).mockReturnValue(true);
+    vi.mocked(prisma.$transaction).mockImplementation(((
+      fn: (tx: unknown) => unknown,
+    ) => fn(prisma)) as never);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.photo.count).mockResolvedValue(1);
+
+    const response = await PATCH(
+      makeRequest({
+        photos: [
+          { id: 10, caption: "Edited caption", isPrimary: false },
+          {
+            imagekitFileId: "file-new",
+            imagekitFilePath: "/new.jpg",
+            caption: "New caption",
+            isPrimary: true,
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: "1" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(prisma.photo.update).toHaveBeenCalledWith({
+      where: { id: 10, locationId: 1, userId: 1 },
+      data: { caption: "Edited caption", isPrimary: false },
+    });
+    expect(prisma.photo.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ caption: "New caption", isPrimary: true })],
+    });
+
+    expect(
+      (
+        await PATCH(
+          makeRequest({ photos: [{ id: 10, caption: "", isPrimary: true }] }),
+          { params: Promise.resolve({ id: "1" }) },
+        )
+      ).status,
+    ).toBe(200);
+    expect(prisma.photo.update).toHaveBeenLastCalledWith({
+      where: { id: 10, locationId: 1, userId: 1 },
+      data: { caption: null, isPrimary: true },
+    });
+  });
+
+  it("returns saved photo captions when retrieving a location", async () => {
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+      id: 7,
+      userId: 1,
+      location: {
+        photos: [{ id: 10, imagekitFilePath: "/photo.jpg", caption: "Saved caption" }],
+      },
+    } as never);
+
+    const response = await GET(
+      new Request("https://example.com/api/locations/7") as import("next/server").NextRequest,
+      { params: Promise.resolve({ id: "7" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(prisma.userSave.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          location: expect.objectContaining({
+            include: expect.objectContaining({
+              photos: expect.objectContaining({
+                select: expect.objectContaining({ caption: true }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(await response.json()).toMatchObject({
+      userSave: { location: { photos: [{ caption: "Saved caption" }] } },
+    });
   });
 });

@@ -40,6 +40,8 @@ interface ImageKitUploaderProps {
   disabled?: boolean;
   onCacheControlsReady?: (controls: {
     removePhoto: (id: string) => void;
+    updateCaption: (id: string, caption: string) => void;
+    setPrimary: (id: string | null) => void;
     clearCache: () => void;
   }) => void;
 }
@@ -101,7 +103,6 @@ export function ImageKitUploader({
       console.log(
         "[ImageKitUploader] Exposing cached photos:",
         cachedPhotosArray.length,
-        cachedPhotosArray,
       );
       onCachedPhotosChange?.(cachedPhotosArray);
     }
@@ -125,6 +126,8 @@ export function ImageKitUploader({
     if (isDeferred && onCacheControlsReady) {
       onCacheControlsReady({
         removePhoto: photoCacheManager.removePhoto,
+        updateCaption: photoCacheManager.updateCaption,
+        setPrimary: photoCacheManager.setPrimary,
         clearCache: photoCacheManager.clearCache,
       });
     }
@@ -132,6 +135,8 @@ export function ImageKitUploader({
     isDeferred,
     onCacheControlsReady,
     photoCacheManager.removePhoto,
+    photoCacheManager.updateCaption,
+    photoCacheManager.setPrimary,
     photoCacheManager.clearCache,
   ]);
 
@@ -307,7 +312,6 @@ export function ImageKitUploader({
         "[ImageKitUploader] DEFERRED MODE - Adding photos to cache:",
         validFiles.length,
       );
-      console.log("[ImageKitUploader] photoCacheManager:", photoCacheManager);
       console.log(
         "[ImageKitUploader] photoCacheManager.addPhoto:",
         photoCacheManager.addPhoto,

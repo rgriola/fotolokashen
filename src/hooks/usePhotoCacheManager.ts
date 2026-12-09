@@ -51,7 +51,6 @@ export function usePhotoCacheManager(
     console.log(
       "[PhotoCacheManager Hook] cachedPhotos state changed:",
       cachedPhotos.length,
-      cachedPhotos,
     );
   }, [cachedPhotos]);
 
@@ -311,7 +310,7 @@ export function usePhotoCacheManager(
   /**
    * Set photo as primary
    */
-  const setPrimary = useCallback((id: string): void => {
+  const setPrimary = useCallback((id: string | null): void => {
     setCachedPhotos((prev) =>
       prev.map((photo) => ({
         ...photo,
