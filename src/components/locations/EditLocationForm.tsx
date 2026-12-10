@@ -1,28 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  MapPin,
-  X,
-  Map,
-  Camera,
-  Navigation,
-  AlertTriangle,
-} from "lucide-react";
+import { Map, Camera, AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -36,64 +18,21 @@ import {
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { PhotoCarouselManager } from "@/components/ui/PhotoCarouselManager";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
-import { TagInput } from "@/components/locations/TagInput";
 import { UnsavedChangesBanner } from "@/components/locations/UnsavedChangesBanner";
-import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
+import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { Location, UserSave } from "@/types/location";
-import { useAuth } from "@/lib/auth-context";
 import Image from "next/image";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
-import { sanitizeUserInput } from "@/lib/sanitize";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import { deletePhotoRecord } from "@/lib/photo-delete-client";
-import { VALIDATION_CONFIG } from "@/lib/validation-config";
 import {
-  locationAdditionalFieldDefaults,
-  locationAdditionalFieldsSchema,
-  locationNotesSchema,
+  editLocationFormDefaults,
+  editLocationFormSchema,
+  type EditLocationFormValues,
 } from "@/lib/location-form-fields";
-import { LocationAdditionalFields } from "@/components/locations/LocationAdditionalFields";
-
-const editLocationSchema = z.object({
-  id: z.number(),
-  name: z
-    .string()
-    .min(1, "Location name is required")
-    .max(50, "Name must be 50 characters or less")
-    .transform(sanitizeUserInput),
-  address: z.string().optional(),
-  type: z.string().min(1, "Type is required"),
-  ...locationAdditionalFieldsSchema.shape,
-
-  // Production details
-  productionDate: z.string().optional(),
-  productionNotes: locationNotesSchema("Production notes"),
-  entryPoint: z
-    .string()
-    .max(200, "Entry point must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-  parking: z
-    .string()
-    .max(200, "Parking info must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-  access: z
-    .string()
-    .max(200, "Access info must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-
-  // User save details
-  caption: z.string().max(200).optional(),
-  isFavorite: z.boolean().optional(),
-  personalRating: z.number().min(0).max(5).optional(),
-  color: z.string().optional(),
-});
-
-type EditLocationFormData = z.infer<typeof editLocationSchema>;
+import { LocationFormFields } from "@/components/locations/LocationFormFields";
 
 interface EditLocationFormProps {
   locationId: number;
@@ -110,17 +49,10 @@ export function EditLocationForm({
   location,
   userSave,
   onSubmit,
+  isPending = false,
   showPhotoUpload = false,
   onPhotoUploadToggle,
 }: EditLocationFormProps) {
-  const { user } = useAuth();
-  // Check if user has admin or staffer role for extended location types
-  const isAdmin =
-    user?.isAdmin === true ||
-    user?.role === "staffer" ||
-    user?.role === "super_admin";
-  const availableTypes = getAvailableTypes(isAdmin);
-
   const [tags, setTags] = useState<string[]>(userSave.tags || []);
   const [photos, setPhotos] = useState<any[]>([]);
   const [photosToDelete, setPhotosToDelete] = useState<number[]>([]);
@@ -130,7 +62,9 @@ export function EditLocationForm({
   // Deferred photo upload state (new photos staged but not yet uploaded)
   const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
-  const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(null);
+  const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(
+    null,
+  );
   const cacheControlsRef = useRef<{
     removePhoto: (id: string) => void;
     updateCaption: (id: string, caption: string) => void;
@@ -141,38 +75,16 @@ export function EditLocationForm({
   // Photo delete confirmation dialog state
   const [showPhotoDeleteDialog, setShowPhotoDeleteDialog] = useState(false);
   const pendingSubmitRef = useRef<{
-    data: EditLocationFormData;
+    data: EditLocationFormValues;
     uploadedPhotos: UploadedPhotoData[];
   } | null>(null);
   const finalizeInProgressRef = useRef(false);
 
-  const form = useForm<EditLocationFormData>({
-    resolver: zodResolver(editLocationSchema),
-    defaultValues: {
-      id: locationId,
-      name: location.name,
-      address: location.address || "",
-      type: location.type || "",
-      indoorOutdoor:
-        (location.indoorOutdoor as "indoor" | "outdoor" | "both") ||
-        DEFAULT_INDOOR_OUTDOOR,
-      productionDate: location.productionDate
-        ? (() => {
-            const d = new Date(location.productionDate);
-            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-          })()
-        : "",
-      productionNotes: location.productionNotes || "",
-      entryPoint: location.entryPoint || "",
-      parking: location.parking || "",
-      access: location.access || "",
-      caption: userSave.caption || "",
-      isFavorite: userSave.isFavorite || false,
-      personalRating: userSave.personalRating || 0,
-      color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
-      ...locationAdditionalFieldDefaults(location),
-    },
+  const form = useForm<EditLocationFormValues>({
+    resolver: zodResolver(editLocationFormSchema),
+    defaultValues: editLocationFormDefaults(locationId, location, userSave),
   });
+  const busy = isPending || isUploadingPhotos || form.formState.isSubmitting;
 
   // Watch form values using useWatch to avoid infinite loops
   const watchedName = useWatch({ control: form.control, name: "name" });
@@ -238,30 +150,7 @@ export function EditLocationForm({
     setPhotos(newPhotos);
     setTags(userSave.tags || []);
 
-    form.reset({
-      id: locationId,
-      name: location.name,
-      address: location.address || "",
-      type: location.type || "",
-      indoorOutdoor:
-        (location.indoorOutdoor as "indoor" | "outdoor" | "both") ||
-        DEFAULT_INDOOR_OUTDOOR,
-      productionDate: location.productionDate
-        ? (() => {
-            const d = new Date(location.productionDate);
-            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-          })()
-        : "",
-      productionNotes: location.productionNotes || "",
-      entryPoint: location.entryPoint || "",
-      parking: location.parking || "",
-      access: location.access || "",
-      caption: userSave.caption || "",
-      isFavorite: userSave.isFavorite || false,
-      personalRating: userSave.personalRating || 0,
-      color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
-      ...locationAdditionalFieldDefaults(location),
-    });
+    form.reset(editLocationFormDefaults(locationId, location, userSave));
   }, [locationId, location, userSave, form]);
 
   // Track changes for unsaved changes banner
@@ -285,9 +174,6 @@ export function EditLocationForm({
     }
     if (dirtyFields.caption) {
       changedFields.push("Caption updated");
-    }
-    if (dirtyFields.productionDate) {
-      changedFields.push("Production date updated");
     }
     if (dirtyFields.productionDate) {
       changedFields.push("Production date updated");
@@ -388,30 +274,7 @@ export function EditLocationForm({
 
   const handleDiscard = () => {
     // Reset form to original values
-    form.reset({
-      id: locationId,
-      name: location.name,
-      address: location.address || "",
-      type: location.type || "",
-      indoorOutdoor:
-        (location.indoorOutdoor as "indoor" | "outdoor" | "both") ||
-        DEFAULT_INDOOR_OUTDOOR,
-      productionNotes: location.productionNotes || "",
-      entryPoint: location.entryPoint || "",
-      parking: location.parking || "",
-      access: location.access || "",
-      productionDate: location.productionDate
-        ? (() => {
-            const d = new Date(location.productionDate);
-            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-          })()
-        : "",
-      caption: userSave.caption || "",
-      isFavorite: userSave.isFavorite || false,
-      personalRating: userSave.personalRating || 0,
-      color: userSave.color || TYPE_COLOR_MAP[location.type || ""] || "",
-      ...locationAdditionalFieldDefaults(location),
-    });
+    form.reset(editLocationFormDefaults(locationId, location, userSave));
 
     // Reset tags
     setTags(userSave.tags || []);
@@ -440,7 +303,7 @@ export function EditLocationForm({
     setPhotos(originalPhotos);
   };
 
-  const handleSubmit = async (data: EditLocationFormData) => {
+  const handleSubmit = async (data: EditLocationFormValues) => {
     if (
       cachedPhotos.length > 0 &&
       photos.length - photosToDelete.length + cachedPhotos.length >
@@ -499,7 +362,7 @@ export function EditLocationForm({
   };
 
   const finalizeSubmit = async (
-    data: EditLocationFormData,
+    data: EditLocationFormValues,
     uploadedPhotos: UploadedPhotoData[],
   ) => {
     if (finalizeInProgressRef.current) return;
@@ -620,7 +483,9 @@ export function EditLocationForm({
   const handlePhotoCaptionChange = (index: number, caption: string) => {
     if (index < photos.length) {
       setPhotos((previous) =>
-        previous.map((photo, i) => (i === index ? { ...photo, caption } : photo)),
+        previous.map((photo, i) =>
+          i === index ? { ...photo, caption } : photo,
+        ),
       );
     } else {
       const cached = cachedPhotos[index - photos.length];
@@ -636,399 +501,154 @@ export function EditLocationForm({
     cacheControlsRef.current?.setPrimary(cached?.id ?? null);
   };
 
-  // Character count helper using watched value
-  const productionNotesCount = watchedProductionNotes?.length || 0;
-
   return (
-    <form
-      id="edit-location-form"
-      onSubmit={form.handleSubmit(handleSubmit, (errors) => {
-        // Auto-focus the first error field (Location Name or Type)
-        if (errors.name) {
-          form.setFocus("name");
-        } else if (errors.type) {
-          form.setFocus("type");
-        }
-      })}
-      className="space-y-4"
-    >
-      {/* Photo Section */}
-      <div className="space-y-4 pb-2">
-        {/* Photo Upload Toggle Button */}
-        {onPhotoUploadToggle && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={onPhotoUploadToggle}
-            className="bg-success hover:bg-success/90 text-white flex items-center gap-2"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            {showPhotoUpload ? "Photo Upload" : "Add Photos"}
-          </Button>
-        )}
-
-        {/* Photo Upload Section - Reveals beneath button when toggled */}
-        <div className={showPhotoUpload ? "space-y-2" : "hidden"}>
-          {cachedPhotos.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {cachedPhotos.length} photo(s) ready • Will upload when you save
-            </p>
-          )}
-          <ImageKitUploader
-            uploadMode="deferred"
-            onCachedPhotosChange={setCachedPhotos}
-            onUploadReady={(uploadFn) => {
-              uploadPhotosRef.current = uploadFn;
-            }}
-            onCacheControlsReady={(controls) => {
-              cacheControlsRef.current = controls;
-            }}
-            existingPhotoCount={photos.length - photosToDelete.length}
-            showPhotoGrid={false}
-          />
-        </div>
-
-        {/* Photo Carousel (if photos exist) */}
-        {photos.length > 0 || cachedPhotos.length > 0 ? (
-          <PhotoCarouselManager
-            photos={[
-              ...photos,
-              ...cachedPhotos.map((cached) => ({
-                ...cached,
-                id: undefined,
-                imagekitFileId: cached.imagekitFileId ?? "",
-                imagekitFilePath: cached.imagekitFilePath ?? "",
-                isPrimary:
-                  cached.isPrimary &&
-                  !photos.some(
-                    (photo) =>
-                      photo.isPrimary && !photosToDelete.includes(photo.id),
-                  ),
-                url: cached.url || cached.preview, // Use preview URL for cached photos
-              })),
-            ]}
-            onCaptionChange={handlePhotoCaptionChange}
-            onSetPrimary={handleSetPrimaryPhoto}
-            onRemovePhoto={handleRemovePhoto}
-            photosToDelete={photosToDelete}
-            locationName={location.name}
-          />
-        ) : (
-          /* Static Map Preview when no photos */
-          <StaticMapPreview location={location} />
-        )}
-      </div>
-
-      {/* Location Fields */}
-      <div className="space-y-3">
-        <div className="space-y-2">
-          <div>
-            <Label htmlFor="name" className="pb-2">
-              Location Name *
-            </Label>
-            <div className="relative">
-              <Input
-                id="name"
-                {...form.register("name")}
-                placeholder="e.g., Central Park"
-                className={`focus-visible:ring-success focus-visible:ring-2 pr-8 ${
-                  form.formState.errors.name
-                    ? "border-destructive ring-destructive ring-2"
-                    : ""
-                }`}
-              />
-              {form.watch("name") && (
-                <button
-                  type="button"
-                  onClick={() => form.setValue("name", "")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  title="Clear"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-            {form.formState.errors.name && (
-              <p className="text-sm text-destructive mt-1">
-                {form.formState.errors.name.message}
-              </p>
-            )}
-          </div>
-
-          {/* Type and Rating - Side by Side (MOVED UP) */}
-          <div className="grid grid-cols-2 gap-3">
-            {/* Type - Select Dropdown */}
-            <div className="space-y-2">
-              <Label htmlFor="type">Type *</Label>
-              <Select
-                onValueChange={(value) => {
-                  form.setValue("type", value, { shouldDirty: true });
-                  form.setValue("color", TYPE_COLOR_MAP[value] || "", {
-                    shouldDirty: true,
-                  });
-                }}
-                value={form.watch("type") || ""}
+    <FormProvider {...form}>
+      <form
+        id="edit-location-form"
+        onSubmit={form.handleSubmit(handleSubmit, (errors) => {
+          // Auto-focus the first error field (Location Name or Type)
+          if (errors.name) {
+            form.setFocus("name");
+          } else if (errors.type) {
+            form.setFocus("type");
+          }
+        })}
+        className="space-y-4"
+      >
+        <fieldset
+          disabled={busy || showPhotoDeleteDialog}
+          className="min-w-0 space-y-4"
+        >
+          {/* Photo Section */}
+          <div className="space-y-4 pb-2">
+            {/* Photo Upload Toggle Button */}
+            {onPhotoUploadToggle && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onPhotoUploadToggle}
+                className="bg-success hover:bg-success/90 text-white flex items-center gap-2"
               >
-                <SelectTrigger
-                  id="type"
-                  className={`focus:ring-success focus:ring-2 w-full min-w-35 ${
-                    form.formState.errors.type
-                      ? "border-destructive ring-destructive"
-                      : ""
-                  }`}
-                >
-                  <SelectValue placeholder="Required Info" />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableTypes.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      <div className="flex items-center gap-2">
-                        <div
-                          className="w-3 h-3 rounded-full"
-                          style={{ backgroundColor: TYPE_COLOR_MAP[type] }}
-                        />
-                        <span>{type}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {form.formState.errors.type && (
-                <p className="text-xs text-destructive">
-                  {form.formState.errors.type.message}
+                <Camera className="w-3.5 h-3.5" />
+                {showPhotoUpload ? "Photo Upload" : "Add Photos"}
+              </Button>
+            )}
+
+            {/* Photo Upload Section - Reveals beneath button when toggled */}
+            <div className={showPhotoUpload ? "space-y-2" : "hidden"}>
+              {cachedPhotos.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {cachedPhotos.length} photo(s) ready • Will upload when you
+                  save
                 </p>
               )}
-            </div>
-
-            {/* Production Date */}
-            <div className="space-y-2">
-              <Label htmlFor="productionDate">Production Date</Label>
-              <Input
-                id="productionDate"
-                type="date"
-                {...form.register("productionDate")}
-                className="w-full"
+              <ImageKitUploader
+                uploadMode="deferred"
+                disabled={busy || showPhotoDeleteDialog}
+                onCachedPhotosChange={setCachedPhotos}
+                onUploadReady={(uploadFn) => {
+                  uploadPhotosRef.current = uploadFn;
+                }}
+                onCacheControlsReady={(controls) => {
+                  cacheControlsRef.current = controls;
+                }}
+                existingPhotoCount={photos.length - photosToDelete.length}
+                showPhotoGrid={false}
               />
-              <p className="text-xs text-muted-foreground">
-                Date this location was/will be used for filming
-              </p>
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="personalRating">Rating</Label>
-            <Select
-              value={String(watchedPersonalRating ?? 0)}
-              onValueChange={(value) =>
-                form.setValue("personalRating", Number(value), {
-                  shouldDirty: true,
-                })
-              }
-            >
-              <SelectTrigger id="personalRating">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="0">No rating</SelectItem>
-                {[1, 2, 3, 4, 5].map((rating) => (
-                  <SelectItem key={rating} value={String(rating)}>
-                    {rating} {rating === 1 ? "star" : "stars"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Address and GPS Coordinates Combined */}
-          <div className="space-y-2">
-            <Label htmlFor="address" className="text-sm text-muted-foreground">
-              Address
-            </Label>
-            <div className="p-3 rounded-lg border bg-muted/30">
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" />
-                <div className="flex-1 space-y-2">
-                  <p className="font-medium group-hover:text-primary transition-colors">
-                    {location.address || "Address not available"}
-                  </p>
-
-                  {location.lat != null && location.lng != null && (
-                    <div className="flex items-center gap-2">
-                      <Navigation className="w-3 h-3 text-muted-foreground" />
-                      <code className="text-xs font-mono text-muted-foreground">
-                        {location.lat.toFixed(6)}, {location.lng.toFixed(6)}
-                      </code>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Production Details */}
-      <div className="space-y-3">
-        <div className="space-y-2">
-          <div>
-            <div className="flex justify-between items-center">
-              <Label htmlFor="productionNotes" className="pb-2">
-                Production Notes
-              </Label>
-              <span className="text-xs text-muted-foreground">
-                {productionNotesCount}/{VALIDATION_CONFIG.location.notes.max}{" "}
-                characters
-              </span>
-            </div>
-            <Textarea
-              id="productionNotes"
-              {...form.register("productionNotes")}
-              placeholder="Special considerations..."
-              rows={2}
-              maxLength={VALIDATION_CONFIG.location.notes.max}
-              className={
-                form.formState.errors.productionNotes
-                  ? "border-destructive ring-destructive ring-2"
-                  : ""
-              }
-            />
-            {form.formState.errors.productionNotes && (
-              <p className="text-sm text-destructive mt-1">
-                {form.formState.errors.productionNotes.message}
-              </p>
+            {/* Photo Carousel (if photos exist) */}
+            {photos.length > 0 || cachedPhotos.length > 0 ? (
+              <PhotoCarouselManager
+                photos={[
+                  ...photos,
+                  ...cachedPhotos.map((cached) => ({
+                    ...cached,
+                    id: undefined,
+                    imagekitFileId: cached.imagekitFileId ?? "",
+                    imagekitFilePath: cached.imagekitFilePath ?? "",
+                    isPrimary:
+                      cached.isPrimary &&
+                      !photos.some(
+                        (photo) =>
+                          photo.isPrimary && !photosToDelete.includes(photo.id),
+                      ),
+                    url: cached.url || cached.preview, // Use preview URL for cached photos
+                  })),
+                ]}
+                onCaptionChange={handlePhotoCaptionChange}
+                onSetPrimary={handleSetPrimaryPhoto}
+                onRemovePhoto={handleRemovePhoto}
+                photosToDelete={photosToDelete}
+                locationName={location.name}
+              />
+            ) : (
+              /* Static Map Preview when no photos */
+              <StaticMapPreview location={location} />
             )}
           </div>
 
-          <TagInput tags={tags} onTagsChange={setTags} />
-
-          <LocationAdditionalFields
-            register={(name, options) => form.register(name, options)}
-            environment={watchedIndoorOutdoor}
-            onEnvironmentChange={(value) =>
-              form.setValue("indoorOutdoor", value, { shouldDirty: true })
-            }
-            detailsCount={form.watch("details")?.length || 0}
-            errors={form.formState.errors}
+          <LocationFormFields
+            tags={tags}
+            onTagsChange={setTags}
+            coordinates={{ lat: location.lat, lng: location.lng }}
           />
 
-          <div>
-            <Label htmlFor="parking" className="pb-2">
-              Parking
-            </Label>
-            <Input
-              id="parking"
-              {...form.register("parking")}
-              placeholder="Parking info"
-              className={
-                form.formState.errors.parking
-                  ? "border-destructive ring-destructive ring-2"
-                  : ""
-              }
-            />
-            {form.formState.errors.parking && (
-              <p className="text-sm text-destructive mt-1">
-                {form.formState.errors.parking.message}
-              </p>
-            )}
-          </div>
+          {/* Unsaved Changes Banner */}
+          <UnsavedChangesBanner
+            changes={hasChanges ? changes : []}
+            onDiscard={handleDiscard}
+          />
+        </fieldset>
 
-          <div>
-            <Label htmlFor="entryPoint" className="pb-2">
-              Entry Point
-            </Label>
-            <Input
-              id="entryPoint"
-              {...form.register("entryPoint")}
-              placeholder="Main entrance"
-              className={
-                form.formState.errors.entryPoint
-                  ? "border-destructive ring-destructive ring-2"
-                  : ""
-              }
-            />
-            {form.formState.errors.entryPoint && (
-              <p className="text-sm text-destructive mt-1">
-                {form.formState.errors.entryPoint.message}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <Label htmlFor="access" className="pb-2">
-              Access
-            </Label>
-            <Input
-              id="access"
-              {...form.register("access")}
-              placeholder="How to access"
-              className={
-                form.formState.errors.access
-                  ? "border-destructive ring-destructive ring-2"
-                  : ""
-              }
-            />
-            {form.formState.errors.access && (
-              <p className="text-sm text-destructive mt-1">
-                {form.formState.errors.access.message}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Unsaved Changes Banner */}
-      <UnsavedChangesBanner
-        changes={hasChanges ? changes : []}
-        onDiscard={handleDiscard}
-      />
-
-      {/* Photo Delete Confirmation Dialog */}
-      <AlertDialog
-        open={showPhotoDeleteDialog}
-        onOpenChange={setShowPhotoDeleteDialog}
-      >
-        <AlertDialogContent className="border-destructive">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangle className="w-5 h-5" />
-              Delete Photos
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-foreground">
-              <span className="font-semibold">
-                {photosToDelete.length}{" "}
-                {photosToDelete.length === 1 ? "photo" : "photos"}
-              </span>{" "}
-              will be permanently deleted from{" "}
-              <span className="font-semibold">
-                &ldquo;{location.name}&rdquo;
-              </span>
-              . This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              onClick={() => {
-                pendingSubmitRef.current = null;
-              }}
-            >
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={async () => {
-                const pending = pendingSubmitRef.current;
-                pendingSubmitRef.current = null;
-                if (pending) {
-                  await finalizeSubmit(pending.data, pending.uploadedPhotos);
-                }
-              }}
-            >
-              Delete Permanently
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </form>
+        {/* Photo Delete Confirmation Dialog */}
+        <AlertDialog
+          open={showPhotoDeleteDialog}
+          onOpenChange={setShowPhotoDeleteDialog}
+        >
+          <AlertDialogContent className="border-destructive">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="w-5 h-5" />
+                Delete Photos
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-foreground">
+                <span className="font-semibold">
+                  {photosToDelete.length}{" "}
+                  {photosToDelete.length === 1 ? "photo" : "photos"}
+                </span>{" "}
+                will be permanently deleted from{" "}
+                <span className="font-semibold">
+                  &ldquo;{location.name}&rdquo;
+                </span>
+                . This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                onClick={() => {
+                  pendingSubmitRef.current = null;
+                }}
+              >
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-white hover:bg-destructive/90"
+                onClick={async () => {
+                  const pending = pendingSubmitRef.current;
+                  pendingSubmitRef.current = null;
+                  if (pending) {
+                    await finalizeSubmit(pending.data, pending.uploadedPhotos);
+                  }
+                }}
+              >
+                Delete Permanently
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </form>
+    </FormProvider>
   );
 }
 

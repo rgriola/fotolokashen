@@ -41,3 +41,20 @@ Deploy migration `20261209150000_expand_location_details` before enabling longer
 details submissions. It only widens locations.details from VARCHAR(500) to
 VARCHAR(2000); productionNotes already uses unrestricted PostgreSQL text.
 Migration execution is a separate deployment step.
+
+## Web form maintenance
+
+Map save, Snap & Save, and Edit Location all render
+`src/components/locations/LocationFormFields.tsx` inside their own React Hook Form
+provider. Common validation and defaults live in `src/lib/location-form-fields.ts`;
+create-only coordinates/identifiers and edit-only identifiers remain separate.
+Update shared field layout, label spacing, counters, and error styling there,
+not independently in each workflow. Additional logistics fields are grouped in
+`LocationAdditionalFields.tsx`.
+
+The map workflow keeps photos optional. Snap & Save still requires photos and
+resolves location from the first photo or a manual map selection. Both creation
+flows use `saveLocationRequest`; editing retains its PATCH, discard, caption,
+primary-photo, and deletion-confirmation behavior. Tags now use the same
+20-tag/25-character control in all three forms (Snap & Save previously used a
+separate 10-tag control).

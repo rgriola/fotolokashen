@@ -38,7 +38,7 @@ export function LocationAdditionalFields({
   errors,
 }: Props) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <div className="space-y-2">
         <Label htmlFor="indoorOutdoor">Environment</Label>
         <Select
@@ -59,11 +59,11 @@ export function LocationAdditionalFields({
           </SelectContent>
         </Select>
       </div>
-      <div>
+      <div className="space-y-2">
         <div className="flex justify-between">
           <Label htmlFor="details">Location Details</Label>
           <span className="text-xs text-muted-foreground">
-            {detailsCount}/{VALIDATION_CONFIG.location.notes.max} characters
+            {detailsCount}/{VALIDATION_CONFIG.location.details.max} characters
           </span>
         </div>
         <Textarea
@@ -76,7 +76,7 @@ export function LocationAdditionalFields({
           <p className="text-sm text-destructive">{errors.details.message}</p>
         )}
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="operatingHours">Operating Hours</Label>
         <Input
           id="operatingHours"
@@ -89,7 +89,7 @@ export function LocationAdditionalFields({
           </p>
         )}
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="contactPerson">Contact Person</Label>
         <Input
           id="contactPerson"
@@ -102,7 +102,7 @@ export function LocationAdditionalFields({
           </p>
         )}
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="contactPhone">Contact Phone</Label>
         <Input
           id="contactPhone"
@@ -124,7 +124,7 @@ export function LocationAdditionalFields({
         />
         <Label htmlFor="permitRequired">Permit Required</Label>
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="permitCost">Permit Cost</Label>
         <Input
           id="permitCost"
@@ -141,7 +141,7 @@ export function LocationAdditionalFields({
           </p>
         )}
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="restrictions">Restrictions</Label>
         <Textarea
           id="restrictions"
@@ -155,7 +155,7 @@ export function LocationAdditionalFields({
           </p>
         )}
       </div>
-      <div>
+      <div className="space-y-2">
         <Label htmlFor="bestTimeOfDay">Best Time of Day</Label>
         <Input
           id="bestTimeOfDay"

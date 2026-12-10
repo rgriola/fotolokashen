@@ -1,14 +1,10 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
   CardContent,
@@ -16,23 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import {
-  Camera,
-  MapPin,
-  X,
-  Tag,
-  Navigation,
-  Loader2,
-  CheckCircle,
-} from "lucide-react";
+import { Camera, MapPin, Tag, Loader2, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { GoogleMap, Marker, useJsApiLoader } from "@react-google-maps/api";
 import { PlacesAutocomplete } from "@/components/maps/PlacesAutocomplete";
@@ -43,70 +23,23 @@ const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
 
 // Utils and types
 import { reverseGeocodeGPS } from "@/lib/photo-utils";
-import { TYPE_COLOR_MAP, getAvailableTypes } from "@/lib/map-icon-colors";
-import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
+import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { useAuth } from "@/lib/auth-context";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import {
   firstPhotoCoordinates,
   locationPhotoPayload,
 } from "@/lib/create-location-photos";
+import { TOAST } from "@/lib/constants/messages";
+import { saveLocationRequest } from "@/hooks/useSaveLocation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  PhotoUploadError,
-  photoAssociationErrorMessage,
-  photoUploadErrorFromResponse,
-} from "@/lib/photo-upload-client";
-import { ERROR_MESSAGES, TOAST } from "@/lib/constants/messages";
-import { sanitizeUserInput } from "@/lib/sanitize";
-import { VALIDATION_CONFIG } from "@/lib/validation-config";
-import {
-  locationAdditionalFieldDefaults,
-  locationAdditionalFieldsSchema,
-  locationNotesSchema,
+  createLocationFormDefaults,
+  createLocationFormSchema,
+  type CreateLocationFormValues,
 } from "@/lib/location-form-fields";
-import { LocationAdditionalFields } from "@/components/locations/LocationAdditionalFields";
+import { LocationFormFields } from "@/components/locations/LocationFormFields";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
-
-const createLocationSchema = z.object({
-  placeId: z.string().min(1, "Place ID is required").max(255),
-  name: z
-    .string()
-    .min(1, "Location name is required")
-    .max(50, "Name must be 50 characters or less")
-    .transform(sanitizeUserInput),
-  address: z.string().max(500).optional(),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-  type: z.string().min(1, "Type is required"),
-  ...locationAdditionalFieldsSchema.shape,
-  street: z.string().max(200).optional(),
-  number: z.string().max(50).optional(),
-  city: z.string().max(100).optional(),
-  state: z.string().max(100).optional(),
-  zipcode: z.string().max(20).optional(),
-  productionDate: z.string().optional(),
-  productionNotes: locationNotesSchema("Production notes"),
-  entryPoint: z
-    .string()
-    .max(200, "Entry point must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-  parking: z
-    .string()
-    .max(200, "Parking info must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-  access: z
-    .string()
-    .max(200, "Access info must be 200 characters or less")
-    .transform(sanitizeUserInput)
-    .optional(),
-  isFavorite: z.boolean().optional(),
-  personalRating: z.number().min(0).max(5).optional(),
-  color: z.string().max(20).optional(),
-});
-
-type CreateLocationFormData = z.infer<typeof createLocationSchema>;
 
 interface AddressData {
   address: string;
@@ -127,12 +60,8 @@ export function CreateLocationWithPhoto({
   onSuccess,
 }: CreateLocationWithPhotoProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
-  const isAdmin =
-    user?.isAdmin === true ||
-    user?.role === "staffer" ||
-    user?.role === "super_admin";
-  const availableTypes = getAvailableTypes(isAdmin);
 
   // Photo state
   const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
@@ -158,7 +87,6 @@ export function CreateLocationWithPhoto({
   // Form state
   const [isSaving, setIsSaving] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
-  const [tagInput, setTagInput] = useState("");
 
   // Photo cache manager for deferred upload
   const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(
@@ -177,21 +105,13 @@ export function CreateLocationWithPhoto({
   });
 
   // Form setup
-  const form = useForm<CreateLocationFormData>({
-    resolver: zodResolver(createLocationSchema),
-    defaultValues: {
-      placeId: "",
-      name: "",
-      address: "",
-      lat: 0,
-      lng: 0,
-      type: "",
-      indoorOutdoor: DEFAULT_INDOOR_OUTDOOR,
-      productionDate: "",
-      isFavorite: false,
-      personalRating: 0,
-      ...locationAdditionalFieldDefaults(),
-    },
+  const form = useForm<CreateLocationFormValues>({
+    resolver: zodResolver(createLocationFormSchema),
+    defaultValues: createLocationFormDefaults(),
+  });
+  const [name, type] = useWatch({
+    control: form.control,
+    name: ["name", "type"],
   });
 
   // Get user's current location for map centering
@@ -221,11 +141,7 @@ export function CreateLocationWithPhoto({
 
   // Computed: Is form ready to save?
   const canSave = Boolean(
-    cachedPhotos.length &&
-    !isProcessing &&
-    hasLocation &&
-    form.watch("name") &&
-    form.watch("type"),
+    cachedPhotos.length && !isProcessing && hasLocation && name?.trim() && type,
   );
 
   const firstPhoto = cachedPhotos[0];
@@ -396,20 +312,9 @@ export function CreateLocationWithPhoto({
   );
 
   /**
-   * Handle tag add
-   */
-  const handleAddTag = () => {
-    const trimmedTag = tagInput.trim();
-    if (trimmedTag && tags.length < 10 && !tags.includes(trimmedTag)) {
-      setTags([...tags, trimmedTag]);
-      setTagInput("");
-    }
-  };
-
-  /**
    * Handle form submission with deferred upload
    */
-  const handleSubmit = async (data: CreateLocationFormData) => {
+  const handleSubmit = async (data: CreateLocationFormValues) => {
     if (!user) {
       toast.error(TOAST.AUTH.NOT_AUTHENTICATED);
       return;
@@ -448,34 +353,13 @@ export function CreateLocationWithPhoto({
       const photoData = locationPhotoPayload(uploadedPhotos);
 
       // Step 3: Save location with photo
-      const { lat, lng, ...rest } = data;
-      const apiData = {
-        ...rest,
-        latitude: lat,
-        longitude: lng,
+      await saveLocationRequest({
+        ...data,
+        color: data.color || TYPE_COLOR_MAP[data.type] || "",
         tags: tags.length > 0 ? tags : undefined,
         photos: photoData,
-      };
-
-      const response = await fetch("/api/locations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(apiData),
       });
-
-      if (!response.ok) {
-        if (response.status === 429) {
-          throw await photoUploadErrorFromResponse(response);
-        }
-        const errorData = await response.json().catch(() => ({}));
-        console.error("API Error:", errorData);
-        throw new Error(
-          photoAssociationErrorMessage(errorData.code) ||
-            errorData.error ||
-            ERROR_MESSAGES.LOCATION.SAVE_FAILED,
-        );
-      }
+      queryClient.invalidateQueries({ queryKey: ["locations"] });
 
       toast.success(TOAST.LOCATION.CREATED_FROM_PHOTO, { id: toastId });
 
@@ -487,16 +371,12 @@ export function CreateLocationWithPhoto({
     } catch (err) {
       console.error("Failed to save location:", err);
       const message =
-        err instanceof PhotoUploadError
-          ? err.message
-          : `${TOAST.LOCATION.SAVE_FAILED}: ${err instanceof Error ? err.message : "Unknown error"}`;
+        err instanceof Error ? err.message : TOAST.LOCATION.SAVE_FAILED;
       toast.error(message, { id: toastId });
     } finally {
       setIsSaving(false);
     }
   };
-
-  const productionNotesCount = form.watch("productionNotes")?.length || 0;
 
   return (
     <div className="space-y-6">
@@ -632,237 +512,39 @@ export function CreateLocationWithPhoto({
           </div>
         </CardHeader>
         <CardContent>
-          <form
-            onSubmit={form.handleSubmit(handleSubmit)}
-            className="space-y-4"
-          >
-            {/* Name */}
-            <div>
-              <Label htmlFor="name">Location Name *</Label>
-              <Input
-                id="name"
-                {...form.register("name")}
-                placeholder="e.g., Central Park"
-                className="mt-1"
-              />
-              {form.formState.errors.name && (
-                <p className="text-sm text-destructive mt-1">
-                  {form.formState.errors.name.message}
-                </p>
-              )}
-            </div>
-
-            {/* Type and Production Date */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="type">Type *</Label>
-                <Select
-                  onValueChange={(value) => {
-                    form.setValue("type", value);
-                    form.setValue("color", TYPE_COLOR_MAP[value] || "");
-                  }}
-                  value={form.watch("type") || ""}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableTypes.map((type) => (
-                      <SelectItem key={type} value={type}>
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 rounded-full"
-                            style={{ backgroundColor: TYPE_COLOR_MAP[type] }}
-                          />
-                          <span>{type}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {form.formState.errors.type && (
-                  <p className="text-xs text-destructive mt-1">
-                    {form.formState.errors.type.message}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <Label htmlFor="productionDate">Production Date</Label>
-                <Input
-                  id="productionDate"
-                  type="date"
-                  {...form.register("productionDate")}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-
-            {/* Address Display */}
-            {addressData && (
-              <div className="p-3 rounded-lg border bg-muted/30">
-                <div className="flex items-start gap-2">
-                  <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" />
-                  <div className="flex-1">
-                    <p className="text-sm font-medium">{addressData.address}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Navigation className="w-3 h-3 text-muted-foreground" />
-                      <code className="text-xs font-mono text-muted-foreground">
-                        {finalLat.toFixed(6)}, {finalLng.toFixed(6)}
-                      </code>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tags */}
-            <div>
-              <Label>Tags</Label>
-              <div className="flex gap-2 mt-1">
-                <Input
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  placeholder="Add a tag"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddTag();
-                    }
-                  }}
-                />
-                <Button type="button" variant="outline" onClick={handleAddTag}>
-                  Add
-                </Button>
-              </div>
-              {tags.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {tags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="gap-1">
-                      {tag}
-                      <button
-                        type="button"
-                        onClick={() => setTags(tags.filter((t) => t !== tag))}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Production Notes */}
-            <div>
-              <div className="flex justify-between items-center">
-                <Label htmlFor="productionNotes">Production Notes</Label>
-                <span className="text-xs text-muted-foreground">
-                  {productionNotesCount}/{VALIDATION_CONFIG.location.notes.max}
-                </span>
-              </div>
-              <Textarea
-                id="productionNotes"
-                {...form.register("productionNotes")}
-                placeholder="Special considerations..."
-                className="mt-1"
-                maxLength={VALIDATION_CONFIG.location.notes.max}
-              />
-              {form.formState.errors.productionNotes && (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.productionNotes.message}
-                </p>
-              )}
-            </div>
-
-            <LocationAdditionalFields
-              register={(name, options) => form.register(name, options)}
-              environment={form.watch("indoorOutdoor")}
-              onEnvironmentChange={(value) =>
-                form.setValue("indoorOutdoor", value, { shouldDirty: true })
-              }
-              detailsCount={form.watch("details")?.length || 0}
-              errors={form.formState.errors}
-            />
-            <div>
-              <Label htmlFor="parking">Parking</Label>
-              <Input
-                id="parking"
-                {...form.register("parking")}
-                placeholder="Parking info"
-              />
-              {form.formState.errors.parking && (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.parking.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <Label htmlFor="entryPoint">Entry Point</Label>
-              <Input
-                id="entryPoint"
-                {...form.register("entryPoint")}
-                placeholder="Main entrance"
-              />
-              {form.formState.errors.entryPoint && (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.entryPoint.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <Label htmlFor="access">Access</Label>
-              <Input
-                id="access"
-                {...form.register("access")}
-                placeholder="How to access"
-              />
-              {form.formState.errors.access && (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.access.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <Label htmlFor="personalRating">Rating</Label>
-              <Select
-                value={String(form.watch("personalRating") ?? 0)}
-                onValueChange={(value) =>
-                  form.setValue("personalRating", Number(value))
-                }
-              >
-                <SelectTrigger id="personalRating">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="0">No rating</SelectItem>
-                  {[1, 2, 3, 4, 5].map((rating) => (
-                    <SelectItem key={rating} value={String(rating)}>
-                      {rating} {rating === 1 ? "star" : "stars"}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Submit Button */}
-            <Button
-              type="submit"
-              className="w-full bg-success hover:bg-success/90"
-              disabled={!canSave || isSaving}
+          <FormProvider {...form}>
+            <form
+              onSubmit={form.handleSubmit(handleSubmit)}
+              className="space-y-4"
             >
-              {isSaving ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <CheckCircle className="w-4 h-4 mr-2" />
-                  Save Location
-                </>
-              )}
-            </Button>
-          </form>
+              <fieldset disabled={isSaving} className="min-w-0 space-y-4">
+                <LocationFormFields
+                  tags={tags}
+                  onTagsChange={setTags}
+                  coordinates={{ lat: finalLat, lng: finalLng }}
+                />
+
+                {/* Submit Button */}
+                <Button
+                  type="submit"
+                  className="w-full bg-success hover:bg-success/90"
+                  disabled={!canSave || isSaving}
+                >
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="w-4 h-4 mr-2" />
+                      Save Location
+                    </>
+                  )}
+                </Button>
+              </fieldset>
+            </form>
+          </FormProvider>
         </CardContent>
       </Card>
     </div>
