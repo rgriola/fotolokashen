@@ -25,6 +25,12 @@ shared response allowlists are unchanged.
 | bestTimeOfDay | Text, 100 |
 | tags | Up to 20 strings, each 1–25 characters |
 
+Production Date is a calendar day, independent of the viewer's time zone.
+Clients should send `YYYY-MM-DD`. For compatibility, ISO datetimes are accepted;
+their written date portion is used regardless of time or offset. The server
+stores the day at midnight UTC and existing responses remain ISO timestamps.
+Existing records are not automatically changed.
+
 Omitted fields are left unchanged on PATCH. Empty strings or null clear nullable
 text fields, productionDate, and indoorOutdoor. Use null to clear permitCost or
 rating, false to unset permitRequired, and [] (or null) to clear tags.

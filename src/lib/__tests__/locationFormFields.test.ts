@@ -182,5 +182,26 @@ describe("location form fields", () => {
     });
     expect(editLocationFormDefaults(7, location, userSave)).toEqual(defaults);
     expect(createLocationFormDefaults({ lat: 0, lng: 0 }).lat).toBe(0);
+
+    const previousTimeZone = process.env.TZ;
+    try {
+      for (const timeZone of [
+        "America/New_York",
+        "Pacific/Kiritimati",
+        "UTC",
+      ]) {
+        process.env.TZ = timeZone;
+        const yearEnd = {
+          ...location,
+          productionDate: new Date("2026-12-31T00:00:00Z"),
+        };
+        expect(
+          editLocationFormDefaults(7, yearEnd, userSave).productionDate,
+        ).toBe("2026-12-31");
+      }
+    } finally {
+      if (previousTimeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTimeZone;
+    }
   });
 });
