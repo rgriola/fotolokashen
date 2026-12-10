@@ -160,7 +160,7 @@ export function PhotoGallery({
                   <p>
                     <span className="font-semibold">⚙️</span>{" "}
                     {currentPhoto.iso && `ISO ${currentPhoto.iso}`}
-                    {currentPhoto.aperture && `, f/${currentPhoto.aperture}`}
+                    {currentPhoto.aperture && `, ${currentPhoto.aperture}`}
                     {currentPhoto.shutterSpeed &&
                       `, ${currentPhoto.shutterSpeed}`}
                     {currentPhoto.focalLength &&

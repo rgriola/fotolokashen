@@ -184,7 +184,7 @@ export async function extractPhotoGPS(file: File): Promise<PhotoMetadata> {
       orientation: exif.Orientation,
       iso: exif.ISO || exif.ISOSpeedRatings,
       focalLength: exif.FocalLength ? `${exif.FocalLength}mm` : undefined,
-      aperture: exif.FNumber ? `f/${exif.FNumber}` : undefined,
+      aperture: exif.FNumber ? `${exif.FNumber}` : undefined,
       exposureTime: exif.ExposureTime
         ? exif.ExposureTime < 1
           ? `1/${Math.round(1 / exif.ExposureTime)}s`
