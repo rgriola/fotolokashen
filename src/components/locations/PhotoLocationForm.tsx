@@ -11,9 +11,8 @@ import type {
   ImageKitAuthData,
   ImageKitUploadResponse,
   PhotoUploadData,
-  LocationFormData,
-  LocationSubmitData,
 } from "@/types/photo";
+import type { CreateLocationFormValues } from "@/lib/location-form-fields";
 import { FOLDER_PATHS, UPLOAD_SOURCES } from "@/lib/constants/upload";
 import { DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
 
@@ -61,7 +60,7 @@ export function PhotoLocationForm({
   });
 
   const handleSubmit = useCallback(
-    async (data: LocationFormData): Promise<void> => {
+    async (data: CreateLocationFormValues): Promise<void> => {
       if (!user) {
         toast.error(TOAST.AUTH.NOT_AUTHENTICATED);
         return;
@@ -152,9 +151,9 @@ export function PhotoLocationForm({
         };
 
         // Step 3: Save location with photo data
-        // Transform LocationFormData to LocationSubmitData (lat/lng → latitude/longitude)
+        // Convert form coordinates to the API field names.
         const { lat, lng, ...rest } = data;
-        const apiData: LocationSubmitData = {
+        const apiData = {
           ...rest,
           latitude: lat,
           longitude: lng,

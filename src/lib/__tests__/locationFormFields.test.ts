@@ -4,7 +4,12 @@ import {
   locationAdditionalFieldsSchema,
   locationNotesSchema,
   parsePermitCost,
+  createLocationFormDefaults,
+  createLocationFormSchema,
+  editLocationFormDefaults,
+  editLocationFormSchema,
 } from "@/lib/location-form-fields";
+import type { Location, UserSave } from "@/types/location";
 
 describe("location form fields", () => {
   it("accepts 2,000 characters and rejects 2,001 for both notes fields", () => {
@@ -55,5 +60,127 @@ describe("location form fields", () => {
       locationAdditionalFieldsSchema.safeParse({ [field]: "x".repeat(max + 1) })
         .success,
     ).toBe(false);
+  });
+
+  it("uses the same validation for map creation, photo creation, and editing", () => {
+    const create = {
+      ...createLocationFormDefaults(),
+      placeId: "place-1",
+      name: "Studio",
+      address: "Address",
+      type: "Studio",
+      lat: 0,
+      lng: 0,
+      productionNotes: "n".repeat(2000),
+      details: "d".repeat(2000),
+      permitRequired: false,
+      permitCost: 0,
+    };
+    const edit = { ...create, id: 1 };
+    expect(createLocationFormSchema.parse(create)).toMatchObject(create);
+    expect(editLocationFormSchema.parse(edit)).toMatchObject({
+      name: "Studio",
+      permitRequired: false,
+      permitCost: 0,
+    });
+    for (const field of [
+      "productionNotes",
+      "details",
+      "contactPhone",
+      "parking",
+    ]) {
+      const max =
+        field === "contactPhone" ? 50 : field === "parking" ? 200 : 2000;
+      const invalid = { [field]: "x".repeat(max + 1) };
+      expect(
+        createLocationFormSchema.safeParse({ ...create, ...invalid }).success,
+      ).toBe(false);
+      expect(
+        editLocationFormSchema.safeParse({ ...edit, ...invalid }).success,
+      ).toBe(false);
+    }
+    expect(
+      createLocationFormSchema.safeParse({ ...create, placeId: "" }).success,
+    ).toBe(false);
+    expect(
+      editLocationFormSchema.safeParse({ ...edit, placeId: "" }).success,
+    ).toBe(true);
+  });
+
+  it("prepares edit and discard defaults without losing dates, contacts, false or zero", () => {
+    const location: Location = {
+      id: 1,
+      placeId: "place-1",
+      name: "Studio",
+      address: "Address",
+      lat: 0,
+      lng: 0,
+      type: "Studio",
+      street: null,
+      number: null,
+      city: null,
+      state: null,
+      zipcode: null,
+      productionNotes: null,
+      details: null,
+      entryPoint: null,
+      parking: null,
+      access: null,
+      photoUrls: null,
+      rating: null,
+      isPermanent: false,
+      indoorOutdoor: "both",
+      productionDate: new Date("2026-12-10T00:00:00Z"),
+      contactPerson: "Manager",
+      contactPhone: null,
+      operatingHours: null,
+      restrictions: null,
+      bestTimeOfDay: null,
+      permitRequired: false,
+      permitCost: 0,
+      createdBy: 1,
+      lastModifiedBy: null,
+      lastModifiedAt: null,
+      createdAt: new Date("2026-12-10T00:00:00Z"),
+      updatedAt: new Date("2026-12-10T00:00:00Z"),
+    };
+    const userSave: UserSave = {
+      id: 7,
+      userId: 1,
+      locationId: 1,
+      savedAt: new Date("2026-12-10T00:00:00Z"),
+      personalRating: 0,
+      caption: "Personal note",
+      isFavorite: false,
+      tags: [],
+      visitedAt: null,
+      color: null,
+      visibility: "private",
+    };
+    const defaults = editLocationFormDefaults(7, location, userSave);
+    expect(defaults).toMatchObject({
+      id: 7,
+      productionDate: "2026-12-10",
+      contactPerson: "Manager",
+      indoorOutdoor: "both",
+      permitRequired: false,
+      permitCost: 0,
+      personalRating: 0,
+      caption: "Personal note",
+      details: "",
+    });
+    const edited = {
+      ...defaults,
+      productionDate: "",
+      contactPerson: "",
+      permitCost: null,
+    };
+    expect(editLocationFormSchema.parse(edited)).toMatchObject({
+      productionDate: "",
+      contactPerson: "",
+      permitCost: null,
+    });
+    expect(editLocationFormDefaults(7, location, userSave)).toEqual(defaults);
+    expect(createLocationFormDefaults({ lat: 0, lng: 0 }).lat).toBe(0);
   });
 });
