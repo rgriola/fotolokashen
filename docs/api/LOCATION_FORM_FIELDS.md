@@ -58,3 +58,8 @@ flows use `saveLocationRequest`; editing retains its PATCH, discard, caption,
 primary-photo, and deletion-confirmation behavior. Tags now use the same
 20-tag/25-character control in all three forms (Snap & Save previously used a
 separate 10-tag control).
+
+Photo creation uses `CreateLocationWithPhoto.tsx`; the unused legacy
+`PhotoLocationForm.tsx` wrapper and its obsolete upload/form types have been
+removed. Active EXIF metadata types live in `src/lib/photo-utils.ts`, and
+deferred-upload types live in `src/types/photo-cache.ts`.
