@@ -624,7 +624,7 @@ export function CreateLocationWithPhoto({
       )}
 
       {/* Location Details Form */}
-      <Card className={!firstPhoto ? "opacity-50 pointer-events-none" : ""}>
+      <Card className={!firstPhoto ? "pointer-events-none" : ""}>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Tag className="w-5 h-5 text-success" />

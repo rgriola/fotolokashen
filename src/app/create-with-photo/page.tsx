@@ -36,7 +36,7 @@ function CreateWithPhotoPageInner() {
             </div>
 
             <div className="flex-1">
-              <h1 className="text-xl sm:text-2xl font-bold bg-linear-to-r from-success to-emerald-600 bg-clip-text text-transparent">
+              <h1 className="text-xl sm:text-2xl font-bold bg-linear-to-r from-success to-emerald-600 bg-clip-text">
                 Snap & Save
               </h1>
               <p className="text-xs sm:text-sm text-muted-foreground">
