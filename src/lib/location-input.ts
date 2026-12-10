@@ -23,9 +23,10 @@ const requiredText = (max: number) =>
     .transform(sanitizeUserInput)
     .pipe(z.string().min(1))
     .optional();
+// Production dates are calendar days; legacy datetime inputs keep their written day.
 const date = z
   .union([z.iso.date(), z.iso.datetime({ offset: true, local: true })])
-  .transform((value) => new Date(value));
+  .transform((value) => new Date(`${value.slice(0, 10)}T00:00:00.000Z`));
 
 export const locationInputSchema = z.object({
   name: requiredText(limits.name.max),

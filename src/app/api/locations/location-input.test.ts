@@ -162,6 +162,19 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     );
   });
 
+  it.each([
+    ["2026-12-31", "2026-12-31T00:00:00.000Z"],
+    ["2026-12-31T23:30:00-05:00", "2026-12-31T00:00:00.000Z"],
+    ["2027-01-01T00:30:00+14:00", "2027-01-01T00:00:00.000Z"],
+    ["2026-03-08T02:30:00", "2026-03-08T00:00:00.000Z"],
+  ])(
+    "preserves the production calendar date in %s",
+    async (input, expected) => {
+      expect((await send({ productionDate: input })).status).toBe(success);
+      expect(stored.productionDate).toEqual(new Date(expected));
+    },
+  );
+
   it.each(["productionNotes", "details"])(
     "accepts 2000 %s characters without truncation",
     async (field) => {
@@ -192,6 +205,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     ["permitCost", -1],
     ["permitCost", "0"],
     ["productionDate", "2026-02-30"],
+    ["productionDate", "2026-02-30T12:00:00Z"],
     ["productionDate", "not-a-date"],
     ["productionDate", 123],
     ["rating", 6],

@@ -46,6 +46,23 @@ function renderShare(overrides: Partial<SharedLocation> = {}) {
 }
 
 describe("shared location details", () => {
+  it.each(["America/New_York", "Pacific/Kiritimati", "UTC"])(
+    "displays the production calendar date in %s",
+    (timeZone) => {
+      const previousTimeZone = process.env.TZ;
+      try {
+        process.env.TZ = timeZone;
+        const markup = renderShare({
+          productionDate: "2026-12-31T00:00:00.000Z",
+        });
+        expect(markup).toContain("December 31, 2026");
+      } finally {
+        if (previousTimeZone === undefined) delete process.env.TZ;
+        else process.env.TZ = previousTimeZone;
+      }
+    },
+  );
+
   it("renders the selected share fields", () => {
     const markup = renderShare({
       details: "Open field beside the river.",
