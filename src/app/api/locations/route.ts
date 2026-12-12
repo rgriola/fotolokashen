@@ -4,6 +4,7 @@ import {
   apiResponse,
   apiError,
   requireAuth,
+  authErrorResponse,
   withAuth,
   parseBoundsFilter,
 } from "@/lib/api-middleware";
@@ -146,11 +147,7 @@ export async function POST(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;

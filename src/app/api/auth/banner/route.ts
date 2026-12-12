@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import {
   uploadToImageKit,
   getImageKitFolder,
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     const limited = await enforceRateLimit(request, {
@@ -166,7 +166,7 @@ export async function DELETE(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     // Remove banner from database

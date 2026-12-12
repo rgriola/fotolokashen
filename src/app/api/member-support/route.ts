@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email";
 
@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
     // Require authentication
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) {
-      return apiError(auth.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(auth);
     }
 
     const user = auth.user;

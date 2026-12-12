@@ -130,6 +130,17 @@ describe("passwordChangedEmailTemplate", () => {
 });
 
 describe("accountDeletionEmailTemplate", () => {
+  it("distinguishes immediate access revocation from queued media removal", () => {
+    const html = accountDeletionEmailTemplate("eve", "eve@example.com");
+    expect(html).toContain(
+      "All account sessions ended and credentials revoked",
+    );
+    expect(html).toContain(
+      "Uploaded photos and assets queued for automatic removal",
+    );
+    expect(html).toContain("Media removal continues in the background");
+  });
+
   it("includes the username", () => {
     const html = accountDeletionEmailTemplate("eve", "eve@example.com");
     expect(html).toContain("eve");

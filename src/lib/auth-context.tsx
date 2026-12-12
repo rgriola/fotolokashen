@@ -34,7 +34,7 @@ async function fetchCurrentUser(): Promise<PublicUser | null> {
     return data.user;
   } catch (error) {
     console.error("Error fetching current user:", error);
-    return null;
+    throw error;
   }
 }
 

@@ -398,16 +398,19 @@ export function accountDeletionEmailTemplate(
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 20px 0;">
       <tr>
         <td style="border: 1px solid ${COLORS.borderStrong}; border-radius: 10px; background-color: ${COLORS.footerBackground}; padding: 14px 16px;">
-          <p style="margin: 0 0 10px; color: ${COLORS.text}; font-size: 14px; font-weight: 700;">Removed Data</p>
+          <p style="margin: 0 0 10px; color: ${COLORS.text}; font-size: 14px; font-weight: 700;">Account Removal</p>
           <ul style="margin: 0; padding-left: 20px; color: ${COLORS.text}; font-size: 14px; line-height: 1.8;">
             <li>Profile and account details</li>
-            <li>Uploaded photos and assets</li>
+            <li>Uploaded photos and assets queued for automatic removal</li>
             <li>Saved locations and notes</li>
-            <li>Session and preference data</li>
+            <li>All account sessions ended and credentials revoked</li>
           </ul>
         </td>
       </tr>
     </table>
+    <p style="margin: 0 0 14px; color: ${COLORS.text}; font-size: 15px; line-height: 1.7;">
+      Account access ends immediately. Media removal continues in the background, with automatic retries if storage is unavailable.
+    </p>
   `;
 
   return emailWrapper(content, "Your account was deleted from Fotolokashen.");

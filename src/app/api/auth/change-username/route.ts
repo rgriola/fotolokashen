@@ -13,8 +13,8 @@ import prisma from "@/lib/prisma";
 const MAX_USERNAME_CHANGES_PER_MONTH = 1;
 const MAX_USERNAME_CHANGES_PER_YEAR = 3;
 
-// Username validation regex (3-50 chars, alphanumeric + hyphens/underscores)
-const USERNAME_REGEX = /^[a-zA-Z0-9_-]{3,50}$/;
+// Username validation regex (3-30 chars, alphanumeric + hyphens/underscores)
+const USERNAME_REGEX = /^[a-zA-Z0-9_-]{3,30}$/;
 
 // Reserved usernames
 const RESERVED_USERNAMES = [
@@ -50,7 +50,7 @@ const changeUsernameSchema = z.object({
   newUsername: z
     .string()
     .min(3, "Username must be at least 3 characters")
-    .max(50, "Username must be 50 characters or less")
+    .max(30, "Username must be 30 characters or less")
     .regex(
       USERNAME_REGEX,
       "Username can only contain letters, numbers, hyphens, and underscores",

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import { uploadToImageKit, deleteFromImageKit } from "@/lib/storage";
 import prisma from "@/lib/prisma";
 import { FOLDER_PATHS, FILE_SIZE_LIMITS } from "@/lib/constants/upload";
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     const limited = await enforceRateLimit(request, {
@@ -154,7 +154,7 @@ export async function DELETE(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     // Update user avatar to null

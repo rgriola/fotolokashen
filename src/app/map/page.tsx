@@ -33,6 +33,7 @@ import { LocationData } from "@/lib/maps-utils";
 import { Location, Photo } from "@/types/location";
 import type { PublicLocation } from "@/hooks/usePublicLocations";
 import { useAuth } from "@/lib/auth-context";
+import { hasAcceptedLegalDocuments } from "@/lib/legal";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
@@ -852,7 +853,7 @@ function MapPageContent() {
               onboardingCompleted: data.user.onboardingCompleted ?? false,
               onboardingSkipped: data.user.onboardingSkipped ?? false,
               onboardingStep: data.user.onboardingStep ?? null,
-              termsAccepted: !!data.user.termsAcceptedAt,
+              termsAccepted: hasAcceptedLegalDocuments(data.user),
             });
           }
         })

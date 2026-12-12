@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "./auth";
 import prisma from "./prisma";
 import type { PublicUser } from "@/types/user";
+import { hasAcceptedLegalDocuments } from "@/lib/legal";
 
 /**
  * Prisma select object for fetching public user fields.
@@ -33,6 +34,10 @@ export const USER_PUBLIC_SELECT = {
   homeLocationLng: true,
   homeLocationUpdated: true,
   createdAt: true,
+  termsAcceptedAt: true,
+  termsVersion: true,
+  privacyAcceptedAt: true,
+  privacyVersion: true,
 } as const;
 
 /**
@@ -72,6 +77,12 @@ export function serializeUser(user: Record<string, unknown>): PublicUser {
     homeLocationUpdated:
       (user.homeLocationUpdated as Date | null)?.toISOString() || null,
     createdAt: (user.createdAt as Date).toISOString(),
+    termsAcceptedAt: user.termsAcceptedAt instanceof Date
+      ? user.termsAcceptedAt.toISOString()
+      : user.termsAcceptedAt ?? null,
+    privacyAcceptedAt: user.privacyAcceptedAt instanceof Date
+      ? user.privacyAcceptedAt.toISOString()
+      : user.privacyAcceptedAt ?? null,
   } as PublicUser;
 }
 
@@ -111,12 +122,13 @@ export function apiError(
 export function authErrorResponse(result: {
   error?: string;
   status?: number;
+  code?: string;
 }): NextResponse {
   const status = result.status ?? 401;
   return apiError(
     result.error || "Authentication required",
     status,
-    status === 503 ? "SERVICE_UNAVAILABLE" : "UNAUTHORIZED",
+    result.code || (status === 503 ? "SERVICE_UNAVAILABLE" : status === 403 ? "FORBIDDEN" : "UNAUTHORIZED"),
   );
 }
 
@@ -148,6 +160,7 @@ export type AuthResult = {
    * Clients must retry rather than discard the session. Defaults to 401.
    */
   status?: number;
+  code?: string;
 };
 
 /**
@@ -155,7 +168,26 @@ export type AuthResult = {
  * Verifies JWT token and attaches user data to request
  */
 export async function requireAuth(request: NextRequest): Promise<AuthResult> {
-  return authenticateToken(extractToken(request));
+  const result = await authenticateToken(extractToken(request));
+  if (!result.authorized || !result.user) return result;
+
+  const path = request.nextUrl.pathname;
+  const legalExemption =
+    (request.method === "GET" &&
+      (path === "/api/auth/me" || path === "/api/v1/users/me")) ||
+    (request.method === "POST" && path === "/api/onboarding/accept-terms") ||
+    (request.method === "DELETE" && path === "/api/auth/delete-account") ||
+    path === "/api/auth/oauth/authorize";
+
+  if (!legalExemption && !hasAcceptedLegalDocuments(result.user)) {
+    return {
+      authorized: false,
+      status: 403,
+      code: "TERMS_ACCEPTANCE_REQUIRED",
+      error: "Accept the current Terms of Service and Privacy Policy to continue.",
+    };
+  }
+  return result;
 }
 
 export async function authenticateToken(
@@ -400,7 +432,7 @@ export function withAdmin(
     try {
       const authResult = await requireAdmin(request);
       if (!authResult.authorized || !authResult.user) {
-        if (authResult.status === 503) {
+        if (authResult.status === 503 || authResult.code === "TERMS_ACCEPTANCE_REQUIRED") {
           return authErrorResponse(authResult);
         }
         return apiError(

@@ -24,9 +24,9 @@ const changeUsernameSchema = z.object({
   newUsername: z
     .string()
     .min(3, "Username must be at least 3 characters")
-    .max(50, "Username must be 50 characters or less")
+    .max(30, "Username must be 30 characters or less")
     .regex(
-      /^[a-zA-Z0-9_-]{3,50}$/,
+      /^[a-zA-Z0-9_-]{3,30}$/,
       "Username can only contain letters, numbers, hyphens, and underscores",
     )
     .toLowerCase()
@@ -176,7 +176,7 @@ export function ChangeUsernameForm() {
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              3-50 characters. Letters, numbers, hyphens, and underscores only.
+              3-30 characters. Letters, numbers, hyphens, and underscores only.
             </p>
           </div>
 

@@ -16,7 +16,7 @@ export async function GET(
 ) {
   try {
     const authResult = await requireAuth(request);
-    if (!authResult.authorized && authResult.status === 503) {
+    if (!authResult.authorized && (authResult.status === 503 || authResult.status === 403)) {
       return authErrorResponse(authResult);
     }
     const viewerId = authResult.authorized

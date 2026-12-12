@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Last updated: January 18, 2026*
+*Last updated: December 11, 2026, 6:50 PM EST*
 
 Welcome to fotolokashen. We respect your privacy and are committed to protecting your personal data. This privacy policy explains how we collect, use, and safeguard your information when you use our web application and iOS app.
 
@@ -43,6 +43,7 @@ We use the following third-party services:
 
 - **Google Maps API:** To display maps and search for locations
 - **ImageKit:** To securely store your uploaded photos
+- **Cloudflare Turnstile:** To help detect automated abuse during account registration
 - **Authentication Providers:** For secure login (if using social login)
 
 These services have their own privacy policies governing their use of your data.

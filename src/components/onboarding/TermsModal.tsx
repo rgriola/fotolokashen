@@ -12,8 +12,17 @@ import {
 } from "@/components/ui/dialog";
 import { useOnboarding } from "./OnboardingProvider";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
+import Link from "next/link";
+import { useAuth } from "@/lib/auth-context";
 
-export function TermsModal() {
+export function TermsModal({
+  onAccepted,
+  deleteAccountUrl,
+}: {
+  onAccepted?: () => void | Promise<void>;
+  deleteAccountUrl?: string;
+}) {
+  const { logout } = useAuth();
   const { showTermsModal, setShowTermsModal } = useOnboarding();
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
   const [isChecked, setIsChecked] = useState(false);
@@ -27,12 +36,20 @@ export function TermsModal() {
   useEffect(() => {
     if (showTermsModal && !termsContent) {
       fetch("/api/content/legal")
-        .then((res) => res.json())
-        .then((data) => {
-          setTermsContent(data.termsContent || "");
-          setPrivacyContent(data.privacyContent || "");
+        .then((res) => {
+          if (!res.ok) throw new Error("Failed to load legal documents");
+          return res.json();
         })
-        .catch(() => {
+        .then((data) => {
+          if (typeof data.termsContent !== "string" || !data.termsContent ||
+              typeof data.privacyContent !== "string" || !data.privacyContent) {
+            throw new Error("Legal documents are unavailable");
+          }
+          setTermsContent(data.termsContent);
+          setPrivacyContent(data.privacyContent);
+        })
+        .catch((error: unknown) => {
+          console.error("Loading legal documents failed:", error);
           setError("Failed to load terms. Please try again.");
         });
     }
@@ -65,8 +82,12 @@ export function TermsModal() {
       }
 
       // Close terms modal and reload to update user status
-      setShowTermsModal(false);
-      window.location.reload();
+      if (onAccepted) {
+        await onAccepted();
+      } else {
+        setShowTermsModal(false);
+        window.location.reload();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
@@ -125,13 +146,13 @@ export function TermsModal() {
         )}
 
         <div className="shrink-0 space-y-4 pt-4 border-t border-border">
-          <div className="flex items-start space-x-3">
+          <div className="flex items-center space-x-3">
             <Checkbox
               id="terms-checkbox"
+              variant="confirmation"
               checked={isChecked}
-              onCheckedChange={(checked) => setIsChecked(checked as boolean)}
-              disabled={!hasScrolledToBottom}
-              className="mt-1"
+              onCheckedChange={(checked) => setIsChecked(checked === true)}
+              disabled={!hasScrolledToBottom || !termsContent || !privacyContent}
             />
             <label
               htmlFor="terms-checkbox"
@@ -152,12 +173,30 @@ export function TermsModal() {
 
           <Button
             onClick={handleAccept}
-            disabled={!isChecked || isLoading}
-            className="w-full"
+            disabled={!isChecked || isLoading || !termsContent || !privacyContent}
+            className={`w-full ${isChecked ? "bg-success text-success-foreground hover:bg-success/90" : ""}`}
             size="lg"
           >
             {isLoading ? "Accepting..." : "Accept & Continue"}
           </Button>
+          {deleteAccountUrl && (
+            <div className="flex items-center justify-between gap-4">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void logout().catch((error: unknown) => {
+                    console.error("Sign out from terms acceptance failed:", error);
+                    setError("Could not sign out. Please try again.");
+                  });
+                }}
+              >
+                Sign out
+              </Button>
+              <Link href={deleteAccountUrl} className="text-sm text-destructive underline">
+                Delete my account instead
+              </Link>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

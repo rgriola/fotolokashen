@@ -92,6 +92,10 @@ export interface PublicUser {
   homeLocationUpdated: string | null; // ISO string
 
   createdAt: string; // ISO string
+  termsAcceptedAt?: string | null;
+  termsVersion?: string | null;
+  privacyAcceptedAt?: string | null;
+  privacyVersion?: string | null;
 }
 
 export interface AuthResponse {

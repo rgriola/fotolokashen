@@ -456,9 +456,11 @@ export async function sendAccountDeletionEmail(
     console.log(`To: ${email}`);
     console.log(`Subject: We deleted your fotolokashen account `);
     console.log(`\nHi ${username},\n`);
-    console.log(`We have removed your account (${email}) entirely.`);
-    console.log(`This deletion removed all personal information,`);
-    console.log(`photos, and metadata related to your account.`);
+    console.log(`Your account (${email}) has been deleted.`);
+    console.log(
+      `All account sessions have ended and credentials were revoked.`,
+    );
+    console.log(`Photos and assets are queued for automatic removal.`);
     console.log(`\nAt any time you may register again.`);
     console.log(`\n- MV Team`);
     console.log("=".repeat(80) + "\n");
@@ -469,7 +471,18 @@ export async function sendAccountDeletionEmail(
     email,
     EMAIL_SUBJECTS.account_deletion,
     accountDeletionEmailTemplate(username, email),
-    { category: "security" },
+    {
+      category: "security",
+      text: [
+        `Hi ${username},`,
+        "",
+        `Your Fotolokashen account (${email}) has been deleted.`,
+        "All account sessions have ended and credentials were revoked.",
+        "Photos and assets are queued for automatic removal, with retries if storage is unavailable.",
+        "",
+        "You are welcome to create a new account anytime.",
+      ].join("\n"),
+    },
   );
 }
 

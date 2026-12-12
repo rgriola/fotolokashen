@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { deleteFromImageKit } from "@/lib/storage";
-import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { apiResponse, apiError, requireAuth, authErrorResponse } from "@/lib/api-middleware";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { fencePhotoDeletion, lockPhotoFile } from "@/lib/staged-photo-uploads";
@@ -18,11 +18,7 @@ export async function DELETE(
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;

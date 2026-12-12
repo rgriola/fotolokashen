@@ -1,5 +1,5 @@
 import { after, NextRequest } from "next/server";
-import { requireAdmin, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAdmin, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
 import { sendAccountDeletionEmail } from "@/lib/email";
 import {
@@ -28,7 +28,7 @@ export async function DELETE(
 
   if (!authResult.authorized) {
     console.log("[DeleteUser] Unauthorized:", authResult.error);
-    return apiError(authResult.error || "Unauthorized", 401);
+    return authErrorResponse(authResult);
   }
 
   const adminUser = authResult.user!;

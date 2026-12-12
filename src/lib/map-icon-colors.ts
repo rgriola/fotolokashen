@@ -10,7 +10,7 @@ export const LOCATION_TYPE_CONFIG = {
   BROLL: { color: "#A85D27", adminOnly: false }, // Blue - general footage
   STORY: { color: "#D17330", adminOnly: false }, // Red - primary story location
   INTERVIEW: { color: "#F58638", adminOnly: false }, // Purple - interview subjects
-  EVENT: { color: "#F5DC38", adminOnly: false }, // Lime - special events
+  EVENT: { color: "#BAA72B", adminOnly: false }, // Lime - special events
   STAKEOUT: { color: "#4C5C54", adminOnly: false }, // Gray - surveillance
   DRONE: { color: "#5A8F75", adminOnly: false }, // Cyan - aerial footage
   SCENE: { color: "#53C28C", adminOnly: false }, // Green - scene location

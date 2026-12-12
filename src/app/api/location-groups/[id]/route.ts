@@ -4,6 +4,7 @@ import {
   apiResponse,
   apiError,
   requireAuth,
+  authErrorResponse,
   withAuth,
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
@@ -75,11 +76,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const { id } = await params;
@@ -169,11 +166,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const { id } = await params;
