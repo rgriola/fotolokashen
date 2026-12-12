@@ -1,5 +1,6 @@
 import { withAuth, apiResponse } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from "@/lib/legal";
 
 export const POST = withAuth(async (request, user) => {
   const now = new Date();
@@ -8,9 +9,9 @@ export const POST = withAuth(async (request, user) => {
     where: { id: user.id },
     data: {
       termsAcceptedAt: now,
-      termsVersion: "1.0",
+      termsVersion: CURRENT_TERMS_VERSION,
       privacyAcceptedAt: now,
-      privacyVersion: "1.0",
+      privacyVersion: CURRENT_PRIVACY_VERSION,
     },
   });
 
@@ -24,7 +25,10 @@ export const POST = withAuth(async (request, user) => {
         request.headers.get("x-real-ip") ||
         "unknown",
       userAgent: request.headers.get("user-agent") || "unknown",
-      metadata: { version: "1.0" },
+      metadata: {
+        version: CURRENT_TERMS_VERSION,
+        privacyVersion: CURRENT_PRIVACY_VERSION,
+      },
     },
   });
 

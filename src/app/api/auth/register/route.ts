@@ -10,18 +10,16 @@ import {
 import { sendVerificationEmail } from "@/lib/email";
 import { apiResponse, apiError, setAuthCookie } from "@/lib/api-middleware";
 import { validateUsername, isUsernameAvailable } from "@/lib/username-utils";
-import {
-  enforceRateLimit,
-  RateLimitPresets,
-} from "@/lib/rate-limit";
+import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { verifySignupChallenge } from "@/lib/turnstile";
 
 // Validation schema for registration
 const registerSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
   username: z
     .string()
     .min(3, "Username must be at least 3 characters")
-    .max(50, "Username must be less than 50 characters")
+    .max(30, "Username must be 30 characters or less")
     .regex(
       /^[a-zA-Z0-9_-]+$/,
       "Username can only contain letters, numbers, underscores, and hyphens",
@@ -36,7 +34,10 @@ const registerSchema = z.object({
     .regex(/[0-9]/, "Password must contain at least one number"),
   firstName: z.string().optional(),
   lastName: z.string().optional(),
-  dateOfBirth: z.string().min(1, "Date of birth is required"),
+  ageConfirmed: z.literal(true, {
+    error: "You must confirm that you are at least 18 years old",
+  }),
+  turnstileToken: z.string().min(1, "Complete the security check").max(2048),
 });
 
 /**
@@ -63,23 +64,22 @@ export async function POST(request: NextRequest) {
     });
     if (limited) return limited;
 
-    const { email, username, password, firstName, lastName, dateOfBirth } =
+    const { email, username, password, firstName, lastName, turnstileToken } =
       validation.data;
 
-    // Validate age (must be 18+)
-    const birthDate = new Date(dateOfBirth);
-    const today = new Date();
-    const age = today.getFullYear() - birthDate.getFullYear();
-    const monthDiff = today.getMonth() - birthDate.getMonth();
-    const dayDiff = today.getDate() - birthDate.getDate();
-    const actualAge =
-      monthDiff < 0 || (monthDiff === 0 && dayDiff < 0) ? age - 1 : age;
-
-    if (actualAge < 18) {
+    const challenge = await verifySignupChallenge(turnstileToken);
+    if (challenge === "unavailable") {
       return apiError(
-        "You must be at least 18 years old to create an account",
+        "The security check is temporarily unavailable. Please try again.",
+        503,
+        "CAPTCHA_UNAVAILABLE",
+      );
+    }
+    if (challenge === "invalid") {
+      return apiError(
+        "Security check failed. Please try again.",
         400,
-        "AGE_RESTRICTION",
+        "CAPTCHA_INVALID",
       );
     }
 
@@ -119,7 +119,6 @@ export async function POST(request: NextRequest) {
         passwordHash,
         firstName: firstName || null,
         lastName: lastName || null,
-        dateOfBirth: new Date(dateOfBirth),
         verificationToken: hashToken(verificationToken),
         verificationTokenExpiry,
         emailVerified: false,
@@ -180,10 +179,11 @@ export async function POST(request: NextRequest) {
     const deviceName = userAgent.split("(")[1]?.split(")")[0] || null;
 
     // Send verification email (don't fail registration if email fails)
+    let verificationEmailSent = false;
     try {
       // Pass platform so the verification link can redirect back to the native app
       const platform = deviceType === "mobile-browser-ios" ? "ios" : undefined;
-      const verificationEmailSent = await sendVerificationEmail(
+      verificationEmailSent = await sendVerificationEmail(
         email,
         verificationToken,
         username,
@@ -270,6 +270,7 @@ export async function POST(request: NextRequest) {
         },
         token,
         requiresVerification: !user.emailVerified,
+        verificationEmailSent,
       },
       201,
     );

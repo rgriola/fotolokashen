@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireAdmin, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAdmin, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import { env } from "@/lib/env";
 import {
   EMAIL_SUBJECTS,
@@ -101,7 +101,7 @@ export type EmailPreviewTemplateKey = keyof typeof TEMPLATES;
 export async function GET(req: NextRequest) {
   const authResult = await requireAdmin(req);
   if (!authResult.authorized) {
-    return apiError(authResult.error || "Unauthorized", 401);
+    return authErrorResponse(authResult);
   }
 
   const { searchParams } = new URL(req.url);

@@ -1,6 +1,6 @@
 import prisma from "@/lib/prisma";
 
-const USERNAME_REGEX = /^[a-zA-Z0-9_-]{3,50}$/;
+const USERNAME_REGEX = /^[a-zA-Z0-9_-]{3,30}$/;
 
 // Forbidden username patterns to prevent phishing/impersonation
 const FORBIDDEN_PATTERNS = [
@@ -28,8 +28,8 @@ export function validateUsername(username: string): {
     return { valid: false, error: "Username must be at least 3 characters" };
   }
 
-  if (username.length > 50) {
-    return { valid: false, error: "Username must be 50 characters or less" };
+  if (username.length > 30) {
+    return { valid: false, error: "Username must be 30 characters or less" };
   }
 
   if (!USERNAME_REGEX.test(username)) {

@@ -10,7 +10,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { LogOut, ArrowRight } from "lucide-react";
 
-export default function LogoutPage() {
+export default async function LogoutPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    reason?: string;
+    notification?: string;
+  }>;
+}) {
+  const params = await searchParams;
+  const accountDeleted = params.reason === "account-deleted";
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden">
       {/* Background Image Layer */}
@@ -38,19 +47,31 @@ export default function LogoutPage() {
               <LogOut className="h-8 w-8 text-primary" />
             </div>
             <CardTitle className="text-2xl">
-              You&apos;ve been logged out
+              {accountDeleted
+                ? "We retired your account"
+                : "You've been logged out"}
             </CardTitle>
             <CardDescription className="text-base mt-2">
-              Your session has ended successfully. Thank you for using our app.
+              {accountDeleted
+                ? "You have been signed out and all account sessions have ended. Media removal continues in the background."
+                : "Your session has ended successfully. Thank you for using our app."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground text-center">
-              You can sign in again or return to the home page.
+              {accountDeleted
+                ? "You can create a new account or return to the home page."
+                : "You can sign in again or return to the home page."}
             </p>
+            {accountDeleted && params.notification === "failed" && (
+              <p role="alert" className="text-sm text-warning text-center">
+                Your account was deleted, but we couldn&apos;t send the
+                confirmation email.
+              </p>
+            )}
             <Button asChild className="w-full" size="lg">
-              <Link href="/login">
-                Sign In Again
+              <Link href={accountDeleted ? "/register" : "/login"}>
+                {accountDeleted ? "Create a New Account" : "Sign In Again"}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>

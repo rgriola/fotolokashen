@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { apiResponse, apiError, requireAuth, authErrorResponse } from "@/lib/api-middleware";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
@@ -21,11 +21,7 @@ export async function GET(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;
@@ -82,11 +78,7 @@ export async function POST(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;

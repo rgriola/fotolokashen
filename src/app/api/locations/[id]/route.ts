@@ -6,7 +6,7 @@ import {
   lockLocationForPhotoWrite,
 } from "@/lib/location-photo-limit";
 import prisma from "@/lib/prisma";
-import { apiResponse, apiError, requireAuth } from "@/lib/api-middleware";
+import { apiResponse, apiError, requireAuth, authErrorResponse } from "@/lib/api-middleware";
 import { canEditLocation, canDeleteUserSave } from "@/lib/permissions";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import {
@@ -39,11 +39,7 @@ export async function GET(
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;
@@ -129,11 +125,7 @@ export async function PATCH(
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;
@@ -555,11 +547,7 @@ export async function DELETE(
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(
-        authResult.error || "Authentication required",
-        401,
-        "UNAUTHORIZED",
-      );
+      return authErrorResponse(authResult);
     }
 
     const user = authResult.user;

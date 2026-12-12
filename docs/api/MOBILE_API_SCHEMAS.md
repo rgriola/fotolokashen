@@ -13,10 +13,32 @@ a timeout/conflict: explicitly refresh, show the current setting and let the
 user confirm again. New saves start at version 0 without a precondition.
 See [Visibility API](VISIBILITY_API_VERIFICATION.md).
 
-**Last Updated**: February 23, 2026  
+**Last Updated**: December 12, 2026, 11:13 AM EST
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
 
 ---
+
+## Legal acceptance required
+
+Protected authenticated endpoints return HTTP 403 when either legal acceptance
+timestamp is missing or either accepted document version is outdated:
+
+```json
+{
+  "error": "Accept the current Terms of Service and Privacy Policy to continue.",
+  "code": "TERMS_ACCEPTANCE_REQUIRED"
+}
+```
+
+This response does **not** invalidate the session. Keep existing credentials,
+show the current Terms of Service and Privacy Policy, and require explicit
+acceptance. POST `/api/onboarding/accept-terms` records both current versions;
+then refresh GET `/api/v1/users/me` and retry the original action.
+GET `/api/v1/users/me` remains available before acceptance, but PATCH does not.
+Authentication, verification, logout, legal content, and authenticated
+self-deletion remain accessible. See
+[Sign-up security](../guides/SIGNUP_SECURITY.md#account-wide-legal-acceptance)
+for the complete exception list and native rollout requirements.
 
 ## ⚠️ CRITICAL: Coordinate Field Names
 

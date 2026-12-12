@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireAdmin, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAdmin, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
 
 /**
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   // Check admin authorization
   const authResult = await requireAdmin(req);
   if (!authResult.authorized) {
-    return apiError(authResult.error || "Unauthorized", 401);
+    return authErrorResponse(authResult);
   }
 
   try {

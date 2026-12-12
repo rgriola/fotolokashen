@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { DELETE } from "./route";
 import { requireAuth } from "@/lib/api-middleware";
+import { sendAccountDeletionEmail } from "@/lib/email";
 import {
   deleteAccountAndQueueMedia,
   processAccountMediaCleanup,
@@ -24,6 +25,7 @@ vi.mock("@/lib/account-deletion", () => ({
   deleteAccountAndQueueMedia: vi.fn(),
   processAccountMediaCleanup: vi.fn(),
 }));
+vi.mock("@/lib/email", () => ({ sendAccountDeletionEmail: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({
   enforceRateLimit: vi.fn().mockResolvedValue(null),
   RateLimitPresets: { ACCOUNT_ACTION: {} },
@@ -39,6 +41,7 @@ describe("self account deletion", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     afterCallbacks.length = 0;
+    vi.mocked(sendAccountDeletionEmail).mockResolvedValue(true);
   });
 
   async function authorize() {
@@ -50,6 +53,10 @@ describe("self account deletion", () => {
         Object.keys(USER_PUBLIC_SELECT).map((key) => [key, null]),
       ),
       id: 42,
+      email: "deleted@example.com",
+      username: "deleted-user",
+      firstName: "Deleted",
+      lastName: "User",
       createdAt: new Date(),
     });
     vi.mocked(requireAuth).mockResolvedValue({ authorized: true, user });
@@ -65,6 +72,7 @@ describe("self account deletion", () => {
       });
       expect((await DELETE(request())).status).toBe(status);
       expect(deleteAccountAndQueueMedia).not.toHaveBeenCalled();
+      expect(sendAccountDeletionEmail).not.toHaveBeenCalled();
     },
   );
 
@@ -75,6 +83,7 @@ describe("self account deletion", () => {
     );
     expect((await DELETE(request())).status).toBe(500);
     expect(afterCallbacks).toHaveLength(0);
+    expect(sendAccountDeletionEmail).not.toHaveBeenCalled();
   });
 
   it("returns not-found when the authenticated account no longer exists", async () => {
@@ -82,6 +91,7 @@ describe("self account deletion", () => {
     vi.mocked(deleteAccountAndQueueMedia).mockResolvedValueOnce(null);
     expect((await DELETE(request())).status).toBe(404);
     expect(afterCallbacks).toHaveLength(0);
+    expect(sendAccountDeletionEmail).not.toHaveBeenCalled();
   });
 
   it("commits first and schedules cleanup after responding with the existing success contract", async () => {
@@ -92,13 +102,58 @@ describe("self account deletion", () => {
     expect(await response.json()).toMatchObject({
       success: true,
       mediaCleanup: "queued",
+      deletionEmailSent: true,
     });
+    expect(response.headers.get("set-cookie")).toMatch(
+      /auth_token=;.*Max-Age=0/,
+    );
+    expect(sendAccountDeletionEmail).toHaveBeenCalledWith(
+      "deleted@example.com",
+      "Deleted User",
+    );
+    expect(
+      vi.mocked(deleteAccountAndQueueMedia).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(sendAccountDeletionEmail).mock.invocationCallOrder[0],
+    );
     expect(deleteAccountAndQueueMedia).toHaveBeenCalledWith(42);
     expect(processAccountMediaCleanup).not.toHaveBeenCalled();
     expect(afterCallbacks).toHaveLength(1);
     await afterCallbacks[0]();
     expect(processAccountMediaCleanup).toHaveBeenCalledWith("cleanup-id");
   });
+
+  it.each(["rejected", "throws"])(
+    "keeps the deletion successful and clears the cookie when email %s",
+    async (failure) => {
+      await authorize();
+      vi.mocked(deleteAccountAndQueueMedia).mockResolvedValueOnce("cleanup-id");
+      if (failure === "throws") {
+        vi.mocked(sendAccountDeletionEmail).mockRejectedValueOnce(
+          new Error("mail unavailable"),
+        );
+      } else {
+        vi.mocked(sendAccountDeletionEmail).mockResolvedValueOnce(false);
+      }
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const response = await DELETE(request());
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          success: true,
+          deletionEmailSent: false,
+          mediaCleanup: "queued",
+        });
+        expect(response.headers.get("set-cookie")).toMatch(
+          /auth_token=;.*Max-Age=0/,
+        );
+        expect(log).toHaveBeenCalled();
+        expect(afterCallbacks).toHaveLength(1);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it("handles failed post-response execution explicitly without changing the committed response", async () => {
     await authorize();

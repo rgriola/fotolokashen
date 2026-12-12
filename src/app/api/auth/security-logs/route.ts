@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import { getUserSecurityLogs, formatSecurityLog } from "@/lib/security";
 
 /**
@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     const logs = await getUserSecurityLogs(authResult.user.id, 50);

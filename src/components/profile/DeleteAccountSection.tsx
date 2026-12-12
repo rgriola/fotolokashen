@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Card,
   CardContent,
@@ -26,7 +26,7 @@ import { TOAST } from "@/lib/constants/messages";
 import { useAuth } from "@/lib/auth-context";
 
 export function DeleteAccountSection() {
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
@@ -63,10 +63,13 @@ export function DeleteAccountSection() {
         throw new Error(errorMessage);
       }
 
-      toast.success(TOAST.PROFILE.ACCOUNT_DELETED);
-
-      // Redirect to logout page (no need to call logout API, user is already deleted)
-      router.push("/logout");
+      const result: { deletionEmailSent?: boolean } = await response.json();
+      queryClient.clear();
+      window.location.replace(
+        result.deletionEmailSent === false
+          ? "/logout?reason=account-deleted&notification=failed"
+          : "/logout?reason=account-deleted",
+      );
     } catch (error) {
       console.error("Error deleting account:", error);
       toast.error(
@@ -170,7 +173,7 @@ export function DeleteAccountSection() {
                 id="confirm-delete"
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="Type DELETE"
+                placeholder="Response"
                 className="font-mono"
                 autoComplete="off"
               />

@@ -19,6 +19,7 @@
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isProtectedPage } from "@/lib/legal";
 import {
   addRateLimitHeaders,
   rateLimitResponse,
@@ -32,18 +33,6 @@ import {
  * Path prefixes that require authentication.
  * Unauthenticated users are redirected to /login?next=<pathname>.
  */
-const PROTECTED_PREFIXES = [
-  "/map",
-  "/locations",
-  "/profile",
-  "/search",
-  "/projects",
-  "/member-support",
-  "/create-with-photo",
-  "/admin",
-  "/preview",
-];
-
 /**
  * Auth-only routes — redirect to /map if the user is already logged in.
  */
@@ -144,7 +133,7 @@ export async function proxy(request: NextRequest) {
   const authenticated = token ? isTokenValid(token) : false;
 
   // ── 4. Protected routes ────────────────────────────────────────────────
-  if (PROTECTED_PREFIXES.some((p) => pathname.startsWith(p))) {
+  if (isProtectedPage(pathname) || pathname === "/accept-terms") {
     if (!authenticated) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", pathname);

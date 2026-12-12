@@ -12,7 +12,8 @@ vi.mock("@/lib/prisma", () => ({
     photo: { findMany: vi.fn() },
   },
 }));
-vi.mock("@/lib/api-middleware", () => ({
+vi.mock("@/lib/api-middleware", async (importOriginal) => ({
+  authErrorResponse: (await importOriginal<typeof import("@/lib/api-middleware")>()).authErrorResponse,
   requireAuth: vi.fn(),
   withAuth: (handler: unknown) => handler,
   apiResponse: (data: unknown, status = 200) =>
@@ -309,6 +310,19 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
   it("requires authentication", async () => {
     vi.mocked(requireAuth).mockResolvedValue({ authorized: false } as never);
     expect((await send(editable)).status).toBe(401);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("preserves a legal-acceptance rejection without writing location data", async () => {
+    vi.mocked(requireAuth).mockResolvedValue({
+      authorized: false,
+      status: 403,
+      code: "TERMS_ACCEPTANCE_REQUIRED",
+      error: "Accept the current terms to continue.",
+    });
+    const response = await send(editable);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "TERMS_ACCEPTANCE_REQUIRED" });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

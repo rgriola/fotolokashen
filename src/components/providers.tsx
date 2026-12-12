@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/lib/auth-context";
 import { ReactNode, useState } from "react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import { LegalAcceptanceGate } from "@/components/auth/LegalAcceptanceGate";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -21,7 +22,9 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>{children}</AuthProvider>
+      <AuthProvider>
+        <LegalAcceptanceGate>{children}</LegalAcceptanceGate>
+      </AuthProvider>
       <SpeedInsights
         beforeSend={(event) =>
           new URL(event.url).pathname.startsWith("/s/") ? null : event

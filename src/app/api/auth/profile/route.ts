@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAuth, apiResponse, apiError } from "@/lib/api-middleware";
+import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
 import { sanitizeUserInput } from "@/lib/sanitize";
 
@@ -94,7 +94,7 @@ export async function PATCH(request: NextRequest) {
     const authResult = await requireAuth(request);
 
     if (!authResult.authorized || !authResult.user) {
-      return apiError(authResult.error || "Unauthorized", 401, "UNAUTHORIZED");
+      return authErrorResponse(authResult);
     }
 
     const body = await request.json();

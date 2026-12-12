@@ -4,12 +4,14 @@ import {
   apiResponse,
   apiError,
   authErrorResponse,
+  clearAuthCookie,
 } from "@/lib/api-middleware";
 import {
   deleteAccountAndQueueMedia,
   processAccountMediaCleanup,
 } from "@/lib/account-deletion";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { sendAccountDeletionEmail } from "@/lib/email";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -46,9 +48,26 @@ export async function DELETE(req: NextRequest) {
       });
     }
   });
-  return apiResponse({
+  const user = authResult.user;
+  const userName =
+    [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username;
+  let deletionEmailSent = false;
+  try {
+    deletionEmailSent = await sendAccountDeletionEmail(user.email, userName);
+    if (!deletionEmailSent) {
+      console.error("[DeleteAccount] Deletion notification was not accepted");
+    }
+  } catch (error) {
+    console.error("[DeleteAccount] Deletion notification failed", error);
+  }
+
+  const response = apiResponse({
     success: true,
-    message: "Account deleted. Media removal queued for automatic cleanup.",
+    message:
+      "We retired your account. Media removal queued for automatic cleanup.",
     mediaCleanup: "queued",
+    deletionEmailSent,
   });
+  clearAuthCookie(response);
+  return response;
 }

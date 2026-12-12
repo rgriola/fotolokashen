@@ -13,7 +13,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { email } = body;
+    const { email, platform } = body;
 
     if (!email) {
       return apiError("Email is required", 400, "VALIDATION_ERROR");
@@ -66,6 +66,7 @@ export async function POST(request: NextRequest) {
       user.email,
       verificationToken,
       user.username,
+      platform === "ios" ? "ios" : undefined,
     );
     if (!emailSent) {
       return apiError(

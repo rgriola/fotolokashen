@@ -140,7 +140,7 @@ export const TOAST = {
     PRIVACY_SAVE_FAILED: "Failed to save settings",
     HOME_LOCATION_UPDATED: "Home location updated successfully",
     HOME_LOCATION_FAILED: "Failed to update home location",
-    ACCOUNT_DELETED: "Your account has been deleted",
+    ACCOUNT_DELETED: "We retired your account",
     ACCOUNT_DELETE_FAILED: "Failed to delete account",
     DELETE_CONFIRM_REQUIRED: "Please type DELETE to confirm",
     TOUR_RESTART_FAILED: "Failed to restart tour",
