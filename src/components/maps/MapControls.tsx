@@ -274,11 +274,14 @@ export function MapControls({
 
         {/* Sheet with all controls */}
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
-          <SheetContent side="bottom" className="h-auto rounded-t-2xl">
-            <SheetHeader>
+          <SheetContent
+            side="bottom"
+            className="h-auto max-h-[90dvh] gap-0 rounded-t-2xl"
+          >
+            <SheetHeader className="shrink-0 pb-2">
               <SheetTitle className="text-left">Map Controls</SheetTitle>
             </SheetHeader>
-            <div className="mt-6 space-y-3">
+            <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-4">
               {/* Search */}
               <button
                 onClick={() => handleActionClick(onSearchClick)}
