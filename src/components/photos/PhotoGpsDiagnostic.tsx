@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   inspectPhotoGps,
   PhotoGpsDiagnosticError,
@@ -15,11 +16,29 @@ export function PhotoGpsDiagnostic() {
     size: number;
   } | null>(null);
   const [failureStage, setFailureStage] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const downloadUrlRef = useRef<string | null>(null);
   const requestId = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (downloadUrlRef.current) {
+        URL.revokeObjectURL(downloadUrlRef.current);
+      }
+    };
+  }, []);
 
   async function handleSelect(file: File | undefined) {
     const currentRequest = ++requestId.current;
     setResult(null);
+    setSelectedFile(file ?? null);
+    if (downloadUrlRef.current) {
+      URL.revokeObjectURL(downloadUrlRef.current);
+    }
+    const url = file ? URL.createObjectURL(file) : null;
+    downloadUrlRef.current = url;
+    setDownloadUrl(url);
     setFailureStage(null);
     setFileInfo(
       file ? { type: file.type || "Unknown", size: file.size } : null,
@@ -69,6 +88,20 @@ export function PhotoGpsDiagnostic() {
             event.target.value = "";
           }}
         />
+        {selectedFile && downloadUrl && (
+          <div className="space-y-2">
+            <Button variant="outline" asChild>
+              <a href={downloadUrl} download={selectedFile.name}>
+                Save selected file
+              </a>
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Saves the exact file the browser provided, without conversion.
+              This copy may contain private photo and location metadata; share
+              only a non-sensitive test photo.
+            </p>
+          </div>
+        )}
         <div aria-live="polite" className="text-sm">
           {fileInfo && (
             <div className="space-y-1">
