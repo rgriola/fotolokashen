@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { inspectPhotoGps } from "../photo-gps-diagnostic";
+import {
+  inspectPhotoGps,
+  PhotoGpsDiagnosticError,
+} from "../photo-gps-diagnostic";
 
 describe("photo GPS diagnostic", () => {
   it("reports GPS tags without exposing their values", async () => {
@@ -54,6 +57,17 @@ describe("photo GPS diagnostic", () => {
       inspectPhotoGps(
         new File(["not an image"], "invalid.jpg", { type: "image/jpeg" }),
       ),
-    ).rejects.toThrow();
+    ).rejects.toEqual(new PhotoGpsDiagnosticError("Parse metadata"));
+  });
+
+  it("distinguishes file access failures from parser failures", async () => {
+    const file = new File([], "photo.jpg", { type: "image/jpeg" });
+    Object.defineProperty(file, "arrayBuffer", {
+      value: () => Promise.reject(new Error("private file details")),
+    });
+
+    await expect(inspectPhotoGps(file)).rejects.toEqual(
+      new PhotoGpsDiagnosticError("Read file"),
+    );
   });
 });

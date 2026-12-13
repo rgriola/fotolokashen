@@ -5,8 +5,19 @@ export interface PhotoGpsDiagnostic {
   longitudeFound: boolean;
 }
 
+export class PhotoGpsDiagnosticError extends Error {
+  constructor(
+    public readonly stage: "Load reader" | "Read file" | "Parse metadata",
+  ) {
+    super(`${stage} failed`);
+    this.name = "PhotoGpsDiagnosticError";
+  }
+}
+
 export async function inspectPhotoGps(file: File): Promise<PhotoGpsDiagnostic> {
-  const exifr = await import("exifr");
+  const exifr = await import("exifr").catch(() => {
+    throw new PhotoGpsDiagnosticError("Load reader");
+  });
   const parse = exifr.default ? exifr.default.parse : exifr.parse;
   const options = {
     tiff: true,
@@ -17,7 +28,12 @@ export async function inspectPhotoGps(file: File): Promise<PhotoGpsDiagnostic> {
     sanitize: false,
     silentErrors: false,
   };
-  const parsed: unknown = await parse(await file.arrayBuffer(), options);
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new PhotoGpsDiagnosticError("Read file");
+  });
+  const parsed: unknown = await parse(bytes, options).catch(() => {
+    throw new PhotoGpsDiagnosticError("Parse metadata");
+  });
   const tags = parsed && typeof parsed === "object" ? Object.keys(parsed) : [];
 
   return {

@@ -3,17 +3,27 @@
 import { useRef, useState } from "react";
 import {
   inspectPhotoGps,
+  PhotoGpsDiagnosticError,
   type PhotoGpsDiagnostic as DiagnosticResult,
 } from "@/lib/photo-gps-diagnostic";
 
 export function PhotoGpsDiagnostic() {
   const [result, setResult] = useState<DiagnosticResult | null>(null);
   const [status, setStatus] = useState<"idle" | "reading" | "error">("idle");
+  const [fileInfo, setFileInfo] = useState<{
+    type: string;
+    size: number;
+  } | null>(null);
+  const [failureStage, setFailureStage] = useState<string | null>(null);
   const requestId = useRef(0);
 
   async function handleSelect(file: File | undefined) {
     const currentRequest = ++requestId.current;
     setResult(null);
+    setFailureStage(null);
+    setFileInfo(
+      file ? { type: file.type || "Unknown", size: file.size } : null,
+    );
     if (!file) {
       setStatus("idle");
       return;
@@ -25,8 +35,13 @@ export function PhotoGpsDiagnostic() {
       if (currentRequest !== requestId.current) return;
       setResult(diagnostic);
       setStatus("idle");
-    } catch {
+    } catch (error) {
       if (currentRequest !== requestId.current) return;
+      setFailureStage(
+        error instanceof PhotoGpsDiagnosticError
+          ? error.stage
+          : "Unknown stage",
+      );
       setStatus("error");
     }
   }
@@ -55,15 +70,26 @@ export function PhotoGpsDiagnostic() {
           }}
         />
         <div aria-live="polite" className="text-sm">
+          {fileInfo && (
+            <div className="space-y-1">
+              <p>File type: {fileInfo.type}</p>
+              <p>File size: {fileInfo.size.toLocaleString()} bytes</p>
+            </div>
+          )}
           {status === "reading" && <p>Reading photo metadata...</p>}
           {status === "error" && (
-            <p className="text-destructive">
-              Could not read this photo&apos;s metadata. Try another photo.
-            </p>
+            <div className="space-y-1">
+              <p className="text-destructive">
+                Could not read this photo&apos;s metadata.
+              </p>
+              <p>Failed step: {failureStage}</p>
+              <p className="text-muted-foreground">
+                GPS status is unknown because the check failed.
+              </p>
+            </div>
           )}
           {result && (
             <div className="space-y-1">
-              <p>File type: {result.fileType}</p>
               <p>EXIF metadata detected: {result.exifFound ? "Yes" : "No"}</p>
               <p>
                 GPS latitude tag detected: {result.latitudeFound ? "Yes" : "No"}
