@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   MapPinIcon,
-  Navigation,
   Users,
   Map,
   Search,
@@ -27,8 +26,6 @@ import {
 } from "@/components/ui/tooltip";
 
 interface MapControlsProps {
-  userLocation: { lat: number; lng: number } | null;
-  onGpsToggle: () => Promise<void>;
   onFriendsClick: () => void;
   onViewAllClick: () => void;
   onMyLocationsClick: () => void;
@@ -41,8 +38,6 @@ interface MapControlsProps {
 }
 
 export function MapControls({
-  userLocation,
-  onGpsToggle,
   onFriendsClick,
   onViewAllClick,
   onMyLocationsClick,
@@ -82,33 +77,6 @@ export function MapControls({
                 className="bg-foreground text-background border-border px-3 py-2 text-sm font-medium shadow-xl"
               >
                 <p>Search Google Maps</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
-
-          {/* GPS Toggle Button */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                data-tour="gps-toggle"
-                onClick={onGpsToggle}
-                className={`shadow-lg border border-border transition-colors h-12 w-12 p-0 ${
-                  userLocation
-                    ? "bg-[#4285F4] hover:bg-[#3367D6] text-white border-transparent"
-                    : "bg-muted-foreground hover:bg-foreground text-white border-transparent"
-                }`}
-              >
-                <Navigation
-                  className={`w-5 h-5 ${userLocation ? "fill-current" : ""}`}
-                />
-              </Button>
-            </TooltipTrigger>
-            {showTooltips && (
-              <TooltipContent
-                side="right"
-                className="bg-foreground text-background border-border px-3 py-2 text-sm font-medium shadow-xl"
-              >
-                <p>{userLocation ? "Location Off" : "Location On"}</p>
               </TooltipContent>
             )}
           </Tooltip>
@@ -293,31 +261,6 @@ export function MapControls({
                   <div className="text-xs text-muted-foreground">
                     Find locations on the map
                   </div>
-                </div>
-              </button>
-
-              {/* GPS Toggle */}
-              <button
-                onClick={() => handleActionClick(onGpsToggle)}
-                className={`w-full flex items-center gap-3 p-4 rounded-lg border transition-all ${
-                  userLocation
-                    ? "bg-[#4285F4] hover:bg-[#3367D6] text-white border-transparent"
-                    : "bg-muted-foreground hover:bg-foreground text-white border-transparent"
-                }`}
-              >
-                <Navigation
-                  className={`w-5 h-5 shrink-0 ${userLocation ? "fill-current" : ""}`}
-                />
-                <div className="flex-1 text-left">
-                  <div className="font-medium">GPS Location</div>
-                  <div className="text-xs opacity-90">
-                    {userLocation
-                      ? "Currently shown on map"
-                      : "Show your location"}
-                  </div>
-                </div>
-                <div className="text-sm font-medium">
-                  {userLocation ? "On" : "Off"}
                 </div>
               </button>
 

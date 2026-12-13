@@ -17,7 +17,7 @@ export const ONBOARDING_STEPS: Step[] = [
     content:
       "Show your current GPS location on the map. This is private and only visible to you.",
     title: "Your GPS Location",
-    placement: "right",
+    placement: "bottom",
     offset: 10,
   },
   {

@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { GpsPermissionDialog } from "@/components/maps/GpsPermissionDialog";
 import { GpsWelcomeBanner } from "@/components/maps/GpsWelcomeBanner";
+import { GpsToggle } from "@/components/maps/GpsToggle";
 import { MapControls } from "@/components/maps/MapControls";
 import { DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
 import { ShareLocationDialog } from "@/components/dialogs/ShareLocationDialog";
@@ -430,32 +431,18 @@ function MapPageInner() {
           )}
         </GoogleMap>
 
-        {/* GPS Coordinates Display - Top Right, to the left of map controls */}
-        <div
-          className={`
-                        fixed top-20 z-10
-                        bg-black/50 text-white px-3 py-2 rounded-lg text-sm font-medium shadow-lg
-                        transition-all duration-300 ease-in-out
-                        ${rightPanelOpen ? "right-[calc(50%+14rem)]" : "right-56"}
-                    `}
-        >
-          {gpsEnabled && userLocation ? (
-            <div className="flex gap-3">
-              <span>Lat: {userLocation.lat.toFixed(3)}</span>
-              <span>Lng: {userLocation.lng.toFixed(3)}</span>
-            </div>
-          ) : (
-            <div>Toggle GPS</div>
-          )}
-        </div>
+        <GpsToggle
+          enabled={gpsEnabled}
+          location={userLocation}
+          onToggle={handleGPSClick}
+          rightPanelOpen={rightPanelOpen}
+        />
 
         {/* Custom Map Controls - Top Right (Map type + Zoom) */}
         <CustomMapControls map={map} rightPanelOpen={rightPanelOpen} />
 
         {/* Map Controls - Responsive (Desktop: left-side vertical buttons, Mobile: bottom floating menu) */}
         <MapControls
-          userLocation={userLocation}
-          onGpsToggle={handleGPSClick}
           onSearchClick={() => setShowSearchDialog(true)}
           hideMobileButton={isSidebarOpen}
           onFriendsClick={() => router.push("/search")}
