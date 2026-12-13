@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import sharp from "sharp";
+import { inspectPhotoGps } from "../photo-gps-diagnostic";
+
+describe("photo GPS diagnostic", () => {
+  it("reports GPS tags without exposing their values", async () => {
+    const image = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "blue" },
+    })
+      .jpeg()
+      .withExifMerge({
+        IFD3: {
+          GPSLatitudeRef: "N",
+          GPSLatitude: "40/1 45/1 0/1",
+          GPSLongitudeRef: "W",
+          GPSLongitude: "73/1 59/1 0/1",
+        },
+      })
+      .toBuffer();
+
+    await expect(
+      inspectPhotoGps(
+        new File([new Uint8Array(image)], "photo.jpg", { type: "image/jpeg" }),
+      ),
+    ).resolves.toEqual({
+      fileType: "image/jpeg",
+      exifFound: true,
+      latitudeFound: true,
+      longitudeFound: true,
+    });
+  });
+
+  it("reports missing tags in a photo without EXIF", async () => {
+    const image = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "blue" },
+    })
+      .jpeg()
+      .toBuffer();
+
+    await expect(
+      inspectPhotoGps(
+        new File([new Uint8Array(image)], "photo.jpg", { type: "image/jpeg" }),
+      ),
+    ).resolves.toEqual({
+      fileType: "image/jpeg",
+      exifFound: false,
+      latitudeFound: false,
+      longitudeFound: false,
+    });
+  });
+
+  it("surfaces unreadable files as errors", async () => {
+    await expect(
+      inspectPhotoGps(
+        new File(["not an image"], "invalid.jpg", { type: "image/jpeg" }),
+      ),
+    ).rejects.toThrow();
+  });
+});

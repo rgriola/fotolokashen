@@ -26,6 +26,7 @@ import { reverseGeocodeGPS } from "@/lib/photo-utils";
 import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { useAuth } from "@/lib/auth-context";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
+import { PhotoGpsDiagnostic } from "@/components/photos/PhotoGpsDiagnostic";
 import {
   firstPhotoCoordinates,
   locationPhotoPayload,
@@ -380,6 +381,7 @@ export function CreateLocationWithPhoto({
 
   return (
     <div className="space-y-6">
+      <PhotoGpsDiagnostic />
       {/* Photo Upload Section */}
       <Card>
         <CardHeader className="pb-3">
