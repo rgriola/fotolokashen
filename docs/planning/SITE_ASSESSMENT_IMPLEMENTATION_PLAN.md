@@ -1,12 +1,134 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 2:27 PM EST
+**Last updated:** December 17, 2026, 5:24 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
 Physical-device testing was reported passed by the user. Preview and
-Production are intentionally shared; writer cutover, backup verification,
-and deployment-specific scanner/runtime verification remain unresolved.
+Production are intentionally shared. Reconciliation is complete and the
+maintenance guard has been disabled on the current deployments. The user
+reported that locations load on both sites. The user deferred deployed
+scanner work; it is not an assessment activation prerequisite. Revised
+privacy implementation and runtime verification remain outstanding. Feature
+activation requires separate approval.
+
+### Revised privacy and share-link decisions
+
+**December 17, 2026, 5:09 PM EST:** The user revised the earlier
+creator/admin-only assessment-read design. These decisions are only
+partially implemented, as recorded below, and supersede conflicting proposed
+privacy rules elsewhere in this plan:
+
+- The location creator's saved-copy visibility controls the assessment.
+  Another person's saved-copy visibility must not broaden that audience.
+  If the creator no longer has a saved copy, treat the assessment as private
+  until the creator saves it again.
+- A public location's assessment is available to its audience; a
+  `following` location is available to people the creator follows, not
+  merely people who follow the creator. A private location's full details
+  are restricted to its creator and site-wide admins.
+- Contacts may be shown to the creator, site-wide admins, and people the
+  creator follows when the location is available to them. Other public
+  viewers must not receive contacts.
+- An anonymous or signed-out share-link recipient sees only the main photo,
+  title, production notes, and address. A signed-in, untrusted recipient of a
+  non-public location sees the same limited preview. Authenticated viewers
+  otherwise receive details according to the creator's visibility and trust
+  settings.
+- Implement the web and API changes first, with iOS to follow separately.
+  Existing iOS versions require coordinates in share responses, so the
+  stricter preview may make their share links fail until the app is updated.
+
+**Saved-location assessment reads (December 17, 2026, 5:24 PM EST):** The
+authenticated saved-location list and detail APIs now check the creator's
+saved-copy visibility and follow direction before including assessment
+fields. Creator/admin access remains available; an absent creator save
+defaults to private. The read flag remains default-off. Seven isolated local
+PostgreSQL integration tests passed, including public, following, private,
+missing-creator-save, admin, and flag-off cases. The tests mock authentication.
+
+This is not a complete privacy implementation. Contact redaction, public and
+friends assessment display, the revised share preview and authenticated
+share flow, and alternate location-read paths still need implementation and
+verification. The current share implementation returns more than the
+proposed preview. Do not enable the feature or deploy this as a completed
+privacy change. ClamAV remains deferred by the user; no scanner configuration
+change is authorized by this decision.
+
+### Reconciliation record
+
+**December 17, 2026, 2:54 PM EST:** With explicit user approval, ran
+`scripts/reconcile-site-assessments.sql` against Neon project
+`sweet-rice-75910400`, branch `br-restless-lake-a4ye1qic`, database `neondb`,
+using its verified direct endpoint. The transaction committed 33 assessment
+rows. A second run committed zero changes. The subsequent aggregate check
+found 69 locations, 34 assessments, zero missing assessments, and zero
+overlap mismatches.
+
+The user accepted the tested 1:08 PM local backup and the potential loss of
+subsequent changes; it is not a separately verified encrypted backup.
+The user confirmed that other writers were stopped, and approved deleting
+older Vercel deployments. The two remaining Preview and Production deployments
+returned the maintenance response after reconciliation. This guard does not
+block direct database access, jobs, or other unguarded write paths.
+
+A failed connection check exposed part of a database connection string,
+including its password, in session tool output. The user chose to finish
+reconciliation before rotating the credential and subsequently reported that
+the password was rotated and Vercel and GitHub secrets updated. Vercel's
+`DATABASE_URL` update timestamp and GitHub's production secret update were
+observed, but the secret values and GitHub database target were not verified.
+Do not record credentials here.
+
+**Maintenance exit (December 17, 2026, 3:23 PM EST):** With the user's
+approval, new Production and Preview deployments were created after the
+configuration update. The active `fotolokashen.com` deployment is
+`dpl_9xQrjLGf6FTtW4BYBCY4NDVGvKtm`; `merkelvision.com` serves
+`dpl_9ymmgSJGgkqSTu7gwh7Ddj7atRSu`. Unauthenticated location-create requests
+on both return `UNAUTHORIZED` instead of the maintenance response. This
+confirms the guard is off, not authenticated database connectivity or
+successful writes. At 3:25 PM the user reported that locations load on both
+sites after signing in; successful writes have not been independently tested.
+
+Deployment-specific scanner and privacy checks were incomplete at this point.
+The user subsequently deferred scanner work and revised the privacy rules
+above. Do not enable assessment reads without verifying the revised privacy
+rules and obtaining approval.
+
+**Scanner decision (December 17, 2026, 3:26 PM EST):** The user deferred
+deployed scanner work. No current Vercel variables matching `CLAMAV`,
+`VIRUS_SCAN`, or `FEATURE_SITE_ASSESSMENT_READS` were listed; that does not
+establish the deployed runtime state. The scanner code defaults to localhost
+and fail-open behavior when its respective settings are absent. No recent
+photo-upload runtime logs were found, so deployed scanner availability and
+actual scanning remain unverified. No test file was uploaded. Existing local
+privacy integration coverage is not a substitute for the target-specific
+privacy checks. The user subsequently deferred scanner work independently of
+the assessment rollout. Keep assessment activation on hold until the
+revised privacy rules are verified and activation is approved.
+
+**Isolated privacy recheck (December 17, 2026, 3:28 PM EST):** The focused
+creator/admin privacy integration test passed against a disposable local
+PostgreSQL database with `pg_trgm`; the other five tests in the suite were
+skipped by the test selector. It exercised creator, admin, other-saver,
+share-link, friends/public API, and disabled-flag behavior with mocked
+authentication. The temporary server and files were removed. This is not a
+test of deployed authentication, real share URLs, or target-specific privacy.
+The deployment-specific privacy check remains open; scanner work is deferred.
+
+**Production read-only check (December 17, 2026, 3:43 PM EST):** After the
+user signed in, `GET /api/locations?limit=1` returned HTTP 200,
+`siteAssessmentEnabled: false`, and one location without a `siteAssessment`
+property. No location details were recorded and no data was changed. This
+confirms the flag-off response for that account and deployment only; it does
+not verify flag-on privacy or the protected Preview deployment. The Preview
+browser encountered Vercel authentication; the user chose to skip that check.
+
+**Isolated compatibility recheck (December 17, 2026, 3:45 PM EST):** All six
+Site Assessment PostgreSQL integration tests passed against a disposable local
+database, including compatibility writes, clears, privacy, and repeatable
+reconciliation. The test server and temporary files were removed. This does
+not verify deployed Preview behavior or scanner availability.
 
 ### Shared-target backup and restore plan
 
@@ -97,8 +219,9 @@ Role credentials, ImageKit media and deployed configuration are not in
 these files. The archive and role export were captured at different times,
 and are local, access-restricted copies rather than a separately verified
 encrypted backup. Full application recovery remains unverified.
-Reconciliation and activation remain on hold pending recovery decisions and
-the other rollout gates.
+At the time of this backup test, reconciliation and activation remained on
+hold pending recovery decisions and the other rollout gates. The later
+reconciliation record above supersedes that status.
 
 **Read-only rollout recheck (December 17, 2026, 1:39 PM EST):**
 
