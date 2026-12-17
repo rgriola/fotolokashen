@@ -1,6 +1,6 @@
 "use client";
 
-import { useLoadScript } from "@react-google-maps/api";
+import { useJsApiLoader } from "@react-google-maps/api";
 import { createContext, useContext, ReactNode } from "react";
 
 const libraries: ("places" | "geometry" | "drawing")[] = ["places", "geometry"];
@@ -10,10 +10,9 @@ interface GoogleMapsContextType {
   loadError: Error | undefined;
 }
 
-const GoogleMapsContext = createContext<GoogleMapsContextType>({
-  isLoaded: false,
-  loadError: undefined,
-});
+const GoogleMapsContext = createContext<GoogleMapsContextType | undefined>(
+  undefined,
+);
 
 export function useGoogleMaps() {
   const context = useContext(GoogleMapsContext);
@@ -38,7 +37,7 @@ interface GoogleMapsProviderProps {
  * ALL pages (including auth pages) until the Google Maps SDK finished loading.
  */
 export function GoogleMapsProvider({ children }: GoogleMapsProviderProps) {
-  const { isLoaded, loadError } = useLoadScript({
+  const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
     libraries,
   });
