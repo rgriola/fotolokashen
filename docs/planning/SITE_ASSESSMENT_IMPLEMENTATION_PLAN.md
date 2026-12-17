@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 2:11 PM EST
+**Last updated:** December 17, 2026, 2:27 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -207,6 +207,20 @@ error code using non-mutating test requests, and establish recovery from
 failed or partial deployment. Resume only after reconciliation and consistency
 checks, using a separately approved deployment. The local code is not yet
 deployed; no maintenance setting or shared database write was made.
+
+**Photo-delete safety follow-up (December 17, 2026, 2:27 PM EST):** The
+user promoted the original guard to Production; Preview also contains it.
+Neither current project environment configuration listed the maintenance
+setting when checked, so its deployed runtime state has not been verified.
+
+The inspected iOS edit flow deletes selected photos before sending its
+location PATCH. To avoid deleting photos when that PATCH is paused, the
+local follow-up also applies the same guard to `DELETE /api/photos/[id]`.
+That change blocks all explicit location-photo deletions through this endpoint
+during maintenance; it is not deployed or enabled yet. It does not cover
+other deletion paths, old deployments, direct database access, in-flight
+requests, or background jobs. Existing privacy, backup, writer-drain, and
+separate reconciliation and activation approvals remain necessary.
 
 #### Current evidence and boundaries
 
