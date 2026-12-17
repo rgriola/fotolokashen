@@ -1,6 +1,6 @@
 /**
  * Next.js Edge Proxy (middleware)
- *
+ * triggering deployment
  * Handles three concerns before any page renders:
  *
  * 1. @username redirect — /@johndoe → /johndoe (301, permanent, for SEO)
