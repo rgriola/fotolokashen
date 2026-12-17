@@ -41,6 +41,11 @@ yarn-error.log*
 *.env.*
 !.env.example
 
+# spreadsheets
+*.xlsx
+*.xls
+*.csv
+
 
 
 # media

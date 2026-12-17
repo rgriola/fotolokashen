@@ -1,5 +1,21 @@
 # Issues to Address:
 
+Remove Grey Text from the entire website. 
+Adding bottom padding to Titles. Rename Areas too. 
+
+
+Working on creating location alignment and offering greater options. 
+
+
+
+Migrate iOS to allow updating of exsisting locations. 
+
+
+Production Notes needs to allow up to 2000 Charecters
+
+iOS create location needs option adding photos to an exsisting location. 
+
+
 Web app Creating a New Location:
 
 Modify create new location to allow multiple photo uploads. 
