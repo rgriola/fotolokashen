@@ -65,7 +65,7 @@ a `Team` entity and the existing team membership model needs redesign.
 
 ## 1. Location (`locations` table)
 
-**Your table decision:** Keep  
+**Your table decision:** Keep
 **Your notes:**
 
 This table stores a location's identity, coordinates, descriptive information,
