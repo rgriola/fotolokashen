@@ -1,9 +1,47 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 8:51 AM EST
+**Last updated:** December 17, 2026, 9:21 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
-Shared-environment rollout and device testing remain pending.
+Browser creation acceptance is complete. Shared-environment rollout,
+physical-device testing, and successful malware-scanner validation remain pending.
+
+### Creation-flow acceptance on the approved localhost origin
+
+- Repeated creation testing at `http://localhost:3000` using the development
+  server on IPv6, a disposable loopback PostgreSQL database, and a synthetic
+  user. Normal development login and Google Maps loading worked without
+  changing API-key restrictions. No shared database was used for test writes.
+- Map-save and GPS-photo Snap & Save both created real locations with all nine
+  descriptions, including multiline lighting. Real photo uploads succeeded and
+  their captions were verified in the database.
+- For both locations, verified exact values after reloading the edit form,
+  discarded changes to all nine fields, saved changes to all nine fields, then
+  explicitly cleared and reloaded all nine fields. Photo captions survived.
+  Final database checks confirmed matching legacy/assessment overlap fields.
+- At a 390px browser viewport, a third Snap & Save creation used a synthetic
+  photo without GPS and manual map selection. Leaving all nine descriptions
+  empty created no assessment row; reloading the edit form showed empty inputs.
+  This is viewport coverage, not physical-device acceptance.
+- Existing and newly generated bearer links omitted parking after it was
+  cleared. Before clearing, the share page displayed parking but not a private
+  lighting sentinel.
+- Existing Google Maps loader warnings and module/geocoder errors appeared
+  during the no-GPS case. Manual selection and saving still worked with the
+  coordinate-address fallback; reliable reverse geocoding is not signed off
+  by that result and needs separate follow-up.
+- ClamAV was unavailable. Uploads followed the existing development fail-open
+  behavior; no scanner setting was weakened. Successful malware scanning is
+  **not** validated and remains an explicit follow-up.
+- Deleted all three approved synthetic ImageKit development uploads by their
+  exact verified IDs and confirmed each returned HTTP 404. Logged out the
+  synthetic browser session, removed the disposable database and JPEG fixtures,
+  and restored the normal development server without test overrides. The
+  unrelated IPv4 uploader remained running.
+- This was browser acceptance and documentation closeout, not a production-code
+  change. The automated results below belong to the preceding acceptance phase.
+  No shared-environment reconciliation, feature activation, or iOS change was
+  performed.
 
 ### Web acceptance and rollout preparation
 
@@ -36,13 +74,14 @@ Shared-environment rollout and device testing remain pending.
   integration suites. TypeScript, targeted ESLint, and diff checks passed.
   The read-only consistency query below was executed against the disposable
   database and reported zero missing and zero mismatched assessments.
-- **Still blocked:** Google Maps returned `RefererNotAllowedMapError` on the
-  isolated origin. Do not mark map-save or Snap & Save creation, map selection,
-  photo uploads, or end-to-end create/edit/reload as accepted until repeated on
-  an approved test origin with isolated services. No API-key restrictions were
-  changed to bypass this. Physical-device checks remain pending.
-- This phase does not authorize or perform shared-environment reconciliation,
-  feature activation, external photo uploads, or iOS changes.
+- **Historical blocker, now resolved:** Google Maps returned
+  `RefererNotAllowedMapError` on the initial isolated origin. Creation and
+  uploads were subsequently exercised on the approved localhost origin as
+  recorded above, without changing API-key restrictions. Physical-device
+  checks remain pending.
+- That initial phase did not perform external photo uploads. The subsequent
+  development uploads above required separate explicit approval; neither phase
+  authorizes shared-environment reconciliation, feature activation, or iOS changes.
 
 ### Web UI progress
 
@@ -56,7 +95,8 @@ Shared-environment rollout and device testing remain pending.
   Legacy-only writes continue through the compatibility bridge.
 - Focused form and API tests and isolated PostgreSQL integration tests passed,
   along with TypeScript, the production build, and targeted lint (with existing
-  warnings). Manual browser and device acceptance testing remains to be done.
+  warnings). Subsequent browser acceptance is recorded above; physical-device
+  acceptance remains pending.
 - No shared database was reconciled and no read flag was enabled. Reconciliation
   and verification after draining old writers are prerequisites to enabling
   `FEATURE_SITE_ASSESSMENT_READS`; do not enable it merely by merging this phase.
@@ -382,10 +422,13 @@ The existing production migration workflow runs on pushes to `main`; merging
 can apply pending additive migrations, but does not reconcile data or enable
 the feature flag.
 
-1. **Finish acceptance:** run both creation paths, reload/edit/clear/discard all
-   nine descriptions, upload and caption a photo, and check an old location
-   with no assessment. Repeat on a physical mobile browser. Use an isolated
-   test database and approved Maps/upload configuration.
+1. **Finish acceptance:** browser coverage above includes both creation paths,
+   reload/edit/clear/discard of all nine descriptions, photo uploads/captions,
+   and absent-assessment defaults. Repeat on a physical mobile browser using
+   an isolated test database and approved Maps/upload configuration. Verify a
+   successful malware scan and separately follow up the observed Maps
+   loader/reverse-geocoding errors; do not treat fail-open uploads or coordinate
+   fallback as evidence those services passed.
 2. **Confirm privacy:** with creator, admin, other saver, and signed-out/share
    viewers, confirm only creator/admin receive the full assessment. Parking
    must follow existing public/share visibility. Verify new and existing

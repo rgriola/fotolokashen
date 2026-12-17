@@ -1,6 +1,6 @@
 # Documentation Index
 
-_Last updated: 2026-05-03 13:42 EDT_
+_Last updated: 2026-12-17 09:21 EST_
 
 ## Root Docs (for quick access)
 
@@ -8,6 +8,11 @@ _Last updated: 2026-05-03 13:42 EDT_
 - [PROJECT_STATUS.md](../PROJECT_STATUS.md)
 - [TASKS.md](../TASKS.md)
 - [agent_auth_plan.md](../agent_auth_plan.md)
+
+## Active Implementation Plans
+
+- [Site Assessment](planning/SITE_ASSESSMENT_IMPLEMENTATION_PLAN.md) - Schema,
+  web acceptance evidence, remaining checks, and separately approved rollout gates.
 
 ## Root Cleanup Notes
 
