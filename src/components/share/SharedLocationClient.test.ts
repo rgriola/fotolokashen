@@ -81,8 +81,6 @@ describe("shared location details", () => {
     });
 
     for (const value of [
-      "Open field beside the river.",
-      "Shared by the location owner.",
       "Use the south entrance.",
       "December 1, 2026",
       "Call on arrival",
@@ -97,8 +95,8 @@ describe("shared location details", () => {
       expect(markup).toContain(value);
     }
 
-    expect(markup).toContain("Details");
-    expect(markup).toContain("Caption");
+    expect(markup).not.toContain("Open field beside the river.");
+    expect(markup).not.toContain("Shared by the location owner.");
     expect(markup).toContain("Production notes");
     expect(markup).toContain("Logistics");
     expect(markup).toContain("Permits");

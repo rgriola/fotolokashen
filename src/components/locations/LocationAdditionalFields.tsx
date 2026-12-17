@@ -26,7 +26,6 @@ interface Props {
   register: Register;
   environment: IndoorOutdoorType | undefined;
   onEnvironmentChange: (value: IndoorOutdoorType) => void;
-  detailsCount: number;
   errors: Partial<Record<FieldName, { message?: string }>>;
 }
 
@@ -34,7 +33,6 @@ export function LocationAdditionalFields({
   register,
   environment,
   onEnvironmentChange,
-  detailsCount,
   errors,
 }: Props) {
   return (
@@ -58,36 +56,6 @@ export function LocationAdditionalFields({
             <SelectItem value="both">Both</SelectItem>
           </SelectContent>
         </Select>
-      </div>
-      <div className="space-y-2">
-        <div className="flex justify-between">
-          <Label htmlFor="details">Location Details</Label>
-          <span className="text-xs text-muted-foreground">
-            {detailsCount}/{VALIDATION_CONFIG.location.details.max} characters
-          </span>
-        </div>
-        <Textarea
-          id="details"
-          {...register("details")}
-          maxLength={VALIDATION_CONFIG.location.details.max}
-          rows={3}
-        />
-        {errors.details?.message && (
-          <p className="text-sm text-destructive">{errors.details.message}</p>
-        )}
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="operatingHours">Operating Hours</Label>
-        <Input
-          id="operatingHours"
-          {...register("operatingHours")}
-          maxLength={VALIDATION_CONFIG.location.operatingHours.max}
-        />
-        {errors.operatingHours?.message && (
-          <p className="text-sm text-destructive">
-            {errors.operatingHours.message}
-          </p>
-        )}
       </div>
       <div className="space-y-2">
         <Label htmlFor="contactPerson">Contact Person</Label>
@@ -152,19 +120,6 @@ export function LocationAdditionalFields({
         {errors.restrictions?.message && (
           <p className="text-sm text-destructive">
             {errors.restrictions.message}
-          </p>
-        )}
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="bestTimeOfDay">Best Time of Day</Label>
-        <Input
-          id="bestTimeOfDay"
-          {...register("bestTimeOfDay")}
-          maxLength={VALIDATION_CONFIG.location.bestTimeOfDay.max}
-        />
-        {errors.bestTimeOfDay?.message && (
-          <p className="text-sm text-destructive">
-            {errors.bestTimeOfDay.message}
           </p>
         )}
       </div>

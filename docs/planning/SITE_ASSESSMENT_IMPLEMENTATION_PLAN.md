@@ -1,8 +1,26 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 7:41 AM EST
+**Last updated:** December 17, 2026, 8:12 AM EST
 
-**Status:** Phases 1 and 2 implemented and tested locally; rollout and web UI are pending.
+**Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
+Shared-environment rollout and device testing remain pending.
+
+### Web UI progress
+
+- Added the gated assessment fields to both create workflows and editing, and
+  added the private descriptions to authorized location details. Deprecated
+  web displays and controls were removed without deleting stored data.
+- The authenticated location list exposes `siteAssessmentEnabled` at runtime;
+  forms hide the five new private inputs when the feature flag is disabled.
+  POST/PATCH requests containing `siteAssessment` receive HTTP 409 while the
+  flag is disabled, preventing stale forms from silently writing during rollback.
+  Legacy-only writes continue through the compatibility bridge.
+- Focused form and API tests and isolated PostgreSQL integration tests passed,
+  along with TypeScript, the production build, and targeted lint (with existing
+  warnings). Manual browser and device acceptance testing remains to be done.
+- No shared database was reconciled and no read flag was enabled. Reconciliation
+  and verification after draining old writers are prerequisites to enabling
+  `FEATURE_SITE_ASSESSMENT_READS`; do not enable it merely by merging this phase.
 
 ### Phase 2 progress
 
@@ -17,8 +35,8 @@
   warnings remain. The assessment integration suite requires `psql` and an
   explicitly configured `SITE_ASSESSMENT_TEST_DATABASE_URL` pointing to the
   disposable loopback database `fotolokashen_site_assessment_test`.
-- No shared database was reconciled and no read flag was enabled. The web UI
-  and changes to iOS remain future phases.
+- No shared database was reconciled and no read flag was enabled. Changes to
+  iOS remain a future phase.
 
 ### Phase 1 progress
 

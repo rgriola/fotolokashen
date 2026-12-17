@@ -225,6 +225,9 @@ export async function PATCH(
         "VALIDATION_ERROR",
       );
     }
+    if (body.siteAssessment !== undefined && !siteAssessmentReadsEnabled()) {
+      return apiError("Site assessment is not available yet", 409, "SITE_ASSESSMENT_UNAVAILABLE");
+    }
     const merged = mergeAssessmentInput(fields.data, assessment.data);
     if (!merged.success) {
       return apiError(merged.error, 400, "VALIDATION_ERROR");

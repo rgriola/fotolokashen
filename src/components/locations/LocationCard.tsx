@@ -125,7 +125,6 @@ export const LocationCard = memo(function LocationCard({
 
   // Get type color for the marker
   const typeColor =
-    userSave?.color ||
     (location.type
       ? TYPE_COLOR_MAP[location.type] || DEFAULT_MARKER_COLOR
       : DEFAULT_MARKER_COLOR);
@@ -555,14 +554,6 @@ export const LocationCard = memo(function LocationCard({
 
         {/* Dates Section */}
         <div className="flex flex-col gap-1 text-xs text-black border-t pt-3">
-          {userSave?.visitedAt && (
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-3 h-3 text-black" />
-              <span>
-                Visited: {new Date(userSave.visitedAt).toLocaleDateString()}
-              </span>
-            </div>
-          )}
           {userSave?.savedAt && (
             <div className="flex items-center gap-1.5">
               <Star className="w-3 h-3 text-black" />

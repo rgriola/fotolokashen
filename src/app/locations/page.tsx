@@ -207,11 +207,7 @@ function LocationsPageInner() {
       const cityMatch = loc.city?.toLowerCase().includes(searchLower);
       const stateMatch = loc.state?.toLowerCase().includes(searchLower);
 
-      // Description: own locations nest it under userSave, friend/public are flat
-      const caption = loc.userSave?.caption ?? loc.caption ?? null;
-      const captionMatch = caption?.toLowerCase().includes(searchLower);
-
-      // Tags: same own-vs-friend/public shape difference as caption above
+      // Tags use different shapes for own versus friend/public locations.
       const tags = loc.userSave?.tags ?? loc.tags ?? null;
       const tagsMatch = tags?.some((tag: string) =>
         tag.toLowerCase().includes(searchLower),
@@ -230,7 +226,6 @@ function LocationsPageInner() {
         streetMatch ||
         cityMatch ||
         stateMatch ||
-        captionMatch ||
         tagsMatch ||
         ownerMatch
       );
@@ -263,10 +258,6 @@ function LocationsPageInner() {
         return a.name.localeCompare(b.name);
       case "name-desc":
         return b.name.localeCompare(a.name);
-      case "rating":
-        return (
-          (b.userSave?.personalRating || 0) - (a.userSave?.personalRating || 0)
-        );
       default:
         return 0;
     }

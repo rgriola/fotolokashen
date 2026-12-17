@@ -596,6 +596,7 @@ function MapPageInner() {
                   productionNotes:
                     locationToEdit.userSave.location?.productionNotes ?? null,
                   details: locationToEdit.userSave.location?.details ?? null,
+                  siteAssessment: locationToEdit.userSave.location?.siteAssessment,
                   entryPoint:
                     locationToEdit.userSave.location?.entryPoint ?? null,
                   parking: locationToEdit.userSave.location?.parking ?? null,

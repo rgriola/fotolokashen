@@ -3,6 +3,18 @@ import { Photo } from "./photo";
 import type { LocationVisibility } from "@/lib/location-visibility";
 export type { Photo } from "./photo"; // Single source of truth — see types/photo.ts
 
+export interface SiteAssessment {
+  lighting: string | null;
+  power: string | null;
+  facilities: string | null;
+  camera: string | null;
+  parking: string | null;
+  lodging: string | null;
+  access: string | null;
+  entryPoint: string | null;
+  operatingHours: string | null;
+}
+
 export interface Location {
   id: number;
   placeId: string;
@@ -42,6 +54,7 @@ export interface Location {
   restrictions: string | null;
   indoorOutdoor: string | null;
   bestTimeOfDay: string | null;
+  siteAssessment?: SiteAssessment | null;
 
   // Audit trail
   createdBy: number;

@@ -8,10 +8,21 @@ import {
   createLocationFormSchema,
   editLocationFormDefaults,
   editLocationFormSchema,
+  editLocationFormSchemaFor,
+  siteAssessmentChanges,
 } from "@/lib/location-form-fields";
 import type { Location, UserSave } from "@/types/location";
 
 describe("location form fields", () => {
+  it("only sends edited assessment fields, including explicit clears", () => {
+    expect(
+      siteAssessmentChanges(
+        { lighting: "", power: "Existing", facilities: "New" },
+        { lighting: true, facilities: true },
+      ),
+    ).toEqual({ lighting: "", facilities: "New" });
+  });
+
   it("accepts 2,000 characters and rejects 2,001 for both notes fields", () => {
     for (const length of [2000, 2001]) {
       const text = "a".repeat(length);
@@ -95,9 +106,11 @@ describe("location form fields", () => {
       expect(
         createLocationFormSchema.safeParse({ ...create, ...invalid }).success,
       ).toBe(false);
-      expect(
-        editLocationFormSchema.safeParse({ ...edit, ...invalid }).success,
-      ).toBe(false);
+      if (field !== "details") {
+        expect(
+          editLocationFormSchema.safeParse({ ...edit, ...invalid }).success,
+        ).toBe(false);
+      }
     }
     expect(
       createLocationFormSchema.safeParse({ ...create, placeId: "" }).success,
@@ -166,8 +179,14 @@ describe("location form fields", () => {
       permitRequired: false,
       permitCost: 0,
       personalRating: 0,
-      caption: "Personal note",
       details: "",
+      siteAssessment: {
+        lighting: "",
+        power: "",
+        facilities: "",
+        camera: "",
+        lodging: "",
+      },
     });
     const edited = {
       ...defaults,
@@ -181,6 +200,33 @@ describe("location form fields", () => {
       permitCost: null,
     });
     expect(editLocationFormDefaults(7, location, userSave)).toEqual(defaults);
+    const withAssessment = {
+      ...location,
+      siteAssessment: {
+        lighting: "Morning light",
+        power: null,
+        facilities: null,
+        camera: null,
+        parking: null,
+        lodging: null,
+        access: null,
+        entryPoint: null,
+        operatingHours: null,
+      },
+    };
+    expect(editLocationFormDefaults(7, withAssessment, userSave).siteAssessment)
+      .toMatchObject({ lighting: "Morning light", power: "" });
+    const longLocation = { ...location, parking: "x".repeat(250) };
+    const longDefaults = editLocationFormDefaults(7, longLocation, userSave);
+    expect(
+      editLocationFormSchemaFor(longLocation).safeParse(longDefaults).success,
+    ).toBe(true);
+    expect(
+      editLocationFormSchemaFor(longLocation).safeParse({
+        ...longDefaults,
+        parking: "y".repeat(250),
+      }).success,
+    ).toBe(false);
     expect(createLocationFormDefaults({ lat: 0, lng: 0 }).lat).toBe(0);
 
     const previousTimeZone = process.env.TZ;

@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { LocationFormFields } from "./LocationFormFields";
 import { TOAST } from "@/lib/constants/messages";
-import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
+import { useSiteAssessmentAvailability } from "@/hooks/useSiteAssessmentAvailability";
 import {
   createLocationFormDefaults,
   createLocationFormSchema,
@@ -18,7 +18,8 @@ import {
 } from "@/lib/location-form-fields";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
-type SaveLocationData = CreateLocationFormValues & {
+type SaveLocationData = Omit<CreateLocationFormValues, "siteAssessment"> & {
+  siteAssessment?: CreateLocationFormValues["siteAssessment"];
   tags?: string[];
   photos?: UploadedPhotoData[];
 };
@@ -40,6 +41,7 @@ export function SaveLocationForm({
   onUploadingStateChange,
 }: SaveLocationFormProps) {
   const [tags, setTags] = useState<string[]>([]);
+  const assessment = useSiteAssessmentAvailability();
   const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
   const uploadPhotosRef = useRef<(() => Promise<UploadedPhotoData[]>) | null>(
     null,
@@ -65,6 +67,10 @@ export function SaveLocationForm({
   }, [form]);
 
   const handleSubmit = async (data: CreateLocationFormValues) => {
+    if (!assessment.data && Object.values(data.siteAssessment).some(Boolean)) {
+      toast.error("Site assessment is unavailable. Reload before saving these changes.");
+      return;
+    }
     let uploadedPhotos: UploadedPhotoData[] | undefined;
     if (showPhotoUpload && cachedPhotos.length > 0) {
       try {
@@ -94,7 +100,11 @@ export function SaveLocationForm({
     try {
       await onSubmit({
         ...data,
-        color: data.color || TYPE_COLOR_MAP[data.type] || "",
+        details: undefined,
+        bestTimeOfDay: undefined,
+        personalRating: undefined,
+        color: undefined,
+        siteAssessment: assessment.data ? data.siteAssessment : undefined,
         indoorOutdoor: data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR,
         tags: tags.length > 0 ? tags : undefined,
         photos: uploadedPhotos?.length ? uploadedPhotos : undefined,
@@ -143,6 +153,8 @@ export function SaveLocationForm({
             tags={tags}
             onTagsChange={setTags}
             coordinates={{ lat, lng }}
+            assessmentEnabled={assessment.data === true}
+            assessmentError={assessment.isError}
           />
           {Boolean(name?.trim() && type) && (
             <div className="border-t pt-4">

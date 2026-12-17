@@ -23,7 +23,6 @@ const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
 
 // Utils and types
 import { reverseGeocodeGPS } from "@/lib/photo-utils";
-import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { useAuth } from "@/lib/auth-context";
 import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import {
@@ -39,6 +38,7 @@ import {
   type CreateLocationFormValues,
 } from "@/lib/location-form-fields";
 import { LocationFormFields } from "@/components/locations/LocationFormFields";
+import { useSiteAssessmentAvailability } from "@/hooks/useSiteAssessmentAvailability";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
 interface AddressData {
@@ -62,6 +62,7 @@ export function CreateLocationWithPhoto({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const assessment = useSiteAssessmentAvailability();
 
   // Photo state
   const [cachedPhotos, setCachedPhotos] = useState<CachedPhoto[]>([]);
@@ -315,6 +316,10 @@ export function CreateLocationWithPhoto({
    * Handle form submission with deferred upload
    */
   const handleSubmit = async (data: CreateLocationFormValues) => {
+    if (!assessment.data && Object.values(data.siteAssessment).some(Boolean)) {
+      toast.error("Site assessment is unavailable. Reload before saving these changes.");
+      return;
+    }
     if (!user) {
       toast.error(TOAST.AUTH.NOT_AUTHENTICATED);
       return;
@@ -355,7 +360,11 @@ export function CreateLocationWithPhoto({
       // Step 3: Save location with photo
       await saveLocationRequest({
         ...data,
-        color: data.color || TYPE_COLOR_MAP[data.type] || "",
+        details: undefined,
+        bestTimeOfDay: undefined,
+        personalRating: undefined,
+        color: undefined,
+        siteAssessment: assessment.data ? data.siteAssessment : undefined,
         tags: tags.length > 0 ? tags : undefined,
         photos: photoData,
       });
@@ -521,6 +530,8 @@ export function CreateLocationWithPhoto({
                 <LocationFormFields
                   tags={tags}
                   onTagsChange={setTags}
+                  assessmentEnabled={assessment.data === true}
+                  assessmentError={assessment.isError}
                   coordinates={{ lat: finalLat, lng: finalLng }}
                 />
 

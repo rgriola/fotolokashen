@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Star,
   Share2,
   Camera,
   Heart,
@@ -91,8 +90,6 @@ export function LocationListCompact({
   return (
     <div className="space-y-2">
       {locations.map((location) => {
-        const personalRating = location.userSave?.personalRating || 0;
-
         // Get photo URL
         const photoUrl =
           location.photos && location.photos.length > 0
@@ -112,7 +109,6 @@ export function LocationListCompact({
           <LocationListItem
             key={location.id}
             location={location}
-            personalRating={personalRating}
             photoUrl={photoUrl}
             mapImageUrl={mapImageUrl}
             onClick={onClick}
@@ -128,7 +124,6 @@ export function LocationListCompact({
 // Separate component to handle image state
 function LocationListItem({
   location,
-  personalRating,
   photoUrl,
   mapImageUrl,
   onClick,
@@ -136,7 +131,6 @@ function LocationListItem({
   source = "user",
 }: {
   location: Location;
-  personalRating: number;
   photoUrl: string | null;
   mapImageUrl: string;
   onClick?: (location: Location) => void;
@@ -269,14 +263,6 @@ function LocationListItem({
           <h3 className="font-semibold text-base truncate">{location.name}</h3>
           {location.userSave?.isFavorite && (
             <Heart className="w-4 h-4 fill-destructive text-destructive shrink-0" />
-          )}
-          {personalRating > 0 && (
-            <div className="flex items-center gap-1 shrink-0">
-              <Star className="w-3.5 h-3.5 fill-warning text-warning" />
-              <span className="text-xs text-muted-foreground">
-                {personalRating}
-              </span>
-            </div>
           )}
         </div>
         {/* Owner Info */}

@@ -20,6 +20,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let shareLinks: typeof import("@/lib/share-links");
 
   beforeAll(async () => {
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
     const url = new URL(databaseUrl!);
     if (
       url.hostname !== "127.0.0.1" ||
@@ -355,6 +356,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       "locationId",
     );
     const ownerList = await (await list()).json();
+    expect(ownerList.siteAssessmentEnabled).toBe(true);
     expect(
       ownerList.locations.find(
         (save: { id: number }) => save.id === ownerSave.id,
@@ -414,6 +416,37 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
     const disabled = await (await get(ownerSave.id)).json();
     expect(disabled.userSave.location).not.toHaveProperty("siteAssessment");
+    expect((await (await list()).json()).siteAssessmentEnabled).toBe(false);
+    const disabledWrite = await updateLocation(
+      new NextRequest(`https://example.test/api/locations/${location.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ siteAssessment: { lighting: "Overwrite" } }),
+      }),
+      { params: Promise.resolve({ id: String(location.id) }) },
+    );
+    expect(disabledWrite.status).toBe(409);
+    expect(
+      (
+        await db.siteAssessment.findUniqueOrThrow({
+          where: { locationId: location.id },
+        })
+      ).lighting,
+    ).toBe("Private lighting");
+    const disabledCreate = await createLocation(
+      new NextRequest("https://example.test/api/locations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Disabled assessment",
+          placeId: randomUUID(),
+          lat: 1,
+          lng: 2,
+          siteAssessment: { lighting: "Not available" },
+        }),
+      }),
+    );
+    expect(disabledCreate.status).toBe(409);
   });
 
   it("reconciles old writers without overwriting new notes and is repeatable", async () => {
