@@ -19,10 +19,10 @@ import {
 import { writeSiteAssessment } from "@/lib/site-assessment-write";
 import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
 import {
-  readableAssessmentLocationIds,
   siteAssessmentReadsEnabled,
   siteAssessmentSelect,
 } from "@/lib/site-assessment-read";
+import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
@@ -126,13 +126,11 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   const nextCursor = hasNextPage ? String(page[page.length - 1].id) : null;
 
   const assessmentReads = siteAssessmentReadsEnabled();
-  const readableIds = assessmentReads
-    ? await readableAssessmentLocationIds(
-        page.map((save) => save.location),
-        user,
-      )
-    : new Set<number>();
-  const eligibleIds = [...readableIds];
+  const access = await locationReadAccess(
+    page.map((save) => save.location),
+    user,
+  );
+  const eligibleIds = assessmentReads ? [...access.assessmentIds] : [];
   const assessments = eligibleIds.length
     ? await prisma.siteAssessment.findMany({
         where: { locationId: { in: eligibleIds } },
@@ -147,8 +145,11 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   const locationsWithPhotos = page.map((userSave) => ({
     ...userSave,
     location: {
-      ...userSave.location,
-      ...(assessmentReads && readableIds.has(userSave.location.id)
+      ...redactLocationContacts(
+        userSave.location,
+        access.contactIds.has(userSave.location.id),
+      ),
+      ...(assessmentReads && access.assessmentIds.has(userSave.location.id)
         ? { siteAssessment: assessmentsByLocation.get(userSave.location.id) ?? null }
         : {}),
       photos: userSave.location.photos.map(attachSignedPhotoUrls),

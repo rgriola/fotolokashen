@@ -19,10 +19,10 @@ import {
 import { writeSiteAssessment } from "@/lib/site-assessment-write";
 import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
 import {
-  readableAssessmentLocationIds,
   siteAssessmentReadsEnabled,
   siteAssessmentSelect,
 } from "@/lib/site-assessment-read";
+import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
@@ -100,11 +100,9 @@ export async function GET(
       return apiError("Permission denied", 403, "FORBIDDEN");
     }
 
+    const access = await locationReadAccess([userSave.location], user);
     const assessmentAllowed =
-      siteAssessmentReadsEnabled() &&
-      (await readableAssessmentLocationIds([userSave.location], user)).has(
-        userSave.location.id,
-      );
+      siteAssessmentReadsEnabled() && access.assessmentIds.has(userSave.location.id);
     const siteAssessment = assessmentAllowed
       ? await prisma.siteAssessment.findUnique({
           where: { locationId: userSave.location.id },
@@ -116,7 +114,16 @@ export async function GET(
     const userSaveWithSizes = {
       ...userSave,
       location: {
-        ...userSave.location,
+        ...redactLocationContacts(
+          userSave.location,
+          access.contactIds.has(userSave.location.id),
+        ),
+        creator: {
+          ...userSave.location.creator,
+          email: access.contactIds.has(userSave.location.id)
+            ? userSave.location.creator.email
+            : null,
+        },
         ...(assessmentAllowed ? { siteAssessment } : {}),
         photos: userSave.location.photos.map(attachSignedPhotoUrls),
       },

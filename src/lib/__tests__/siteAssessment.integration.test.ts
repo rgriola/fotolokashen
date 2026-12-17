@@ -19,6 +19,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let listLocations: typeof import("@/app/api/locations/route").GET;
   let friendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
   let publicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
+  let getLocationGroup: typeof import("@/app/api/location-groups/[id]/route").GET;
   let shareLinks: typeof import("@/lib/share-links");
 
   beforeAll(async () => {
@@ -64,10 +65,11 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
           handler: (
             request: NextRequest,
             user: { id: number | undefined; isAdmin: boolean },
+            context: { params: Promise<{ id: string }> },
           ) => unknown,
         ) =>
-        (request: NextRequest) =>
-          handler(request, { id: actorId, isAdmin: actorIsAdmin }),
+        (request: NextRequest, context: { params: Promise<{ id: string }> }) =>
+          handler(request, { id: actorId, isAdmin: actorIsAdmin }, context),
     }));
     vi.doMock("@/lib/rate-limit", () => ({
       enforceRateLimit: async () => null,
@@ -86,6 +88,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       await import("@/app/api/v1/locations/friends/route"));
     ({ GET: publicLocations } =
       await import("@/app/api/v1/locations/public/route"));
+    ({ GET: getLocationGroup } =
+      await import("@/app/api/location-groups/[id]/route"));
     shareLinks = await import("@/lib/share-links");
   });
 
@@ -629,6 +633,114 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     await assertReadable(true);
     actorIsAdmin = false;
     actorId = userId;
+  });
+
+  it("redacts contacts unless the creator trusts the viewer and permits access", async () => {
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+    const group = await db.locationGroup.create({
+      data: { name: "Viewer group", createdBy: viewerId! },
+    });
+    const location = await db.location.create({
+      data: {
+        name: "Contact privacy",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        groupId: group.id,
+        contactPerson: "Location manager",
+        contactPhone: "555-0100",
+        savedBy: {
+          create: [
+            { userId: userId!, visibility: "public" },
+            { userId: viewerId!, visibility: "public" },
+          ],
+        },
+      },
+      include: { savedBy: true },
+    });
+    const creatorSave = location.savedBy.find((save) => save.userId === userId)!;
+    const viewerSave = location.savedBy.find((save) => save.userId === viewerId)!;
+    const creator = await db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true },
+    });
+    actorId = viewerId;
+    await db.userFollow.deleteMany({
+      where: { followerId: userId!, followingId: viewerId! },
+    });
+    await db.userFollow.upsert({
+      where: {
+        followerId_followingId: { followerId: viewerId!, followingId: userId! },
+      },
+      create: { followerId: viewerId!, followingId: userId! },
+      update: {},
+    });
+
+    const assertContacts = async (visible: boolean) => {
+      const detailResponse = await getLocation(
+        new NextRequest(`https://example.test/api/locations/${viewerSave.id}`),
+        { params: Promise.resolve({ id: String(viewerSave.id) }) },
+      );
+      const listResponse = await listLocations(
+        new NextRequest("https://example.test/api/locations"),
+        { params: Promise.resolve({ id: "" }) },
+      );
+      const groupResponse = await getLocationGroup(
+        new NextRequest(`https://example.test/api/location-groups/${group.id}`),
+        { params: Promise.resolve({ id: String(group.id) }) },
+      );
+      expect(detailResponse.status).toBe(200);
+      expect(listResponse.status).toBe(200);
+      expect(groupResponse.status).toBe(200);
+      expect(groupResponse.headers.get("cache-control")).toBe("private, no-store");
+      const detail = (await detailResponse.json()).userSave.location;
+      const list = (await listResponse.json()).locations.find(
+        (save: { id: number }) => save.id === viewerSave.id,
+      ).location;
+      const grouped = (await groupResponse.json()).group.locations.find(
+        (item: { id: number }) => item.id === location.id,
+      );
+      for (const result of [detail, list, grouped]) {
+        expect(result.contactPerson).toBe(visible ? "Location manager" : null);
+        expect(result.contactPhone).toBe(visible ? "555-0100" : null);
+      }
+      expect(detail.creator.email).toBe(visible ? creator.email : null);
+    };
+
+    await assertContacts(false);
+    await db.userFollow.create({
+      data: { followerId: userId!, followingId: viewerId! },
+    });
+    await assertContacts(true);
+    await db.userSave.update({
+      where: { id: creatorSave.id },
+      data: { visibility: "following" },
+    });
+    await assertContacts(true);
+    await db.userSave.update({
+      where: { id: creatorSave.id },
+      data: { visibility: "private" },
+    });
+    await assertContacts(false);
+    actorIsAdmin = true;
+    await assertContacts(true);
+    actorIsAdmin = false;
+    actorId = userId;
+    const ownerResponse = await getLocation(
+      new NextRequest(`https://example.test/api/locations/${creatorSave.id}`),
+      { params: Promise.resolve({ id: String(creatorSave.id) }) },
+    );
+    expect((await ownerResponse.json()).userSave.location.contactPhone).toBe(
+      "555-0100",
+    );
+    actorId = viewerId;
+    await db.userSave.delete({ where: { id: creatorSave.id } });
+    await assertContacts(false);
+    actorId = userId;
+    await db.userFollow.deleteMany({
+      where: { followerId: userId!, followingId: viewerId! },
+    });
   });
 
   it("reconciles old writers without overwriting new notes and is repeatable", async () => {
