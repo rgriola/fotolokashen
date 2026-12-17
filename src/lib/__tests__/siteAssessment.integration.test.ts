@@ -449,7 +449,10 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     expect(
       friendsBody.locations.map((item: { id: number }) => item.id),
     ).toContain(location.id);
-    expect(JSON.stringify(friendsBody)).not.toContain("Private ");
+    expect(
+      friendsBody.locations.find((item: { id: number }) => item.id === location.id)
+        .siteAssessment.lighting,
+    ).toBe("Private lighting");
     const publicResponse = await publicLocations(
       new NextRequest("https://example.test/api/v1/locations/public"),
     );
@@ -458,7 +461,10 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     expect(
       publicBody.locations.map((item: { id: number }) => item.id),
     ).toContain(location.id);
-    expect(JSON.stringify(publicBody)).not.toContain("Private ");
+    expect(
+      publicBody.locations.find((item: { id: number }) => item.id === location.id)
+        .siteAssessment.lighting,
+    ).toBe("Private lighting");
     expect((await get(ownerSave.id)).status).toBe(403);
     const denied = await updateLocation(
       new NextRequest(`https://example.test/api/locations/${location.id}`, {
@@ -485,6 +491,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       lighting: "Private lighting",
       lodging: "Private lodging",
     });
+
     const adminList = await (await list()).json();
     expect(
       adminList.locations.find(
@@ -552,6 +559,120 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       camera: "Private camera",
       lodging: "Private lodging",
     });
+  });
+
+  it("limits social assessments to the creator's visibility and the viewer's trust", async () => {
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const saver = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const location = await db.location.create({
+      data: {
+        name: "Social assessment privacy",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        siteAssessment: { create: { lighting: "Visible lighting" } },
+        savedBy: {
+          create: [
+            { userId: userId!, visibility: "private" },
+            { userId: saver.id, visibility: "public" },
+          ],
+        },
+      },
+    });
+    await db.userFollow.create({
+      data: { followerId: viewer.id, followingId: saver.id },
+    });
+    const getSocial = async () => {
+      const [publicResponse, friendsResponse] = await Promise.all([
+        publicLocations(new NextRequest("https://example.test/api/v1/locations/public")),
+        friendsLocations(new NextRequest("https://example.test/api/v1/locations/friends")),
+      ]);
+      expect(publicResponse.status).toBe(200);
+      expect(friendsResponse.status).toBe(200);
+      expect(publicResponse.headers.get("cache-control")).toBe("private, no-store");
+      expect(friendsResponse.headers.get("cache-control")).toBe("private, no-store");
+      const publicBody = await publicResponse.json();
+      const friendsBody = await friendsResponse.json();
+      const entry = (body: { locations: { id: number; siteAssessment?: unknown }[] }) =>
+        body.locations.find((item) => item.id === location.id);
+      const publicEntry = entry(publicBody);
+      const friendsEntry = entry(friendsBody);
+      expect(publicEntry).toBeDefined();
+      expect(friendsEntry).toBeDefined();
+      return [publicEntry!, friendsEntry!];
+    };
+    const setVisibility = (visibility: string) =>
+      db.userSave.update({
+        where: { userId_locationId: { userId: userId!, locationId: location.id } },
+        data: { visibility },
+      });
+    try {
+      actorId = viewer.id;
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      for (const entry of await getSocial()) expect(entry.siteAssessment).toBeNull();
+
+      await setVisibility("following");
+      for (const entry of await getSocial()) expect(entry.siteAssessment).toBeNull();
+      await db.userFollow.create({
+        data: { followerId: userId!, followingId: viewer.id },
+      });
+      for (const entry of await getSocial()) {
+        expect(entry.siteAssessment).toMatchObject({ lighting: "Visible lighting", power: null });
+        expect(entry.siteAssessment).not.toHaveProperty("locationId");
+      }
+
+      await db.userFollow.delete({
+        where: { followerId_followingId: { followerId: userId!, followingId: viewer.id } },
+      });
+      await setVisibility("public");
+      for (const entry of await getSocial()) {
+        expect(entry.siteAssessment).toMatchObject({ lighting: "Visible lighting" });
+      }
+      await db.siteAssessment.delete({ where: { locationId: location.id } });
+      for (const entry of await getSocial()) expect(entry.siteAssessment).toBeNull();
+      await db.siteAssessment.create({
+        data: { locationId: location.id, lighting: "Visible lighting" },
+      });
+      await setVisibility("private");
+      actorIsAdmin = true;
+      for (const entry of await getSocial()) {
+        expect(entry.siteAssessment).toMatchObject({ lighting: "Visible lighting" });
+      }
+      actorIsAdmin = false;
+      await db.userFollow.create({
+        data: { followerId: userId!, followingId: saver.id },
+      });
+      actorId = userId;
+      for (const entry of await getSocial()) {
+        expect(entry.siteAssessment).toMatchObject({ lighting: "Visible lighting" });
+      }
+      actorId = viewer.id;
+      await db.userSave.delete({
+        where: { userId_locationId: { userId: userId!, locationId: location.id } },
+      });
+      for (const entry of await getSocial()) expect(entry.siteAssessment).toBeNull();
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+      for (const entry of await getSocial()) expect(entry).not.toHaveProperty("siteAssessment");
+    } finally {
+      actorId = userId;
+      actorIsAdmin = false;
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      await db.location.delete({ where: { id: location.id } });
+      await db.user.deleteMany({ where: { id: { in: [viewer.id, saver.id] } } });
+    }
   });
 
   it("uses the creator's visibility and follow direction for assessment reads", async () => {

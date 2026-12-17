@@ -13,7 +13,7 @@ a timeout/conflict: explicitly refresh, show the current setting and let the
 user confirm again. New saves start at version 0 without a precondition.
 See [Visibility API](VISIBILITY_API_VERIFICATION.md).
 
-**Last Updated**: December 12, 2026, 11:13 AM EST
+**Last Updated**: December 17, 2026, 6:17 PM EST
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
 
 ---
@@ -179,6 +179,18 @@ and the viewer's own saves, and is `private, no-store`.
   "caption": string | null,
   "tags": string[],       // Saver's tags for this location (added 2026-09-20)
   "savedAt": string | null,
+  // Only when FEATURE_SITE_ASSESSMENT_READS=true; null if unavailable or not authorized.
+  "siteAssessment"?: {
+    "lighting": string | null,
+    "power": string | null,
+    "facilities": string | null,
+    "camera": string | null,
+    "parking": string | null,
+    "lodging": string | null,
+    "access": string | null,
+    "entryPoint": string | null,
+    "operatingHours": string | null
+  } | null,
   "photos": [             // Primary photo only (for thumbnail)
     {
       "imagekitFilePath": string,
@@ -200,6 +212,12 @@ and the viewer's own saves, and is `private, no-store`.
   }
 }
 ```
+
+Assessment access follows the location creator's saved-copy visibility, not
+the visibility of the displayed save. Public is available to signed-in
+viewers; following requires the creator to follow the viewer; private or
+missing creator saves restrict access to the creator and site-wide admins.
+The assessment property is omitted while the rollout flag is off.
 
 ### Pagination Metadata
 

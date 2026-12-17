@@ -702,6 +702,7 @@ function MapPageInner() {
                   productionDate: null,
                   productionNotes: null,
                   details: null,
+                  siteAssessment: selectedPublicLocation.siteAssessment,
                   entryPoint: null,
                   parking: null,
                   access: null,
