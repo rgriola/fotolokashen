@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 5:24 PM EST
+**Last updated:** December 17, 2026, 5:36 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -47,10 +47,21 @@ defaults to private. The read flag remains default-off. Seven isolated local
 PostgreSQL integration tests passed, including public, following, private,
 missing-creator-save, admin, and flag-off cases. The tests mock authentication.
 
-This is not a complete privacy implementation. Contact redaction, public and
-friends assessment display, the revised share preview and authenticated
-share flow, and alternate location-read paths still need implementation and
-verification. The current share implementation returns more than the
+**Contact privacy (December 17, 2026, 5:36 PM EST):** Saved-location list,
+detail, and group detail responses redact legacy contact name and phone unless
+the viewer is the creator, an admin, or is followed by the creator and the
+creator's saved-copy visibility permits access. The saved-location detail
+response also redacts the creator's email for other viewers. Redaction applies
+with the assessment flag on or off. Isolated database tests exercise these
+paths and mock authentication; deployed behavior has not been verified.
+The shared read-access check emits `location.read_access_checks` and
+`location.read_access_duration_ms` instead of the earlier
+`site_assessment.access_checks` and `site_assessment.access_duration_ms`.
+
+This is not a complete privacy implementation. Public and friends assessment
+display, the revised share preview and authenticated share flow, and alternate
+full-location read paths still need implementation and verification. The
+current share implementation returns more than the
 proposed preview. Do not enable the feature or deploy this as a completed
 privacy change. ClamAV remains deferred by the user; no scanner configuration
 change is authorized by this decision.

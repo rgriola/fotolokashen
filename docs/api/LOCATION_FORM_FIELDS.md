@@ -1,12 +1,16 @@
 # JSON location create/edit fields
 
-**Last updated:** December 17, 2026, 7:39 AM EST
+**Last updated:** December 17, 2026, 5:36 PM EST
 
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
 Authentication and existing creator/admin editing permissions are unchanged.
-Contact fields remain private to existing authorized location views; public and
-shared response allowlists are unchanged.
+Saved-location and group detail responses return `null` for `contactPerson`
+and `contactPhone` unless the viewer is the creator, an admin, or a person
+the creator follows who is permitted by the creator's saved-copy visibility.
+The detail response similarly redacts the creator's email. These checks apply
+even when assessment reads are disabled. Public and shared response allowlists
+are unchanged.
 
 | Field | Accepted value / maximum characters |
 | --- | --- |
@@ -63,12 +67,15 @@ writes serialize on the location and do not replace unrelated fields.
 
 Assessment reads are disabled by default. After the rollout and reconciliation
 in the [implementation plan](../planning/SITE_ASSESSMENT_IMPLEMENTATION_PLAN.md),
-setting `FEATURE_SITE_ASSESSMENT_READS=true` adds `siteAssessment` to creator
-and admin responses for location list, detail, create, and edit. It is null
-when no row exists; otherwise each field is a string or null. Other saved
-location viewers do not receive the object. Existing public, friends, and share
+setting `FEATURE_SITE_ASSESSMENT_READS=true` adds `siteAssessment` to eligible
+saved-location list and detail responses, as well as creator/admin create and
+edit responses. A creator's public save allows assessment reads; a following
+save allows people the creator follows; a private or absent creator save
+restricts reads to the creator and admins. It is null when no row exists;
+otherwise each field is a string or null. Existing public, friends, and share
 response shapes remain unchanged; parking remains available in its legacy
-public/share field. These APIs do not themselves enable the new web UI.
+public/share field. The revised share and full-location privacy rules are
+not yet complete; do not activate the flag until they are verified.
 
 Deploy migration `20261209150000_expand_location_details` before enabling longer
 details submissions. It only widens locations.details from VARCHAR(500) to

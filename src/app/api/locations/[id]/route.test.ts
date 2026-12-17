@@ -487,6 +487,11 @@ describe("PATCH /api/locations/[id] visibility validation", () => {
       id: 7,
       userId: 1,
       location: {
+        id: 9,
+        createdBy: 1,
+        contactPerson: null,
+        contactPhone: null,
+        creator: { email: "creator@example.test" },
         photos: [{ id: 10, imagekitFilePath: "/photo.jpg", caption: "Saved caption" }],
       },
     } as never);

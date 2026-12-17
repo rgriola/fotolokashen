@@ -8,6 +8,7 @@ import {
   withAuth,
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
+import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
 import type { PublicUser } from "@/types/user";
 
 interface RouteParams {
@@ -58,13 +59,19 @@ export const GET = withAuth(
       return apiError("Location group not found", 404, "NOT_FOUND");
     }
 
-    return apiResponse({
+    const access = await locationReadAccess(group.locations, user);
+    const response = apiResponse({
       group: {
         ...group,
+        locations: group.locations.map((location) =>
+          redactLocationContacts(location, access.contactIds.has(location.id)),
+        ),
         locationCount: group._count.locations,
         _count: undefined,
       },
     });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   },
 );
 

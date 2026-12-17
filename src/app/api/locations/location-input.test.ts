@@ -176,7 +176,14 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
       id: 1,
       userId: 1,
-      location: { id: 1, createdBy: 1, photos: [] },
+      location: {
+        id: 1,
+        createdBy: 1,
+        contactPerson: null,
+        contactPhone: null,
+        creator: { email: "creator@example.test" },
+        photos: [],
+      },
     } as never);
 
     const response = await GET(
