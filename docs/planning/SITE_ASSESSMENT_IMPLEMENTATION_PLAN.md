@@ -1,10 +1,43 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 9:37 AM EST
+**Last updated:** December 17, 2026, 10:06 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
-Browser creation acceptance is complete. Shared-environment rollout,
-physical-device testing, and successful malware-scanner validation remain pending.
+Browser creation and live local malware-scanner validation are complete.
+Shared-environment rollout, physical-device testing, and deployment-specific
+scanner verification remain pending.
+
+### Local malware-scanner validation
+
+- With explicit approval, installed ClamAV through Homebrew and downloaded
+  official signatures into a disposable directory. All three database digital
+  signatures verified successfully. A foreground daemon listened only on
+  `127.0.0.1:13310`; no startup service or application configuration was changed.
+- Exercised the real scanner through the upload handler with authentication,
+  database writes, and storage mocked. A real generated JPEG reached mocked
+  storage only after a successful scan. The harmless standard EICAR test string,
+  submitted in memory, returned HTTP 400/`SECURITY_VIOLATION`, logged the block,
+  and never reached staging or storage.
+- Fixed two directly observed regressions: simultaneous first requests now
+  await one shared initialization promise, and unscanned fail-open uploads are
+  no longer logged as clean. Existing fail-open/fail-closed settings and response
+  codes are unchanged. Tests cover both policies during initialization failure
+  and simultaneous first scans, including an infected result.
+- Three focused suites passed (29 tests), including both live ClamAV cases and
+  legacy confirmation regressions. TypeScript, targeted ESLint, and the
+  production build passed. Without `CLAMAV_TEST_PORT`, the two live cases skip;
+  that is not equivalent to a successful live scan.
+- The signature updater emitted `NULL X509 store` messages despite a successful
+  update; independent `sigtool` verification passed for every database. No TLS
+  setting was weakened. Deployment updater/packaging warnings and ongoing
+  signature refresh must still be checked in the intended environment.
+- Stopped the temporary daemon and removed its configuration/signatures. The
+  approved Homebrew package remains installed, but normal development does not
+  now have an always-running scanner. Existing development services were left
+  running. No CDN upload, shared database write, reconciliation, feature
+  activation, or iOS change occurred.
+- See [Virus Scanning Implementation](../features/virus-scanning.md) for the
+  opt-in live-test command and current pipeline/failure-policy documentation.
 
 ### Maps loader and reverse-geocoding follow-up
 

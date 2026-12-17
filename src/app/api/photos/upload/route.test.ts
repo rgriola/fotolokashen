@@ -1,5 +1,5 @@
-/** Verifies that the server upload pipeline removes embedded location metadata. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+/** Verifies the server upload pipeline's scanning and metadata handling. */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import exifr from "exifr";
 import sharp from "sharp";
@@ -52,6 +52,16 @@ import { requireAuth } from "@/lib/api-middleware";
 import { uploadToImageKit } from "@/lib/storage";
 import { scanFile } from "@/lib/virus-scan";
 import prisma from "@/lib/prisma";
+
+const clamavTestPort = process.env.CLAMAV_TEST_PORT;
+if (
+  clamavTestPort !== undefined &&
+  (!/^\d+$/.test(clamavTestPort) ||
+    Number(clamavTestPort) < 1024 ||
+    Number(clamavTestPort) > 65535)
+) {
+  throw new Error("CLAMAV_TEST_PORT must be a dedicated loopback port (1024-65535)");
+}
 
 function requestWithImage(
   image: Uint8Array<ArrayBuffer>,
@@ -250,5 +260,110 @@ describe("server-mediated photo upload metadata", () => {
 
     expect(response.status).toBe(500);
     expect(uploadToImageKit).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unavailable fail-closed scan before staging or storage", async () => {
+    vi.mocked(scanFile).mockResolvedValue({
+      isInfected: true,
+      scannerAvailable: false,
+      error: "Security scanning service unavailable",
+    });
+
+    const response = await POST(
+      requestWithImage(new TextEncoder().encode("unscanned"), "location"),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "SECURITY_VIOLATION",
+      error: "Security scanning service unavailable",
+    });
+    expect(prisma.securityLog.create).toHaveBeenCalledOnce();
+    expect(prisma.stagedPhotoUpload.create).not.toHaveBeenCalled();
+    expect(uploadToImageKit).not.toHaveBeenCalled();
+  });
+
+  it("does not label an unscanned fail-open upload as clean", async () => {
+    vi.mocked(scanFile).mockResolvedValue({
+      isInfected: false,
+      scannerAvailable: false,
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const source = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: "#779955" },
+      }).jpeg().toBuffer();
+
+      expect((await POST(requestWithImage(source, "location"))).status).toBe(201);
+      expect(log).not.toHaveBeenCalledWith(
+        expect.stringContaining("File clean"),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("scanner unavailable"),
+      );
+    } finally {
+      log.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  describe.skipIf(clamavTestPort === undefined)("real loopback ClamAV scanning", () => {
+    beforeAll(() => {
+      if (clamavTestPort === undefined) {
+        throw new Error("Live scanner tests require CLAMAV_TEST_PORT");
+      }
+      vi.stubEnv("CLAMAV_HOST", "127.0.0.1");
+      vi.stubEnv("CLAMAV_PORT", clamavTestPort);
+      vi.stubEnv("DISABLE_VIRUS_SCAN", "false");
+      vi.stubEnv("VIRUS_SCAN_FAIL_CLOSED", "true");
+    });
+
+    afterAll(() => vi.unstubAllEnvs());
+
+    beforeEach(async () => {
+      const realScanner = await vi.importActual<typeof import("@/lib/virus-scan")>(
+        "@/lib/virus-scan",
+      );
+      vi.mocked(scanFile).mockImplementation(realScanner.scanFile);
+    });
+
+    it("scans a clean JPEG before passing it to mocked storage", async () => {
+      const source = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: "#779955" },
+      }).jpeg().toBuffer();
+
+      expect((await POST(requestWithImage(source, "location"))).status).toBe(201);
+      const result = await vi.mocked(scanFile).mock.results[0].value;
+      expect(result).toMatchObject({
+        isInfected: false,
+        scannerAvailable: true,
+      });
+      expect(uploadToImageKit).toHaveBeenCalledOnce();
+      expect(vi.mocked(scanFile).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(uploadToImageKit).mock.invocationCallOrder[0],
+      );
+    });
+
+    it("blocks the harmless EICAR test string before decoding, staging, or storage", async () => {
+      const eicar = new TextEncoder().encode(
+        "X5O!P%@AP[4\\PZX54(P^)7CC)7}" +
+          "$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+      );
+
+      const response = await POST(requestWithImage(eicar, "location"));
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "SECURITY_VIOLATION" });
+      const result = await vi.mocked(scanFile).mock.results[0].value;
+      expect(result).toMatchObject({
+        isInfected: true,
+        scannerAvailable: true,
+        viruses: expect.arrayContaining([expect.stringMatching(/eicar/i)]),
+      });
+      expect(prisma.securityLog.create).toHaveBeenCalledOnce();
+      expect(prisma.stagedPhotoUpload.create).not.toHaveBeenCalled();
+      expect(uploadToImageKit).not.toHaveBeenCalled();
+    });
   });
 });
