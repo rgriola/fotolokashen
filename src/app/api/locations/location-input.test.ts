@@ -8,12 +8,15 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     $transaction: vi.fn(),
     location: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+    siteAssessment: { updateMany: vi.fn(), create: vi.fn() },
     userSave: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     photo: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/api-middleware", async (importOriginal) => ({
-  authErrorResponse: (await importOriginal<typeof import("@/lib/api-middleware")>()).authErrorResponse,
+  authErrorResponse: (
+    await importOriginal<typeof import("@/lib/api-middleware")>()
+  ).authErrorResponse,
   requireAuth: vi.fn(),
   withAuth: (handler: unknown) => handler,
   apiResponse: (data: unknown, status = 200) =>
@@ -144,6 +147,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     vi.mocked(prisma.userSave.findFirst).mockResolvedValue({ id: 1 } as never);
     vi.mocked(prisma.userSave.update).mockResolvedValue({ id: 1 } as never);
     vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.siteAssessment.updateMany).mockResolvedValue({ count: 0 });
   });
 
   it("persists every editable field, preserving false and zero", async () => {
@@ -154,6 +158,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
       ...editable,
       productionDate: new Date("2026-12-09"),
     });
+
     const write =
       method === "POST" ? prisma.userSave.create : prisma.userSave.update;
     expect(write).toHaveBeenCalledWith(
@@ -161,6 +166,46 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
         data: expect.objectContaining({ tags: ["studio"] }),
       }),
     );
+  });
+
+  it("writes assessment and legacy fields together", async () => {
+    expect(
+      (
+        await send({
+          parking: "Garage",
+          siteAssessment: { lighting: "Soft", parking: "Garage" },
+        })
+      ).status,
+    ).toBe(success);
+    expect(stored.parking).toBe("Garage");
+    expect(prisma.siteAssessment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          locationId: 1,
+          parking: "Garage",
+          lighting: "Soft",
+        }),
+      }),
+    );
+  });
+
+  it("rejects conflicting assessment and legacy values", async () => {
+    const response = await send({
+      parking: "Garage",
+      siteAssessment: { parking: "Street" },
+    });
+    expect(response.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { siteAssessment: null },
+    { siteAssessment: { lighting: "x".repeat(2001) } },
+    { siteAssessment: { parking: "x".repeat(201) } },
+    { siteAssessment: { unknown: "value" } },
+  ])("rejects invalid assessment input", async (input) => {
+    expect((await send(input)).status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -322,7 +367,9 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     });
     const response = await send(editable);
     expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ code: "TERMS_ACCEPTANCE_REQUIRED" });
+    expect(await response.json()).toMatchObject({
+      code: "TERMS_ACCEPTANCE_REQUIRED",
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

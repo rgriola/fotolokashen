@@ -13,7 +13,11 @@ import {
   isJsonObject,
   locationInputSchema,
   locationTagsSchema,
+  mergeAssessmentInput,
+  siteAssessmentInputSchema,
 } from "@/lib/location-input";
+import { writeSiteAssessment } from "@/lib/site-assessment-write";
+import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
@@ -91,11 +95,20 @@ export async function GET(
       return apiError("Permission denied", 403, "FORBIDDEN");
     }
 
+    const assessmentAllowed = siteAssessmentReadsEnabled() && canEditLocation(user, userSave.location);
+    const siteAssessment = assessmentAllowed
+      ? await prisma.siteAssessment.findUnique({
+          where: { locationId: userSave.location.id },
+          select: siteAssessmentSelect,
+        })
+      : undefined;
+
     // Attach pre-computed ImageKit size variants to each photo (additive)
     const userSaveWithSizes = {
       ...userSave,
       location: {
         ...userSave.location,
+        ...(assessmentAllowed ? { siteAssessment } : {}),
         photos: userSave.location.photos.map(attachSignedPhotoUrls),
       },
     };
@@ -200,15 +213,21 @@ export async function PATCH(
 
     const fields = locationInputSchema.safeParse(body);
     const parsedTags = locationTagsSchema.safeParse(body.tags);
-    if (!fields.success || !parsedTags.success) {
+    const assessment = siteAssessmentInputSchema.safeParse(body.siteAssessment);
+    if (!fields.success || !parsedTags.success || !assessment.success) {
       const issues = !fields.success
         ? fields.error.issues
-        : !parsedTags.success ? parsedTags.error.issues : [];
+        : !parsedTags.success ? parsedTags.error.issues
+          : !assessment.success ? assessment.error.issues : [];
       return apiError(
         issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
         400,
         "VALIDATION_ERROR",
       );
+    }
+    const merged = mergeAssessmentInput(fields.data, assessment.data);
+    if (!merged.success) {
+      return apiError(merged.error, 400, "VALIDATION_ERROR");
     }
 
     const hasUserSaveUpdates =
@@ -265,10 +284,10 @@ export async function PATCH(
     const result = await prisma.$transaction(async (tx) => {
       await lockLocationForPhotoWrite(tx, id);
       // All metadata and photos must roll back if the visibility precondition fails.
-      await tx.location.update({
+      const updatedLocation = await tx.location.update({
         where: { id },
         data: {
-          ...fields.data,
+          ...merged.location,
           // Address components
           ...(body.street !== undefined && {
             street: sanitizeUserInput(body.street),
@@ -316,6 +335,7 @@ export async function PATCH(
           },
         },
       });
+      await writeSiteAssessment(tx, updatedLocation, merged.assessment);
 
       // Update UserSave fields if provided
       let userSave = null;
@@ -496,10 +516,18 @@ export async function PATCH(
         where: { locationId: location.id },
         orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
       });
+      const assessmentReads = siteAssessmentReadsEnabled();
+      const siteAssessment = assessmentReads
+        ? await tx.siteAssessment.findUnique({
+            where: { locationId: location.id },
+            select: siteAssessmentSelect,
+          })
+        : undefined;
 
       return {
         location: {
           ...finalLocation,
+          ...(assessmentReads ? { siteAssessment } : {}),
           photos: photos.map(attachSignedPhotoUrls),
         },
         userSave,

@@ -57,6 +57,53 @@ export const locationInputSchema = z.object({
   bestTimeOfDay: text(limits.bestTimeOfDay.max),
 });
 
+export const siteAssessmentInputSchema = z
+  .object({
+    lighting: text(2000),
+    power: text(2000),
+    facilities: text(2000),
+    camera: text(2000),
+    parking: text(200),
+    lodging: text(2000),
+    access: text(200),
+    entryPoint: text(200),
+    operatingHours: text(limits.operatingHours.max),
+  })
+  .strict()
+  .optional();
+
+export const overlappingAssessmentFields = [
+  "parking",
+  "access",
+  "entryPoint",
+  "operatingHours",
+] as const;
+
+export function mergeAssessmentInput(
+  location: z.output<typeof locationInputSchema>,
+  assessment: z.output<typeof siteAssessmentInputSchema>,
+) {
+  const legacy = { ...location };
+  const changes = { ...assessment };
+  for (const field of overlappingAssessmentFields) {
+    const oldValue = location[field];
+    const newValue = assessment?.[field];
+    if (
+      oldValue !== undefined &&
+      newValue !== undefined &&
+      oldValue !== newValue
+    ) {
+      return { success: false, error: `Conflicting ${field} values` } as const;
+    }
+    const value = newValue !== undefined ? newValue : oldValue;
+    if (value !== undefined) {
+      legacy[field] = value;
+      changes[field] = value;
+    }
+  }
+  return { success: true, location: legacy, assessment: changes } as const;
+}
+
 export const locationTagsSchema = z
   .array(
     z

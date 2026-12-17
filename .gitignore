@@ -57,6 +57,8 @@ yarn-error.log*
 # ...except Prisma migrations, which must be version-controlled for `migrate deploy`.
 !prisma/migrations/**/*.sql
 !prisma/migrations-archive/**/*.sql
+# Reviewed, manually operated reconciliation script (not a database dump).
+!scripts/reconcile-site-assessments.sql
 
 # vercel
 .vercel

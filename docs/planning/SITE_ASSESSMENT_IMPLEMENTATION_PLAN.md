@@ -1,8 +1,24 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 16, 2026, 4:44 PM EST
+**Last updated:** December 17, 2026, 7:41 AM EST
 
-**Status:** Phase 1 implemented and verified locally; later phases are pending.
+**Status:** Phases 1 and 2 implemented and tested locally; rollout and web UI are pending.
+
+### Phase 2 progress
+
+- Added transactional legacy/assessment write compatibility, input validation,
+  creator/admin reads behind a disabled-by-default feature flag, and a
+  separately operated reconciliation script.
+- Existing iOS writes keep their legacy request limits; the three corresponding
+  nested assessment fields use the existing 200-character web limit.
+- Seven focused suites passed (166 tests), including isolated PostgreSQL
+  transaction, concurrent-write, privacy, and repeatable reconciliation checks.
+  The production build, TypeScript, and ESLint passed; existing route lint
+  warnings remain. The assessment integration suite requires `psql` and an
+  explicitly configured `SITE_ASSESSMENT_TEST_DATABASE_URL` pointing to the
+  disposable loopback database `fotolokashen_site_assessment_test`.
+- No shared database was reconciled and no read flag was enabled. The web UI
+  and changes to iOS remain future phases.
 
 ### Phase 1 progress
 
@@ -93,13 +109,23 @@ must not diverge or silently overwrite data.
    write only the legacy columns. Do not use the assessment copy as authoritative
    until all old writers are drained.
 4. With old writers drained and relevant writes briefly paused, reconcile the
-   four fields from `Location` into assessments. Create missing assessments only
+   four fields from `Location` into assessments using
+   [`scripts/reconcile-site-assessments.sql`](../../scripts/reconcile-site-assessments.sql).
+   Verify the exact target and backup before an explicitly approved run, and
+   use `psql` with `ON_ERROR_STOP=1`. The transaction takes write-blocking table
+   locks, reports changed row count, verifies no mismatches, and rolls back on
+   error. This requires an appropriate maintenance window; do not run it during
+   normal traffic or assume the lock prevents an old server from writing after
+   it is released. Create missing assessments only
    where at least one of the four legacy values exists. Reconcile only those
    four fields; never overwrite `lighting`, `power`, `facilities`, `camera`,
    or `lodging`. Record and check counts and mismatches, then resume writes
    through the compatible API. This is a data copy into the new table, **not**
    a change to the existing location columns.
-5. After verification, enable assessment reads and the web UI. For a location
+5. After verification, set `FEATURE_SITE_ASSESSMENT_READS=true` for all
+   serving instances, and enable the web UI only when its later phase is ready.
+   The flag defaults to off; mixed versions or a rollback to old writers
+   require disabling reads and another controlled reconciliation. For a location
    without an assessment, return `siteAssessment: null`. For a present record,
    each nullable field is authoritative: a null is an intentional empty value,
    not a reason to resurrect a legacy value. Continue transactional dual writes
