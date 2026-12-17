@@ -1,12 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const databaseUrl = process.env.SITE_ASSESSMENT_TEST_DATABASE_URL;
 
 describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let db: PrismaClient;
   let userId: number | undefined;
+  let actorId: number | undefined;
+  let viewerId: number | undefined;
+  let createLocation: typeof import("@/app/api/locations/route").POST;
+  let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
+  let getLocation: typeof import("@/app/api/locations/[id]/route").GET;
+  let listLocations: typeof import("@/app/api/locations/route").GET;
+  let friendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
+  let shareLinks: typeof import("@/lib/share-links");
 
   beforeAll(async () => {
     const url = new URL(databaseUrl!);
@@ -29,6 +40,40 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       },
     });
     userId = user.id;
+    actorId = user.id;
+    vi.doMock("@/lib/prisma", () => ({ default: db }));
+    vi.doMock("@/lib/api-middleware", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/lib/api-middleware")>()),
+      requireAuth: async () => ({
+        authorized: true,
+        user: { id: actorId, isAdmin: false },
+      }),
+      withAuth:
+        (
+          handler: (
+            request: NextRequest,
+            user: { id: number | undefined; isAdmin: boolean },
+          ) => unknown,
+        ) =>
+        (request: NextRequest) =>
+          handler(request, { id: actorId, isAdmin: false }),
+    }));
+    vi.doMock("@/lib/rate-limit", () => ({
+      enforceRateLimit: async () => null,
+      RateLimitPresets: {
+        LENIENT: {},
+        SOCIAL: {},
+        PHOTO_ASSOCIATION: {},
+        PUBLIC_READ: {},
+      },
+    }));
+    ({ POST: createLocation, GET: listLocations } =
+      await import("@/app/api/locations/route"));
+    ({ PATCH: updateLocation, GET: getLocation } =
+      await import("@/app/api/locations/[id]/route"));
+    ({ GET: friendsLocations } =
+      await import("@/app/api/v1/locations/friends/route"));
+    shareLinks = await import("@/lib/share-links");
   });
 
   afterAll(async () => {
@@ -36,8 +81,15 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       if (userId !== undefined) {
         await db.user.delete({ where: { id: userId } });
       }
+      if (viewerId !== undefined) {
+        await db.user.delete({ where: { id: viewerId } });
+      }
     } finally {
       await db?.$disconnect();
+      vi.doUnmock("@/lib/prisma");
+      vi.doUnmock("@/lib/api-middleware");
+      vi.doUnmock("@/lib/rate-limit");
+      vi.unstubAllEnvs();
     }
   });
 
@@ -115,5 +167,318 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     await expect(
       db.siteAssessment.findUnique({ where: { locationId: location.id } }),
     ).resolves.toBeNull();
+  });
+
+  it("bridges legacy and assessment writes atomically, including clears and conflicts", async () => {
+    const request = (method: string, body: object) =>
+      new NextRequest("https://example.test/api/locations/1", {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const created = await createLocation(
+      request("POST", {
+        placeId: randomUUID(),
+        name: "Bridge test",
+        address: "Test address",
+        lat: 1,
+        lng: 2,
+        parking: "Legacy garage",
+        access: "Ramp",
+        siteAssessment: { lighting: "Morning", power: "Mains" },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const body = await created.json();
+    const locationId = body.userSave.locationId as number;
+    const saveId = body.userSave.id as number;
+    const update = (data: object) =>
+      updateLocation(request("PATCH", data), {
+        params: Promise.resolve({ id: String(locationId) }),
+      });
+
+    let location = await db.location.findUniqueOrThrow({
+      where: { id: locationId },
+      include: { siteAssessment: true },
+    });
+    expect(location.siteAssessment).toMatchObject({
+      parking: "Legacy garage",
+      access: "Ramp",
+      lighting: "Morning",
+      power: "Mains",
+    });
+
+    expect(
+      (await update({ siteAssessment: { parking: "Street", power: null } }))
+        .status,
+    ).toBe(200);
+    expect((await update({ access: "" })).status).toBe(200);
+    location = await db.location.findUniqueOrThrow({
+      where: { id: locationId },
+      include: { siteAssessment: true },
+    });
+    expect(location.parking).toBe("Street");
+    expect(location.access).toBeNull();
+    expect(location.siteAssessment).toMatchObject({
+      parking: "Street",
+      access: null,
+      lighting: "Morning",
+      power: null,
+    });
+
+    const conflict = await update({
+      visibility: "public",
+      expectedUserSaveId: saveId,
+      expectedVisibilityVersion: 999,
+      siteAssessment: { parking: "Must roll back" },
+    });
+    expect(conflict.status).toBe(409);
+    location = await db.location.findUniqueOrThrow({
+      where: { id: locationId },
+      include: { siteAssessment: true },
+    });
+    expect(location.parking).toBe("Street");
+    expect(location.siteAssessment?.parking).toBe("Street");
+
+    const responses = await Promise.all([
+      update({ parking: "Concurrent parking" }),
+      update({
+        siteAssessment: {
+          access: "Concurrent access",
+          facilities: "Restrooms",
+        },
+      }),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    location = await db.location.findUniqueOrThrow({
+      where: { id: locationId },
+      include: { siteAssessment: true },
+    });
+    expect(location).toMatchObject({
+      parking: "Concurrent parking",
+      access: "Concurrent access",
+      siteAssessment: {
+        parking: "Concurrent parking",
+        access: "Concurrent access",
+        facilities: "Restrooms",
+        lighting: "Morning",
+      },
+    });
+
+    const fresh = await db.location.create({
+      data: {
+        name: "Concurrent creation",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        operatingHours: "Legacy hours",
+      },
+    });
+    const freshUpdate = (data: object) =>
+      updateLocation(request("PATCH", data), {
+        params: Promise.resolve({ id: String(fresh.id) }),
+      });
+    const freshResponses = await Promise.all([
+      freshUpdate({ entryPoint: "Main gate" }),
+      freshUpdate({
+        siteAssessment: { camera: "Tripod", operatingHours: "New hours" },
+      }),
+    ]);
+    expect(freshResponses.map((response) => response.status)).toEqual([
+      200, 200,
+    ]);
+    const freshResult = await db.location.findUniqueOrThrow({
+      where: { id: fresh.id },
+      include: { siteAssessment: true },
+    });
+    expect(freshResult).toMatchObject({
+      entryPoint: "Main gate",
+      operatingHours: "New hours",
+      siteAssessment: {
+        entryPoint: "Main gate",
+        operatingHours: "New hours",
+        camera: "Tripod",
+      },
+    });
+  });
+
+  it("only exposes assessment fields to the creator when reads are enabled", async () => {
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    viewerId = viewer.id;
+    const location = await db.location.create({
+      data: {
+        name: "Privacy test",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        parking: "Public parking",
+        siteAssessment: {
+          create: { lighting: "Private lighting", parking: "Public parking" },
+        },
+        savedBy: {
+          create: [
+            { userId: userId!, visibility: "public" },
+            { userId: viewer.id },
+          ],
+        },
+      },
+      include: { savedBy: true },
+    });
+    const ownerSave = location.savedBy.find((save) => save.userId === userId)!;
+    const viewerSave = location.savedBy.find(
+      (save) => save.userId === viewer.id,
+    )!;
+    const get = (id: number) =>
+      getLocation(new NextRequest(`https://example.test/api/locations/${id}`), {
+        params: Promise.resolve({ id: String(id) }),
+      });
+    const list = () =>
+      listLocations(new NextRequest("https://example.test/api/locations"), {
+        params: Promise.resolve({}),
+      });
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+    const owner = await (await get(ownerSave.id)).json();
+    expect(owner.userSave.location.siteAssessment).toMatchObject({
+      lighting: "Private lighting",
+      parking: "Public parking",
+    });
+    expect(owner.userSave.location.siteAssessment).not.toHaveProperty(
+      "locationId",
+    );
+    const ownerList = await (await list()).json();
+    expect(
+      ownerList.locations.find(
+        (save: { id: number }) => save.id === ownerSave.id,
+      ).location.siteAssessment.lighting,
+    ).toBe("Private lighting");
+    const token = shareLinks.createShareToken();
+    await db.shareLink.create({
+      data: {
+        userSaveId: ownerSave.id,
+        createdById: userId!,
+        tokenHash: shareLinks.hashShareToken(token),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const shared = await shareLinks.resolveShareLink(token);
+    expect(shared?.parking).toBe("Public parking");
+    expect(JSON.stringify(shared)).not.toContain("Private lighting");
+    await db.userFollow.create({
+      data: { followerId: viewer.id, followingId: userId! },
+    });
+
+    actorId = viewer.id;
+    const other = await (await get(viewerSave.id)).json();
+    expect(other.userSave.location).not.toHaveProperty("siteAssessment");
+    const viewerList = await (await list()).json();
+    expect(viewerList.locations[0].location).not.toHaveProperty(
+      "siteAssessment",
+    );
+    const friends = await friendsLocations(
+      new NextRequest("https://example.test/api/v1/locations/friends"),
+    );
+    expect(friends.status).toBe(200);
+    const friendsBody = await friends.json();
+    expect(
+      friendsBody.locations.map((item: { id: number }) => item.id),
+    ).toContain(location.id);
+    expect(JSON.stringify(friendsBody)).not.toContain("Private lighting");
+    expect((await get(ownerSave.id)).status).toBe(403);
+    const denied = await updateLocation(
+      new NextRequest(`https://example.test/api/locations/${location.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ siteAssessment: { lighting: "Unauthorized" } }),
+      }),
+      { params: Promise.resolve({ id: String(location.id) }) },
+    );
+    expect(denied.status).toBe(403);
+    expect(
+      (
+        await db.siteAssessment.findUniqueOrThrow({
+          where: { locationId: location.id },
+        })
+      ).lighting,
+    ).toBe("Private lighting");
+
+    actorId = userId;
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+    const disabled = await (await get(ownerSave.id)).json();
+    expect(disabled.userSave.location).not.toHaveProperty("siteAssessment");
+  });
+
+  it("reconciles old writers without overwriting new notes and is repeatable", async () => {
+    const make = (name: string) => ({
+      name,
+      placeId: randomUUID(),
+      lat: 1,
+      lng: 2,
+      createdBy: userId!,
+    });
+    const missing = await db.location.create({
+      data: { ...make("Missing assessment"), parking: "Legacy parking" },
+    });
+    const stale = await db.location.create({
+      data: {
+        ...make("Stale assessment"),
+        access: "Legacy access",
+        siteAssessment: {
+          create: { parking: "Stale parking", lighting: "Keep me" },
+        },
+      },
+    });
+    const empty = await db.location.create({ data: make("Empty assessment") });
+    const url = new URL(databaseUrl!);
+    const reconcile = () =>
+      execFileSync(
+        "psql",
+        [
+          "-X",
+          "-w",
+          "-q",
+          "-t",
+          "-A",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-f",
+          path.resolve("scripts/reconcile-site-assessments.sql"),
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            NODE_ENV: process.env.NODE_ENV,
+            PGHOST: url.hostname,
+            PGPORT: url.port || "5432",
+            PGUSER: decodeURIComponent(url.username),
+            PGPASSWORD: decodeURIComponent(url.password),
+            PGDATABASE: url.pathname.slice(1),
+          },
+        },
+      ).trim();
+    expect(Number(reconcile())).toBeGreaterThanOrEqual(2);
+    expect(
+      await db.siteAssessment.findUnique({ where: { locationId: missing.id } }),
+    ).toMatchObject({ parking: "Legacy parking" });
+    expect(
+      await db.siteAssessment.findUnique({ where: { locationId: stale.id } }),
+    ).toMatchObject({
+      lighting: "Keep me",
+      parking: null,
+      access: "Legacy access",
+    });
+    expect(
+      await db.siteAssessment.findUnique({ where: { locationId: empty.id } }),
+    ).toBeNull();
+    expect(reconcile()).toBe("0");
   });
 });

@@ -1,5 +1,7 @@
 # JSON location create/edit fields
 
+**Last updated:** December 17, 2026, 7:39 AM EST
+
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
 Authentication and existing creator/admin editing permissions are unchanged.
@@ -42,6 +44,31 @@ Text lengths are checked on submitted strings before existing HTML/control/URL
 sanitization; overlong text is rejected, never truncated. Invalid field values
 return HTTP 400 with `VALIDATION_ERROR`, before any writes. Existing unrelated
 request properties and visibility/photo handling remain supported.
+
+## Site assessment transition
+
+POST and PATCH also accept an optional `siteAssessment` object. Its fields
+`lighting`, `power`, `facilities`, `camera`, and `lodging` accept nullable text
+up to 2,000 characters; `parking`, `access`, and `entryPoint` accept up to 200,
+and `operatingHours` accepts up to 500. Unknown keys and a null object are
+rejected. Legacy top-level `parking`, `access`, and `entryPoint` retain their
+existing unrestricted API limits; older clients are not constrained by the
+new nested limits.
+
+Omitted assessment fields do not change; null or empty text clears a field.
+The four overlapping fields are written to both the legacy location columns
+and assessment in the same transaction. If both representations are supplied
+with different sanitized values the request fails with HTTP 400. Concurrent
+writes serialize on the location and do not replace unrelated fields.
+
+Assessment reads are disabled by default. After the rollout and reconciliation
+in the [implementation plan](../planning/SITE_ASSESSMENT_IMPLEMENTATION_PLAN.md),
+setting `FEATURE_SITE_ASSESSMENT_READS=true` adds `siteAssessment` to creator
+and admin responses for location list, detail, create, and edit. It is null
+when no row exists; otherwise each field is a string or null. Other saved
+location viewers do not receive the object. Existing public, friends, and share
+response shapes remain unchanged; parking remains available in its legacy
+public/share field. These APIs do not themselves enable the new web UI.
 
 Deploy migration `20261209150000_expand_location_details` before enabling longer
 details submissions. It only widens locations.details from VARCHAR(500) to

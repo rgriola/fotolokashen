@@ -13,7 +13,11 @@ import {
   isJsonObject,
   locationInputSchema,
   locationTagsSchema,
+  mergeAssessmentInput,
+  siteAssessmentInputSchema,
 } from "@/lib/location-input";
+import { writeSiteAssessment } from "@/lib/site-assessment-write";
+import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
@@ -116,11 +120,29 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   const page = hasNextPage ? userSaves.slice(0, limit) : userSaves;
   const nextCursor = hasNextPage ? String(page[page.length - 1].id) : null;
 
+  const assessmentReads = siteAssessmentReadsEnabled();
+  const eligibleIds = assessmentReads
+    ? page.filter((save) => user.isAdmin || save.location.createdBy === user.id)
+        .map((save) => save.location.id)
+    : [];
+  const assessments = eligibleIds.length
+    ? await prisma.siteAssessment.findMany({
+        where: { locationId: { in: eligibleIds } },
+        select: { locationId: true, ...siteAssessmentSelect },
+      })
+    : [];
+  const assessmentsByLocation = new Map(
+    assessments.map(({ locationId, ...assessment }) => [locationId, assessment]),
+  );
+
   // Attach ImageKit transform variants to each photo (no extra DB calls)
   const locationsWithPhotos = page.map((userSave) => ({
     ...userSave,
     location: {
       ...userSave.location,
+      ...(assessmentReads && (user.isAdmin || userSave.location.createdBy === user.id)
+        ? { siteAssessment: assessmentsByLocation.get(userSave.location.id) ?? null }
+        : {}),
       photos: userSave.location.photos.map(attachSignedPhotoUrls),
     },
   }));
@@ -175,15 +197,21 @@ export async function POST(request: NextRequest) {
 
     const fields = locationInputSchema.safeParse(body);
     const parsedTags = locationTagsSchema.safeParse(body.tags);
-    if (!fields.success || !parsedTags.success) {
+    const assessment = siteAssessmentInputSchema.safeParse(body.siteAssessment);
+    if (!fields.success || !parsedTags.success || !assessment.success) {
       const issues = !fields.success
         ? fields.error.issues
-        : !parsedTags.success ? parsedTags.error.issues : [];
+        : !parsedTags.success ? parsedTags.error.issues
+          : !assessment.success ? assessment.error.issues : [];
       return apiError(
         issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
         400,
         "VALIDATION_ERROR",
       );
+    }
+    const merged = mergeAssessmentInput(fields.data, assessment.data);
+    if (!merged.success) {
+      return apiError(merged.error, 400, "VALIDATION_ERROR");
     }
 
     // Extract and sanitize inputs
@@ -202,7 +230,7 @@ export async function POST(request: NextRequest) {
       // Location group (optional — links to LocationGroup)
       groupId,
     } = body;
-    const { name, address, type, indoorOutdoor } = fields.data;
+    const { name, address, type, indoorOutdoor } = merged.location;
 
     // Normalize coordinates: prefer canonical lat/lng, fall back to latitude/longitude
     const latitude: number | undefined =
@@ -335,7 +363,7 @@ export async function POST(request: NextRequest) {
           address,
           lat: latitude,
           lng: longitude,
-          ...fields.data,
+          ...merged.location,
           // Address components
           ...(street && { street }),
           ...(number && { number }),
@@ -349,6 +377,7 @@ export async function POST(request: NextRequest) {
           ...(groupId && { groupId }),
         },
       });
+      await writeSiteAssessment(tx, location, merged.assessment);
       if (process.env.NODE_ENV !== "production") {
         console.log(
           "[Save Location] New location created with ID:",
@@ -451,7 +480,12 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return save;
+      if (!siteAssessmentReadsEnabled()) return save;
+      const siteAssessment = await tx.siteAssessment.findUnique({
+        where: { locationId: location.id },
+        select: siteAssessmentSelect,
+      });
+      return { ...save, location: { ...save.location, siteAssessment } };
     });
 
     return apiResponse({ userSave }, 201);
