@@ -10,45 +10,32 @@
 import NodeClam from "clamscan";
 import { Readable } from "stream";
 
-let clamScan: NodeClam | null = null;
-let initializationAttempted = false;
-let initializationFailed = false;
+let initialization: Promise<NodeClam | null> | null = null;
 
 /**
  * Get or initialize ClamAV scanner instance
  * Lazy-loads and caches the scanner
  */
-async function getClamScan(): Promise<NodeClam | null> {
-  // Return cached instance if available
-  if (clamScan) {
-    return clamScan;
+function getClamScan(): Promise<NodeClam | null> {
+  if (!initialization) {
+    initialization = initializeClamScan();
   }
+  return initialization;
+}
 
-  // Don't retry if previous initialization failed
-  if (initializationFailed) {
-    return null;
-  }
-
-  // Only attempt initialization once
-  if (initializationAttempted) {
-    return null;
-  }
-
-  initializationAttempted = true;
-
+async function initializeClamScan(): Promise<NodeClam | null> {
   try {
     // Check if virus scanning is disabled via environment variable
     if (process.env.DISABLE_VIRUS_SCAN === "true") {
       console.warn(
         "⚠️ Virus scanning is DISABLED via DISABLE_VIRUS_SCAN environment variable",
       );
-      initializationFailed = true;
       return null;
     }
 
     console.log("🔍 Initializing ClamAV scanner...");
 
-    clamScan = await new NodeClam().init({
+    const clamScan = await new NodeClam().init({
       clamdscan: {
         host: process.env.CLAMAV_HOST || "localhost",
         port: parseInt(process.env.CLAMAV_PORT || "3310"),
@@ -68,7 +55,6 @@ async function getClamScan(): Promise<NodeClam | null> {
       ":",
       process.env.CLAMAV_PORT || "3310",
     );
-    initializationFailed = true;
     return null;
   }
 }

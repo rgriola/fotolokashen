@@ -150,8 +150,8 @@ export async function POST(request: NextRequest) {
 
     if (scanResult.isInfected) {
       console.error(
-        `[Photo Upload] 🚨 INFECTED: ${file.name}`,
-        scanResult.viruses,
+        `[Photo Upload] Security scan blocked: ${file.name}`,
+        scanResult.error || scanResult.viruses,
       );
 
       // Log security event
@@ -175,7 +175,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log(`[Photo Upload] ✅ File clean: ${file.name}`);
+    if (scanResult.scannerAvailable) {
+      console.log(`[Photo Upload] ✅ File clean: ${file.name}`);
+    } else {
+      console.warn(
+        `[Photo Upload] Unscanned upload allowed: ${file.name} - scanner unavailable (fail-open mode)`,
+      );
+    }
 
     const embeddedMetadata =
       uploadType === "location"
