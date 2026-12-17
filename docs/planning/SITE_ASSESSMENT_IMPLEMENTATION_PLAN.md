@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 1:45 PM EST
+**Last updated:** December 17, 2026, 2:11 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -148,6 +148,66 @@ database and ImageKit storage resources, including separate credentials and
 verification that test writes and uploads cannot affect production. Do not
 create them as part of this rollout.
 
+**Preview and release workflow (December 17, 2026, 2:03 PM EST):** The user
+selected automatic previews from `main` and deliberate manual production
+deployments from `main`. Vercel has preview deployments enabled again.
+Deployment `dpl_2NrPNcCtB8rT3ZVStJMeJf3BbXyL`, built from `main` commit
+`0b71abc`, is ready and serves `merkelvision.com`. It uses Vercel's standard
+Preview environment; no custom environment was listed when checked.
+
+At this check, the configured production branch remained the stale
+`production` branch and the live production site was still on `daa1c53`.
+An automatic production deployment from that branch remains a risk, and
+other branches may again create previews unless restricted. The user will
+manage environment and deployment settings. The latest `main` migration
+workflow succeeded, but its database target remains unverified.
+Reconciliation and assessment activation are still separate decisions.
+
+**Database recheck (December 17, 2026, 2:05 PM EST):** After the user's
+manual promotion, `fotolokashen.com` served ready Production deployment
+`dpl_7oD88f9dNWZEKpDF9RVMSjbMNpjH`, built from `main` commit `0b71abc`.
+This includes the compatibility bridge and the Maps and scanner follow-up
+code, but does not prove scanner availability or drain older writers.
+One read-only aggregate query against the confirmed Neon main branch and
+`neondb` found 69 locations, one assessment, 33 missing assessments, and
+zero mismatches. These values can change while writers are active.
+
+The user will manage Vercel environments; no deployment or configuration
+was changed during this check. Do not reconcile until the target and current
+backup remain acceptable, old writers are drained, relevant writes are
+paused, and the user separately approves the operation. Feature activation
+also requires separate approval.
+
+**Temporary write guard (December 17, 2026, 2:11 PM EST; local only):**
+For review, the application now checks the server-only
+`LOCATION_WRITE_MAINTENANCE` setting on `POST /api/locations` and
+`PATCH /api/locations/[id]`. When it is exactly `true`, those requests
+return HTTP 503 with code `LOCATION_WRITE_MAINTENANCE` and
+`Cache-Control: no-store` before authentication, input processing, or
+writes. The setting is off when absent or any other value. It blocks all
+creates and edits through those two routes, including edits unrelated to
+assessments, but does not block reads. Confirm all actual client and server
+writers before relying on this list.
+
+The guard alone is **not** a complete writer pause. Previously deployed
+versions, direct database connections, scripts, jobs and other endpoints can
+bypass it. Vercel environment changes require a new deployment, and existing
+deployments retain their own configuration. Before reconciliation, the
+operator must separately identify and block or stop every such writer, cover
+both Production and Preview and any reachable older deployments, drain
+in-flight requests, and verify the guard and target. The existing
+reconciliation transaction takes write-blocking table locks, but queued old
+writers could run after commit; its locks do not replace the drain.
+
+Local route tests cover both blocked write methods, successful reads, the
+default-off behavior, and resume with the setting off. Before any use, the
+user must decide how to deploy and activate the guard on both targets and
+prevent bypasses. Verify the responding deployment and the specific 503
+error code using non-mutating test requests, and establish recovery from
+failed or partial deployment. Resume only after reconciliation and consistency
+checks, using a separately approved deployment. The local code is not yet
+deployed; no maintenance setting or shared database write was made.
+
 #### Current evidence and boundaries
 
 - The user confirmed Neon project `merkel-vision-purple`
@@ -160,11 +220,10 @@ create them as part of this rollout.
   locations with legacy overlap data but no assessment, and zero mismatched
   assessments. These are point-in-time observations; repeat under the
   approved maintenance window before acting.
-- The production web deployment observed after the earlier preflight used
-  `daa1c53` (PR #25), which includes the
-  compatibility bridge. It predates the Maps and scanner follow-ups. This
-  observation supersedes the older production deployment in the historical
-  preflight below, but does not prove that every writer has been drained.
+- The production web deployment observed after the user's promotion uses
+  `0b71abc`, which includes the compatibility bridge and the Maps and
+  scanner follow-ups. This supersedes older deployment observations below,
+  but does not prove that every writer has been drained.
 - The database archive passed the data, schema, ownership and ACL tests above;
   role definitions were tested from a later export without passwords. No
   complete application recovery test has been established.

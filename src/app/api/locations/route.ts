@@ -17,6 +17,7 @@ import {
   siteAssessmentInputSchema,
 } from "@/lib/location-input";
 import { writeSiteAssessment } from "@/lib/site-assessment-write";
+import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
 import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
@@ -166,6 +167,9 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
  * Body: { placeId, name, address, latitude, longitude, type?, rating? }
  */
 export async function POST(request: NextRequest) {
+  const maintenance = locationWriteMaintenanceResponse();
+  if (maintenance) return maintenance;
+
   try {
     const authResult = await requireAuth(request);
 

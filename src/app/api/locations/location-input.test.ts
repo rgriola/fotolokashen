@@ -1,7 +1,7 @@
 /**
  * JSON create/edit contract tests with mocked persistence (no database writes).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/prisma", () => ({
@@ -9,7 +9,7 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: vi.fn(),
     location: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
     siteAssessment: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
-    userSave: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    userSave: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     photo: { findMany: vi.fn() },
   },
 }));
@@ -39,7 +39,7 @@ vi.mock("@/lib/location-photo-limit", () => ({
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";
 import { POST } from "./route";
-import { PATCH } from "./[id]/route";
+import { GET, PATCH } from "./[id]/route";
 
 const required = {
   placeId: "place-1",
@@ -111,6 +111,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", undefined);
     stored = {
       id: 1,
       createdBy: 1,
@@ -150,6 +151,40 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
     vi.mocked(prisma.siteAssessment.updateMany).mockResolvedValue({ count: 0 });
     vi.mocked(prisma.siteAssessment.findUnique).mockResolvedValue(null);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("blocks writes during maintenance and resumes when disabled", async () => {
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", "true");
+    const response = await send({ parking: "Garage" });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: "LOCATION_WRITE_MAINTENANCE",
+    });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(requireAuth).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", "false");
+    expect((await send({ parking: "Garage" })).status).toBe(success);
+  });
+
+  it("allows reads during maintenance", async () => {
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", "true");
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+      id: 1,
+      userId: 1,
+      location: { id: 1, createdBy: 1, photos: [] },
+    } as never);
+
+    const response = await GET(
+      new NextRequest("https://example.test/api/locations/1"),
+      { params: Promise.resolve({ id: "1" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(prisma.userSave.findUnique).toHaveBeenCalled();
   });
 
   it("persists every editable field, preserving false and zero", async () => {
