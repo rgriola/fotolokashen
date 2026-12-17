@@ -1,11 +1,98 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 10:06 AM EST
+**Last updated:** December 17, 2026, 10:32 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
-Shared-environment rollout, physical-device testing, and deployment-specific
-scanner verification remain pending.
+Physical-device testing was reported passed by the user. Read-only preview
+preflight identified rollout blockers; environment isolation, writer cutover,
+and deployment-specific scanner/runtime verification remain unresolved.
+
+### Read-only preview rollout preflight
+
+**Decision: HOLD reconciliation and activation.** The user selected
+`https://merkelvision.com/` as preview and `https://fotolokashen.com/` as
+production. This phase inspected GitHub evidence, Vercel metadata, masked
+configuration, and read-only application responses. No environment setting,
+serving-deployment binding, scanner policy, shared data, or feature flag was
+changed.
+
+#### Verified deployment evidence
+
+- Vercel domain settings bind `merkelvision.com` and `www.merkelvision.com`
+  to the `main` preview branch. The
+  [ready Preview deployment](https://vercel.com/rodczaro/fotolokashen/BzaGpyUGVTFwWUqc5F1S9Nri4f27)
+  lists `merkelvision.com` and source commit
+  `3838bc02089221c2ada6b39462f9399c5c6505a3` (PR #27).
+  Deployment protection initially required Vercel authentication; after
+  user-assisted access, the application landing and login pages loaded.
+- `fotolokashen.com` and `www.fotolokashen.com` bind to Production. The
+  [current ready production web deployment](https://vercel.com/rodczaro/fotolokashen/H92p2PRMJv9x3TyW73EABtGgVsUt)
+  uses source commit `12c05e77e3211bb7854b6f732d4cd1439e696a5b`,
+  redeployed December 13. It predates the compatibility bridge
+  (`abdadac`). A newer `main` merge is therefore not evidence that the
+  production website runs the bridge.
+- PR #27's CodeQL and Vercel checks passed. The
+  [main migration workflow](https://github.com/rgriola/fotolokashen/actions/runs/50085196403)
+  succeeded for `3838bc0`: its logs report nine migrations, no pending
+  migrations to apply, and an up-to-date migration history. Its target is the
+  GitHub `production` environment's `DATABASE_URL` secret, whose identity was
+  not inspected. This GitHub deployment status describes database migration,
+  not a production web release.
+- The workflow's drift step writes its result to the job summary without
+  failing on detected drift. The actual summary result was not verified;
+  green CI does not establish zero drift or zero assessment mismatches.
+- The user reported physical-device testing **Passed**. This is user-reported
+  acceptance, not an agent-executed device test or proof of the deployment's
+  runtime flag, scanner operation, or database isolation.
+
+#### Blockers and limits
+
+1. **Database isolation is not established.** Preview project settings show
+   one masked `DATABASE_URL` scoped to **All Environments**, with no
+   Preview-specific override in the filtered results. The Shared tab reports
+   no linked shared variables. Treat preview as potentially using the
+   production database until the Neon project/branch/database identities and
+   deployed configuration are explicitly verified. No secret was revealed and
+   no database connection or query was made. The GitHub migration target's
+   relationship to either Vercel deployment also remains unverified.
+2. **Old writers remain a cutover concern.** The current production web
+   source predates the bridge. If it shares the preview database, it can
+   continue writing legacy fields without synchronizing assessments. Do not
+   reconcile or activate against that shared target before completing the
+   compatible-writer deployment, maintenance, and drain gates below.
+3. **Preview uploads are not isolated by the folder helper.** The current
+   `getEnvironment()` uses only `NODE_ENV`, not Vercel's Preview environment.
+   Standard Preview production builds therefore select `/production/...`
+   paths. A separate ImageKit account or other effective storage isolation
+   was not verified. Do not perform preview upload tests until the storage
+   target and exact cleanup scope are approved.
+4. **Deployed scanning is unverified.** Searches of Preview project variables
+   found no `CLAMAV`, `VIRUS_SCAN`, or `FEATURE_SITE_ASSESSMENT_READS`
+   matches; no shared variables are linked. The current Preview source defaults to
+   `localhost:3310`, scanning enabled, fail-open behavior, and assessment reads
+   off. These defaults and current settings are not measurements of deployed
+   scanner reachability or the deployment's environment snapshot. No live
+   deployment scan or signature/updater check was performed.
+5. **The runtime flag was not observed.** The shared preview browser's
+   `GET /api/locations?limit=1` returned HTTP 401, including after the
+   user-assisted sign-in attempt. Do not record `siteAssessmentEnabled` as
+   either true or false from that response. Authenticated application access
+   is still required for this check.
+6. **Operational evidence is missing.** A verified target-specific backup,
+   restore procedure, maintenance window, and zero missing/mismatched overlap
+   counts have not been supplied or executed in this phase.
+
+#### Next approved-work boundary
+
+Resolve the isolation decision before any shared-data work. The recommended
+next step is to approve a separate Preview Neon branch/database and isolated
+upload storage, verify their non-secret identities, and establish deployed
+scanner operation and an explicit failure policy. If a shared target is
+intentional instead, account for the older production writer before any
+cutover. Provisioning, configuration changes, production deployment,
+reconciliation, and activation each require the applicable explicit approval;
+none is authorized by this preflight report or its merge.
 
 ### Local malware-scanner validation
 
@@ -491,8 +578,10 @@ the feature flag.
 
 1. **Finish acceptance:** browser coverage above includes both creation paths,
    reload/edit/clear/discard of all nine descriptions, photo uploads/captions,
-   and absent-assessment defaults. Repeat on a physical mobile browser using
-   an isolated test database and approved Maps/upload configuration. Verify a
+   and absent-assessment defaults. Record the deployment, flag state, and
+   isolation scope covered by the user-reported physical-mobile-browser pass
+   above; complete any uncovered target checks using an isolated test database
+   and approved Maps/upload configuration. Verify a
    successful malware scan and repeat Maps/geocoding smoke checks on the target
    deployment. The local loader/geocoding fix is recorded above; do not treat
    fail-open uploads or coordinate fallback as evidence those services passed.
