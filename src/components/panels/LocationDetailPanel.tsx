@@ -76,6 +76,12 @@ export function LocationDetailPanel({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showPhotoCaption, setShowPhotoCaption] = useState(true);
 
+  const entryPoint = location.entryPoint ?? location.siteAssessment?.entryPoint;
+  const parking = location.parking ?? location.siteAssessment?.parking;
+  const access = location.access ?? location.siteAssessment?.access;
+  const operatingHours =
+    location.operatingHours ?? location.siteAssessment?.operatingHours;
+
   const typeColor =
     (location.type
       ? TYPE_COLOR_MAP[location.type] || DEFAULT_MARKER_COLOR
@@ -523,44 +529,44 @@ export function LocationDetailPanel({
               ) : null;
             })}
           {/* Entry Point */}
-          {location.entryPoint && (
+          {entryPoint && (
             <div className="space-y-2">
               <h3 className="font-semibold text-sm text-muted-foreground">
                 Entry Point
               </h3>
-              <p className="text-sm">{location.entryPoint}</p>
+              <p className="text-sm">{entryPoint}</p>
             </div>
           )}
 
           {/* Parking */}
-          {location.parking && (
+          {parking && (
             <div className="space-y-2">
               <h3 className="font-semibold text-sm text-muted-foreground">
                 Parking
               </h3>
-              <p className="text-sm">{location.parking}</p>
+              <p className="text-sm">{parking}</p>
             </div>
           )}
 
           {/* Access */}
-          {location.access && (
+          {access && (
             <div className="space-y-2">
               <h3 className="font-semibold text-sm text-muted-foreground">
                 Access
               </h3>
-              <p className="text-sm">{location.access}</p>
+              <p className="text-sm">{access}</p>
             </div>
           )}
 
           {/* Operating Hours */}
-          {location.operatingHours && (
+          {operatingHours && (
             <div className="space-y-2">
               <h3 className="font-semibold text-sm text-muted-foreground">
                 Operating Hours
               </h3>
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-muted-foreground" />
-                <span className="text-sm">{location.operatingHours}</span>
+                <span className="text-sm">{operatingHours}</span>
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 # JSON location create/edit fields
 
-**Last updated:** December 17, 2026, 5:49 PM EST
+**Last updated:** December 17, 2026, 6:17 PM EST
 
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
@@ -72,10 +72,13 @@ saved-location list and detail responses, as well as creator/admin create and
 edit responses. A creator's public save allows assessment reads; a following
 save allows people the creator follows; a private or absent creator save
 restricts reads to the creator and admins. It is null when no row exists;
-otherwise each field is a string or null. Existing public and friends response
-shapes remain unchanged. The share endpoint has a separate preview/full
-response described below. Full-location privacy across alternate read paths is
-not yet complete; do not activate the flag until all paths are verified.
+otherwise each field is a string or null. Authenticated public and friends
+feeds include `siteAssessment` as an object or null when the flag is enabled.
+The creator's visibility and follow relationship, not another saver's
+visibility, determine access. With the flag off, the property is omitted.
+The share endpoint has a separate preview/full response described below.
+Anonymous public pages and full-location privacy across alternate read paths
+are not yet complete; do not activate the flag until all paths are verified.
 
 ## Temporary share responses
 

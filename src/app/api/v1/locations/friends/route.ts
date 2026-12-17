@@ -10,6 +10,10 @@ import {
 } from "@/lib/api-middleware";
 import { getSignedPhotoVariants } from "@/lib/storage";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import {
+  siteAssessmentReadsEnabled,
+  visibleSiteAssessments,
+} from "@/lib/site-assessment-read";
 
 /**
  * GET /api/v1/locations/friends
@@ -109,6 +113,7 @@ export async function GET(request: NextRequest) {
         location: {
           select: {
             id: true,
+            createdBy: true,
             placeId: true,
             name: true,
             address: true,
@@ -146,6 +151,13 @@ export async function GET(request: NextRequest) {
       hasMore && locationsToReturn.length > 0
         ? String(locationsToReturn[locationsToReturn.length - 1].id)
         : null;
+    const assessmentReads = siteAssessmentReadsEnabled();
+    const assessments = assessmentReads
+      ? await visibleSiteAssessments(
+          locationsToReturn.map((save) => save.location),
+          authResult.user,
+        )
+      : null;
 
     // Flatten nested location structure to match iOS MapSocialLocation model
     const flatLocations = locationsToReturn.map((save) => ({
@@ -167,6 +179,9 @@ export async function GET(request: NextRequest) {
         sizes: getSignedPhotoVariants(photo.imagekitFilePath),
       })),
       user: save.user,
+      ...(assessments
+        ? { siteAssessment: assessments.get(save.location.id) ?? null }
+        : {}),
     }));
 
     const response = apiResponse({

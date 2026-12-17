@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 5:49 PM EST
+**Last updated:** December 17, 2026, 6:17 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -73,8 +73,18 @@ versions that expect coordinates in anonymous responses need an app update.
 An isolated Next.js UI server did not respond, so browser sign-in and visual
 verification remain open; the existing development server was not reused.
 
-This is not a complete privacy implementation. Public and friends assessment
-display and alternate full-location read paths still need implementation and
+**Public and friends assessment display (December 17, 2026, 6:17 PM EST):**
+Authenticated public and friends feeds include permitted assessment fields
+when the flag is on and retain their previous shape when it is off. A
+secondary saver's visibility cannot grant assessment access. The locations
+detail panel and public map detail panel display the authorized assessment.
+The batched read emits `site_assessment.social_reads` and
+`site_assessment.social_read_duration_ms`. Local tests use disposable
+PostgreSQL and mocked authentication; browser and deployed verification
+remain open.
+
+This is not a complete privacy implementation. Anonymous public-page display
+and alternate full-location read paths still need implementation and
 verification. Do not enable the feature or deploy this as a completed privacy
 change. ClamAV remains deferred by the user; no scanner configuration change
 is authorized by this decision.

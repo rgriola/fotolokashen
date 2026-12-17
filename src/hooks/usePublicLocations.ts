@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PhotoSizes } from "@/lib/storage";
+import type { SiteAssessment } from "@/types/location";
 
 export interface PublicLocation {
   id: number;
@@ -15,6 +16,7 @@ export interface PublicLocation {
   caption: string | null;
   tags: string[] | null;
   savedAt: string | null;
+  siteAssessment?: SiteAssessment | null;
   photos: {
     imagekitFilePath: string;
     sizes: PhotoSizes | null;
