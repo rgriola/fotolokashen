@@ -10,6 +10,7 @@ import {
   editLocationFormSchema,
   editLocationFormSchemaFor,
   siteAssessmentChanges,
+  siteAssessmentFormSchema,
 } from "@/lib/location-form-fields";
 import type { Location, UserSave } from "@/types/location";
 
@@ -22,6 +23,23 @@ describe("location form fields", () => {
       ),
     ).toEqual({ lighting: "", facilities: "New" });
   });
+
+  it.each(["lighting", "power", "facilities", "camera", "lodging"] as const)(
+    "validates the %s limit and preserves multiline content",
+    (field) => {
+      expect(
+        siteAssessmentFormSchema.parse({ [field]: "First line\nSecond line" }),
+      ).toEqual({ [field]: "First line\nSecond line" });
+      expect(
+        siteAssessmentFormSchema.safeParse({ [field]: "a".repeat(2000) })
+          .success,
+      ).toBe(true);
+      expect(
+        siteAssessmentFormSchema.safeParse({ [field]: "a".repeat(2001) })
+          .success,
+      ).toBe(false);
+    },
+  );
 
   it("accepts 2,000 characters and rejects 2,001 for both notes fields", () => {
     for (const length of [2000, 2001]) {
@@ -214,8 +232,9 @@ describe("location form fields", () => {
         operatingHours: null,
       },
     };
-    expect(editLocationFormDefaults(7, withAssessment, userSave).siteAssessment)
-      .toMatchObject({ lighting: "Morning light", power: "" });
+    expect(
+      editLocationFormDefaults(7, withAssessment, userSave).siteAssessment,
+    ).toMatchObject({ lighting: "Morning light", power: "" });
     const longLocation = { ...location, parking: "x".repeat(250) };
     const longDefaults = editLocationFormDefaults(7, longLocation, userSave);
     expect(

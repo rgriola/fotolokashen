@@ -1,9 +1,48 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 8:12 AM EST
+**Last updated:** December 17, 2026, 8:51 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Shared-environment rollout and device testing remain pending.
+
+### Web acceptance and rollout preparation
+
+- Exercised the production build on a separate loopback port with synthetic
+  users, sessions, and data in a disposable local PostgreSQL cluster. The
+  existing development server and shared databases were not used for writes.
+  Login used a seeded local session because production login correctly fails
+  closed without a distributed rate limiter; login itself was not an acceptance
+  target.
+- Browser checks passed for assessment defaults, multiline edits, explicit
+  clearing, reload, discard, and preserving untouched assessment fields during
+  an unrelated production-note edit. Verified stored legacy details remained
+  unchanged. The saved-location map detail panel displayed populated categories
+  and omitted cleared categories, legacy details, and saved captions.
+- At a 390px viewport, the detail panel fit without horizontal overflow and
+  keyboard Tab moved from Lighting to Power in the edit form. This is browser
+  coverage, not physical-device or screen-reader sign-off.
+- With a form left open, disabling the flag caused its nested save to return
+  HTTP 409 without losing typed input. After reloading, private assessment
+  inputs disappeared; legacy parking remained editable and dual-written.
+- A signed-out mobile-width bearer-link page displayed the latest parking
+  description without private category descriptions, legacy details, or the
+  saved-location caption.
+- Expanded automated coverage for all five private categories, creator/admin
+  reads, public/friends/share exclusion, empty creation, field limits, and
+  continued legacy editing while the flag is disabled. Refreshed the older
+  visibility suite's legal-acceptance fixtures, rate-limit mock, and expected
+  existing share-response allowlist; no production authorization was changed.
+- Nine focused suites passed (185 tests), including both real PostgreSQL
+  integration suites. TypeScript, targeted ESLint, and diff checks passed.
+  The read-only consistency query below was executed against the disposable
+  database and reported zero missing and zero mismatched assessments.
+- **Still blocked:** Google Maps returned `RefererNotAllowedMapError` on the
+  isolated origin. Do not mark map-save or Snap & Save creation, map selection,
+  photo uploads, or end-to-end create/edit/reload as accepted until repeated on
+  an approved test origin with isolated services. No API-key restrictions were
+  changed to bypass this. Physical-device checks remain pending.
+- This phase does not authorize or perform shared-environment reconciliation,
+  feature activation, external photo uploads, or iOS changes.
 
 ### Web UI progress
 
@@ -335,5 +374,79 @@ must remain in the new table; preserve it and take a backup. Re-establish
 compatibility/maintenance mode and reconcile the four overlapping fields before
 allowing an older server to write. Do not drop the assessment table or silently
 lose new descriptions as a rollback shortcut.
+
+### Operator checklist (not executed against a shared environment)
+
+Do not treat a merge or green CI as approval to activate the feature.
+The existing production migration workflow runs on pushes to `main`; merging
+can apply pending additive migrations, but does not reconcile data or enable
+the feature flag.
+
+1. **Finish acceptance:** run both creation paths, reload/edit/clear/discard all
+   nine descriptions, upload and caption a photo, and check an old location
+   with no assessment. Repeat on a physical mobile browser. Use an isolated
+   test database and approved Maps/upload configuration.
+2. **Confirm privacy:** with creator, admin, other saver, and signed-out/share
+   viewers, confirm only creator/admin receive the full assessment. Parking
+   must follow existing public/share visibility. Verify new and existing
+   bearer links after updating and clearing parking; the five private category
+   descriptions and contacts must never appear in their responses.
+3. **Approve the target and backup:** record environment, database/branch
+   identity, deployed commit, migration status, independent backup reference,
+   verified restore procedure, operator, and maintenance window. Keep
+   connection strings and credentials out of this document and CI output.
+   Check migration status using an explicitly supplied approved database URL,
+   not the repository scripts that implicitly load `.env.local`.
+4. **Drain old writers:** verify every serving instance runs the compatibility
+   bridge, pause relevant writes, and drain in-flight requests and older
+   deployments/jobs. A maintenance window and an explicit reconciliation
+   approval are required before proceeding.
+5. **Reconcile:** run the existing
+   [`reconcile-site-assessments.sql`](../../scripts/reconcile-site-assessments.sql)
+   using `psql -X -v ON_ERROR_STOP=1` against that verified target. It takes
+   write-blocking locks. Capture the changed-row count; on any error, stop
+   rather than enabling the flag. Repeat safely if needed; a second run with
+   writes still paused should report zero changes.
+6. **Verify before activation:** run the read-only consistency query below.
+   Both issue counts must be zero. Confirm private descriptions and preserved
+   legacy details were not rewritten by reconciliation.
+7. **Approve activation separately:** set `FEATURE_SITE_ASSESSMENT_READS=true`
+   consistently on all serving instances only after the previous gates pass.
+   Confirm authenticated `GET /api/locations?limit=1` returns
+   `siteAssessmentEnabled: true`, then reload forms and repeat create/edit,
+   privacy, and legacy-client smoke checks before reopening writes.
+8. **Rollback drill:** disabling the flag hides private inputs on reload and
+   rejects stale nested writes with 409. It does not undo the database migration,
+   erase descriptions, or stop legacy dual-writes. Preserve the compatibility
+   bridge. Before deploying pre-bridge code, pause/drain writes and obtain a
+   separate rollback/data-reconciliation approval; do not drop the new table.
+
+The following query reads only counts, not note contents. Run against an
+explicitly verified target; it does not prove that old writers are drained or
+replace backup, maintenance, or approval requirements.
+
+```sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+SELECT
+  count(*) FILTER (
+    WHERE a.id IS NULL AND (
+      l.parking IS NOT NULL OR l.access IS NOT NULL
+      OR l."entryPoint" IS NOT NULL OR l."operatingHours" IS NOT NULL
+    )
+  ) AS missing_assessments,
+  count(*) FILTER (
+    WHERE a.id IS NOT NULL AND (
+      a.parking IS DISTINCT FROM l.parking
+      OR a.access IS DISTINCT FROM l.access
+      OR a."entryPoint" IS DISTINCT FROM l."entryPoint"
+      OR a."operatingHours" IS DISTINCT FROM l."operatingHours"
+    )
+  ) AS mismatched_assessments
+FROM locations l
+LEFT JOIN site_assessments a ON a."locationId" = l.id;
+
+COMMIT;
+```
 
 Final Note: all work should be on a new branch per commit, try to keep code batches smaller than normal. each commit should be a new branch.  When a phase is complete commit and push the branch, I will run the PR, CI/CD and test on device prior to next phase then we move forward. Testing is essential to prevent regression.

@@ -11,12 +11,14 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let db: PrismaClient;
   let userId: number | undefined;
   let actorId: number | undefined;
+  let actorIsAdmin = false;
   let viewerId: number | undefined;
   let createLocation: typeof import("@/app/api/locations/route").POST;
   let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
   let getLocation: typeof import("@/app/api/locations/[id]/route").GET;
   let listLocations: typeof import("@/app/api/locations/route").GET;
   let friendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
+  let publicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
   let shareLinks: typeof import("@/lib/share-links");
 
   beforeAll(async () => {
@@ -47,7 +49,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       ...(await importOriginal<typeof import("@/lib/api-middleware")>()),
       requireAuth: async () => ({
         authorized: true,
-        user: { id: actorId, isAdmin: false },
+        user: { id: actorId, isAdmin: actorIsAdmin },
       }),
       withAuth:
         (
@@ -57,7 +59,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
           ) => unknown,
         ) =>
         (request: NextRequest) =>
-          handler(request, { id: actorId, isAdmin: false }),
+          handler(request, { id: actorId, isAdmin: actorIsAdmin }),
     }));
     vi.doMock("@/lib/rate-limit", () => ({
       enforceRateLimit: async () => null,
@@ -74,6 +76,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       await import("@/app/api/locations/[id]/route"));
     ({ GET: friendsLocations } =
       await import("@/app/api/v1/locations/friends/route"));
+    ({ GET: publicLocations } =
+      await import("@/app/api/v1/locations/public/route"));
     shareLinks = await import("@/lib/share-links");
   });
 
@@ -305,7 +309,43 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     });
   });
 
-  it("only exposes assessment fields to the creator when reads are enabled", async () => {
+  it("does not create an assessment for an empty web create payload", async () => {
+    const placeId = randomUUID();
+    const response = await createLocation(
+      new NextRequest("https://example.test/api/locations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          placeId,
+          name: "Empty web assessment",
+          address: "Test address",
+          lat: 1,
+          lng: 2,
+          parking: "",
+          access: "",
+          entryPoint: "",
+          operatingHours: "",
+          siteAssessment: {
+            lighting: "",
+            power: "",
+            facilities: "",
+            camera: "",
+            lodging: "",
+          },
+        }),
+      }),
+    );
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.userSave.location.siteAssessment).toBeNull();
+    expect(
+      await db.siteAssessment.findUnique({
+        where: { locationId: body.userSave.locationId },
+      }),
+    ).toBeNull();
+  });
+
+  it("only exposes private assessment fields to the creator or admin when reads are enabled", async () => {
     const viewer = await db.user.create({
       data: {
         email: `${randomUUID()}@example.test`,
@@ -323,7 +363,14 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
         createdBy: userId!,
         parking: "Public parking",
         siteAssessment: {
-          create: { lighting: "Private lighting", parking: "Public parking" },
+          create: {
+            lighting: "Private lighting",
+            power: "Private power",
+            facilities: "Private facilities",
+            camera: "Private camera",
+            lodging: "Private lodging",
+            parking: "Public parking",
+          },
         },
         savedBy: {
           create: [
@@ -373,7 +420,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     });
     const shared = await shareLinks.resolveShareLink(token);
     expect(shared?.parking).toBe("Public parking");
-    expect(JSON.stringify(shared)).not.toContain("Private lighting");
+    expect(shared).not.toHaveProperty("siteAssessment");
+    expect(JSON.stringify(shared)).not.toContain("Private ");
     await db.userFollow.create({
       data: { followerId: viewer.id, followingId: userId! },
     });
@@ -393,7 +441,16 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     expect(
       friendsBody.locations.map((item: { id: number }) => item.id),
     ).toContain(location.id);
-    expect(JSON.stringify(friendsBody)).not.toContain("Private lighting");
+    expect(JSON.stringify(friendsBody)).not.toContain("Private ");
+    const publicResponse = await publicLocations(
+      new NextRequest("https://example.test/api/v1/locations/public"),
+    );
+    expect(publicResponse.status).toBe(200);
+    const publicBody = await publicResponse.json();
+    expect(
+      publicBody.locations.map((item: { id: number }) => item.id),
+    ).toContain(location.id);
+    expect(JSON.stringify(publicBody)).not.toContain("Private ");
     expect((await get(ownerSave.id)).status).toBe(403);
     const denied = await updateLocation(
       new NextRequest(`https://example.test/api/locations/${location.id}`, {
@@ -412,6 +469,21 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       ).lighting,
     ).toBe("Private lighting");
 
+    actorIsAdmin = true;
+    expect(
+      (await (await get(viewerSave.id)).json()).userSave.location
+        .siteAssessment,
+    ).toMatchObject({
+      lighting: "Private lighting",
+      lodging: "Private lodging",
+    });
+    const adminList = await (await list()).json();
+    expect(
+      adminList.locations.find(
+        (save: { id: number }) => save.id === viewerSave.id,
+      ).location.siteAssessment.power,
+    ).toBe("Private power");
+    actorIsAdmin = false;
     actorId = userId;
     vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
     const disabled = await (await get(ownerSave.id)).json();
@@ -447,6 +519,31 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       }),
     );
     expect(disabledCreate.status).toBe(409);
+    const legacyWrite = await updateLocation(
+      new NextRequest(`https://example.test/api/locations/${location.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ parking: "Legacy rollback parking" }),
+      }),
+      { params: Promise.resolve({ id: String(location.id) }) },
+    );
+    expect(legacyWrite.status).toBe(200);
+    expect((await legacyWrite.json()).location).not.toHaveProperty(
+      "siteAssessment",
+    );
+    const stored = await db.location.findUniqueOrThrow({
+      where: { id: location.id },
+      include: { siteAssessment: true },
+    });
+    expect(stored.parking).toBe("Legacy rollback parking");
+    expect(stored.siteAssessment).toMatchObject({
+      parking: "Legacy rollback parking",
+      lighting: "Private lighting",
+      power: "Private power",
+      facilities: "Private facilities",
+      camera: "Private camera",
+      lodging: "Private lodging",
+    });
   });
 
   it("reconciles old writers without overwriting new notes and is repeatable", async () => {
