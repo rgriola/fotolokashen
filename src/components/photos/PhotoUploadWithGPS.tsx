@@ -33,13 +33,11 @@ import {
 } from "@/lib/browser-utils";
 import { convertToJpeg, needsConversion } from "@/lib/image-converter";
 import Image from "next/image";
-import { GoogleMap, Marker, useJsApiLoader } from "@react-google-maps/api";
+import { GoogleMap, Marker } from "@react-google-maps/api";
 import { PlacesAutocomplete } from "@/components/maps/PlacesAutocomplete";
 import type { LocationData } from "@/lib/maps-utils";
 import { FILE_SIZE_LIMITS } from "@/lib/constants/upload";
-
-// IMPORTANT: Keep libraries array outside component to prevent Google Maps reload warning
-const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
+import { useGoogleMaps } from "@/lib/GoogleMapsProvider";
 
 interface PhotoUploadWithGPSProps {
   onPhotoProcessed: (photoData: {
@@ -98,11 +96,7 @@ export function PhotoUploadWithGPS({
   const [_showChromeHint, setShowChromeHint] = useState(false);
   const [browserSupportsGeo, setBrowserSupportsGeo] = useState(true);
 
-  // Load Google Maps
-  const { isLoaded: isMapsLoaded } = useJsApiLoader({
-    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
-    libraries: GOOGLE_MAPS_LIBRARIES,
-  });
+  const { isLoaded: isMapsLoaded, loadError } = useGoogleMaps();
 
   // Detect browser on mount
   useEffect(() => {
@@ -494,6 +488,11 @@ export function PhotoUploadWithGPS({
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
+      {loadError && (
+        <p role="alert" className="text-sm text-destructive">
+          Failed to load Google Maps. Reload the page to try again.
+        </p>
+      )}
       {/* Error Alert - Show at top */}
       {error && (
         <div className="p-4 bg-destructive/10 dark:bg-destructive/10 border border-destructive/20 dark:border-destructive rounded-lg flex items-start gap-3">

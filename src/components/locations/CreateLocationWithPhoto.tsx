@@ -14,12 +14,10 @@ import {
 } from "@/components/ui/card";
 import { Camera, MapPin, Tag, Loader2, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
-import { GoogleMap, Marker, useJsApiLoader } from "@react-google-maps/api";
+import { GoogleMap, Marker } from "@react-google-maps/api";
 import { PlacesAutocomplete } from "@/components/maps/PlacesAutocomplete";
 import type { LocationData } from "@/lib/maps-utils";
-
-// IMPORTANT: Keep libraries array outside component to prevent Google Maps reload warning
-const GOOGLE_MAPS_LIBRARIES: ("places" | "maps")[] = ["places", "maps"];
+import { useGoogleMaps } from "@/lib/GoogleMapsProvider";
 
 // Utils and types
 import { reverseGeocodeGPS } from "@/lib/photo-utils";
@@ -99,11 +97,7 @@ export function CreateLocationWithPhoto({
   // Generate stable placeId
   const fallbackPlaceIdRef = useRef(`photo-${Date.now()}`);
 
-  // Load Google Maps
-  const { isLoaded: isMapsLoaded } = useJsApiLoader({
-    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
-    libraries: GOOGLE_MAPS_LIBRARIES,
-  });
+  const { isLoaded: isMapsLoaded, loadError } = useGoogleMaps();
 
   // Form setup
   const form = useForm<CreateLocationFormValues>({
@@ -389,6 +383,11 @@ export function CreateLocationWithPhoto({
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <p role="alert" className="text-sm text-destructive">
+          Failed to load Google Maps. Reload the page to try again.
+        </p>
+      )}
       {/* Photo Upload Section */}
       <Card>
         <CardHeader className="pb-3">

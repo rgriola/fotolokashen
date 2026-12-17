@@ -1,10 +1,43 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 9:21 AM EST
+**Last updated:** December 17, 2026, 9:37 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation acceptance is complete. Shared-environment rollout,
 physical-device testing, and successful malware-scanner validation remain pending.
+
+### Maps loader and reverse-geocoding follow-up
+
+- Replaced the competing SDK loaders with one shared `useJsApiLoader` in
+  `GoogleMapsProvider`. Both photo workflows now consume its readiness/error
+  context rather than injecting another script with different library options.
+  Maps loading remains limited to the existing Maps layouts and does not block
+  their children from rendering.
+- Both photo workflows display an accessible load-error message. A consumer
+  mounted without the provider now fails explicitly instead of remaining
+  silently unloaded.
+- Three focused regressions failed before the fix and passed afterward.
+  Across the shared-loader and location-form suites, 20 tests passed.
+  TypeScript and the production build passed. Targeted lint found an existing
+  `handleReset` declaration-order error in the older `PhotoUploadWithGPS`
+  component; the same error was confirmed on `main` and was not changed.
+  Existing hook warnings also remain.
+- Used normal login with a synthetic user in disposable local PostgreSQL for
+  real browser checks at the approved localhost origin. GPS-photo lookup,
+  no-GPS manual map selection, changing a GPS-derived location, and coordinate
+  entry all resolved real street addresses, including at a 390px viewport.
+  Typed assessment values survived coordinate selection.
+- Cold Snap & Save loading requested one SDK bootstrap. Soft navigation through
+  Map, Snap & Save, Locations, Map, and Snap & Save preserved the same SDK object
+  and script, with only one bootstrap request in that document. The previous
+  duplicate-load/module errors were not reproduced. Google deprecation warnings
+  for legacy Marker and Autocomplete remain; replacing those APIs is separate.
+- No location was saved and no photo was uploaded in this follow-up. Verified
+  zero location, photo, and staged-upload rows, logged out, removed the disposable
+  database and local JPEG fixtures, and restored the normal development server
+  with the assessment read flag still disabled. The unrelated uploader was
+  left running. No shared database, reconciliation, activation, or iOS change
+  was involved.
 
 ### Creation-flow acceptance on the approved localhost origin
 
@@ -29,7 +62,8 @@ physical-device testing, and successful malware-scanner validation remain pendin
 - Existing Google Maps loader warnings and module/geocoder errors appeared
   during the no-GPS case. Manual selection and saving still worked with the
   coordinate-address fallback; reliable reverse geocoding is not signed off
-  by that result and needs separate follow-up.
+  by that result alone. The subsequent loader fix and real-address verification
+  are recorded above.
 - ClamAV was unavailable. Uploads followed the existing development fail-open
   behavior; no scanner setting was weakened. Successful malware scanning is
   **not** validated and remains an explicit follow-up.
@@ -426,9 +460,9 @@ the feature flag.
    reload/edit/clear/discard of all nine descriptions, photo uploads/captions,
    and absent-assessment defaults. Repeat on a physical mobile browser using
    an isolated test database and approved Maps/upload configuration. Verify a
-   successful malware scan and separately follow up the observed Maps
-   loader/reverse-geocoding errors; do not treat fail-open uploads or coordinate
-   fallback as evidence those services passed.
+   successful malware scan and repeat Maps/geocoding smoke checks on the target
+   deployment. The local loader/geocoding fix is recorded above; do not treat
+   fail-open uploads or coordinate fallback as evidence those services passed.
 2. **Confirm privacy:** with creator, admin, other saver, and signed-out/share
    viewers, confirm only creator/admin receive the full assessment. Parking
    must follow existing public/share visibility. Verify new and existing
