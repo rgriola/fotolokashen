@@ -18,7 +18,11 @@ import {
 } from "@/lib/location-input";
 import { writeSiteAssessment } from "@/lib/site-assessment-write";
 import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
-import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
+import {
+  readableAssessmentLocationIds,
+  siteAssessmentReadsEnabled,
+  siteAssessmentSelect,
+} from "@/lib/site-assessment-read";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
 import {
@@ -96,7 +100,11 @@ export async function GET(
       return apiError("Permission denied", 403, "FORBIDDEN");
     }
 
-    const assessmentAllowed = siteAssessmentReadsEnabled() && canEditLocation(user, userSave.location);
+    const assessmentAllowed =
+      siteAssessmentReadsEnabled() &&
+      (await readableAssessmentLocationIds([userSave.location], user)).has(
+        userSave.location.id,
+      );
     const siteAssessment = assessmentAllowed
       ? await prisma.siteAssessment.findUnique({
           where: { locationId: userSave.location.id },

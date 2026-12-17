@@ -43,6 +43,14 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       },
     });
     userId = user.id;
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    viewerId = viewer.id;
     actorId = user.id;
     vi.doMock("@/lib/prisma", () => ({ default: db }));
     vi.doMock("@/lib/api-middleware", async (importOriginal) => ({
@@ -345,15 +353,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     ).toBeNull();
   });
 
-  it("only exposes private assessment fields to the creator or admin when reads are enabled", async () => {
-    const viewer = await db.user.create({
-      data: {
-        email: `${randomUUID()}@example.test`,
-        username: randomUUID().slice(0, 30),
-        passwordHash: "test",
-      },
-    });
-    viewerId = viewer.id;
+  it("exposes public assessments to other savers when reads are enabled", async () => {
+    const viewer = { id: viewerId! };
     const location = await db.location.create({
       data: {
         name: "Privacy test",
@@ -428,10 +429,12 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
 
     actorId = viewer.id;
     const other = await (await get(viewerSave.id)).json();
-    expect(other.userSave.location).not.toHaveProperty("siteAssessment");
+    expect(other.userSave.location.siteAssessment.lighting).toBe(
+      "Private lighting",
+    );
     const viewerList = await (await list()).json();
-    expect(viewerList.locations[0].location).not.toHaveProperty(
-      "siteAssessment",
+    expect(viewerList.locations[0].location.siteAssessment.lighting).toBe(
+      "Private lighting",
     );
     const friends = await friendsLocations(
       new NextRequest("https://example.test/api/v1/locations/friends"),
@@ -544,6 +547,88 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       camera: "Private camera",
       lodging: "Private lodging",
     });
+  });
+
+  it("uses the creator's visibility and follow direction for assessment reads", async () => {
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+    const location = await db.location.create({
+      data: {
+        name: "Creator-controlled assessment",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        siteAssessment: { create: { lighting: "Assessment notes" } },
+        savedBy: {
+          create: [
+            { userId: userId!, visibility: "following" },
+            { userId: viewerId!, visibility: "public" },
+          ],
+        },
+      },
+      include: { savedBy: true },
+    });
+    const creatorSave = location.savedBy.find((save) => save.userId === userId)!;
+    const otherSave = location.savedBy.find(
+      (save) => save.userId === viewerId,
+    )!;
+    actorId = viewerId;
+
+    const assertReadable = async (expected: boolean) => {
+      const response = await getLocation(
+        new NextRequest(`https://example.test/api/locations/${otherSave.id}`),
+        { params: Promise.resolve({ id: String(otherSave.id) }) },
+      );
+      expect(response.status).toBe(200);
+      const detail = (await response.json()).userSave.location;
+      const list = await (
+        await listLocations(new NextRequest("https://example.test/api/locations"), {
+          params: Promise.resolve({}),
+        })
+      ).json();
+      const listed = list.locations.find(
+        (save: { id: number }) => save.id === otherSave.id,
+      ).location;
+      for (const result of [detail, listed]) {
+        if (expected) {
+          expect(result.siteAssessment.lighting).toBe("Assessment notes");
+        } else {
+          expect(result).not.toHaveProperty("siteAssessment");
+        }
+      }
+    };
+
+    await db.userFollow.upsert({
+      where: {
+        followerId_followingId: { followerId: viewerId!, followingId: userId! },
+      },
+      create: { followerId: viewerId!, followingId: userId! },
+      update: {},
+    });
+    await assertReadable(false);
+    await db.userFollow.create({
+      data: { followerId: userId!, followingId: viewerId! },
+    });
+    await assertReadable(true);
+    await db.userSave.update({
+      where: { id: creatorSave.id },
+      data: { visibility: "private" },
+    });
+    await assertReadable(false);
+    await db.userSave.update({
+      where: { id: creatorSave.id },
+      data: { visibility: "public" },
+    });
+    await db.userFollow.deleteMany({
+      where: { followerId: userId!, followingId: viewerId! },
+    });
+    await assertReadable(true);
+    await db.userSave.delete({ where: { id: creatorSave.id } });
+    await assertReadable(false);
+    actorIsAdmin = true;
+    await assertReadable(true);
+    actorIsAdmin = false;
+    actorId = userId;
   });
 
   it("reconciles old writers without overwriting new notes and is repeatable", async () => {
