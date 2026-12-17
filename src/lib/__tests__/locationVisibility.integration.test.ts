@@ -5,6 +5,7 @@ import { PrismaClient, type Location, type User } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "@/lib/legal";
 
 const databaseUrl = process.env.VISIBILITY_TEST_DATABASE_URL;
 
@@ -63,6 +64,10 @@ describe.skipIf(!databaseUrl)(
           username,
           email: `${username}@example.test`,
           passwordHash: "test-only",
+          termsAcceptedAt: new Date(),
+          termsVersion: CURRENT_TERMS_VERSION,
+          privacyAcceptedAt: new Date(),
+          privacyVersion: CURRENT_PRIVACY_VERSION,
         },
       });
       createdUserIds.push(user.id);
@@ -151,9 +156,10 @@ describe.skipIf(!databaseUrl)(
           throw new Error("NOT_FOUND");
         },
       }));
-      vi.doMock("@/lib/rate-limit", () => ({
+      vi.doMock("@/lib/rate-limit", async (importOriginal) => ({
+        ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+        enforceRateLimit: async () => null,
         rateLimit: async () => ({ allowed: true }),
-        RateLimitPresets: { LENIENT: {} },
         addRateLimitHeaders: () => {},
       }));
       ({ GET: getProfileLocations } =
@@ -425,9 +431,12 @@ describe.skipIf(!databaseUrl)(
       for (const privateField of [
         "contactPerson",
         "contactPhone",
-        "entryPoint",
-        "permitRequired",
-        "permitCost",
+        "siteAssessment",
+        "lighting",
+        "power",
+        "facilities",
+        "camera",
+        "lodging",
       ]) {
         expect(resolvedBody.share).not.toHaveProperty(privateField);
       }
@@ -529,7 +538,12 @@ describe.skipIf(!databaseUrl)(
       expect(response.status).toBe(200);
       const { share } = await response.json();
       expect(Object.keys(share).sort()).toEqual(
-        ["expiresAt", "name", "address", "lat", "lng", "type", "photos"].sort(),
+        [
+          "expiresAt", "name", "address", "lat", "lng", "type", "photos",
+          "productionNotes", "productionDate", "details", "caption",
+          "access", "entryPoint", "parking", "bestTimeOfDay", "indoorOutdoor",
+          "operatingHours", "permitRequired", "permitCost", "restrictions",
+        ].sort(),
       );
       expect(share.expiresAt).toBe(created.expiresAt);
       expect(share.photos).toHaveLength(1);
