@@ -1,61 +1,107 @@
-import { createElement, type ComponentProps } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ShareLinkDetails, ShareLinkPreview } from "@/lib/share-links";
 import SharedLocationClient from "./SharedLocationClient";
 
 const auth = vi.hoisted(() => ({
   user: null as object | null,
   isLoading: false,
+  isError: false,
 }));
 vi.mock("@/lib/auth-context", () => ({ useAuth: () => auth }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-type SharedLocation = ComponentProps<typeof SharedLocationClient>["location"];
-
-function renderShare(overrides: Partial<SharedLocation> = {}) {
-  const location: SharedLocation = {
-    expiresAt: "2026-12-10T12:00:00.000Z",
-    name: "Riverside Stage",
-    details: null,
-    caption: null,
-    productionNotes: null,
-    productionDate: null,
-    address: "100 River Road",
-    lat: 41.5,
-    lng: -72.4,
-    type: "Outdoor",
+const preview: ShareLinkPreview = {
+  view: "preview",
+  expiresAt: "2026-12-10T12:00:00.000Z",
+  name: "Riverside Stage",
+  productionNotes: "Use the south entrance.",
+  address: "100 River Road",
+  photos: [],
+};
+const full: ShareLinkDetails = {
+  ...preview,
+  view: "full",
+  details: "Open field beside the river.",
+  caption: null,
+  productionDate: "2026-12-31T00:00:00.000Z",
+  lat: 41.5,
+  lng: -72.4,
+  type: "Outdoor",
+  access: "Call on arrival",
+  entryPoint: null,
+  parking: null,
+  bestTimeOfDay: null,
+  indoorOutdoor: null,
+  operatingHours: null,
+  permitRequired: true,
+  permitCost: 125,
+  restrictions: null,
+  contactPerson: "Location manager",
+  contactPhone: null,
+  contacts: [],
+  siteAssessment: {
+    lighting: "Natural light",
+    power: null,
+    facilities: null,
+    camera: null,
+    parking: null,
+    lodging: "Nearby hotel",
     access: null,
     entryPoint: null,
-    parking: null,
-    bestTimeOfDay: null,
-    indoorOutdoor: null,
     operatingHours: null,
-    permitRequired: false,
-    permitCost: null,
-    restrictions: null,
-    photos: [],
-    ...overrides,
-  };
+  },
+};
 
+function renderShare(location: ShareLinkPreview | ShareLinkDetails) {
   return renderToStaticMarkup(
-    createElement(SharedLocationClient, {
-      location,
-      appUrl: "https://fotolokashen.com",
-      token: "test-token",
-    }),
+    createElement(SharedLocationClient, { location, token: "test-token" }),
   );
 }
 
-describe("shared location details", () => {
+afterEach(() => {
+  auth.user = null;
+  auth.isLoading = false;
+  auth.isError = false;
+});
+
+describe("shared location", () => {
+  it("shows a limited preview without maps, logistics, or a photo fallback", () => {
+    const markup = renderShare(preview);
+    expect(markup).toContain("Riverside Stage");
+    expect(markup).toContain("100 River Road");
+    expect(markup).toContain("Use the south entrance.");
+    expect(markup).toContain("Sign in");
+    for (const value of [
+      "maps.googleapis.com",
+      "Directions",
+      "Logistics",
+      "Permits",
+      "Site assessment",
+    ]) {
+      expect(markup).not.toContain(value);
+    }
+  });
+
   it.each(["America/New_York", "Pacific/Kiritimati", "UTC"])(
-    "displays the production calendar date in %s",
+    "renders authorized details and the correct production date in %s",
     (timeZone) => {
       const previousTimeZone = process.env.TZ;
       try {
         process.env.TZ = timeZone;
-        const markup = renderShare({
-          productionDate: "2026-12-31T00:00:00.000Z",
-        });
-        expect(markup).toContain("December 31, 2026");
+        const markup = renderShare(full);
+        for (const value of [
+          "December 31, 2026",
+          "Natural light",
+          "Nearby hotel",
+          "Location manager",
+          "Call on arrival",
+          "$125",
+        ]) {
+          expect(markup).toContain(value);
+        }
+        expect(markup).toContain("/map?lat=41.5&amp;lng=-72.4");
       } finally {
         if (previousTimeZone === undefined) delete process.env.TZ;
         else process.env.TZ = previousTimeZone;
@@ -63,83 +109,15 @@ describe("shared location details", () => {
     },
   );
 
-  it("renders the selected share fields", () => {
-    const markup = renderShare({
-      details: "Open field beside the river.",
-      caption: "Shared by the location owner.",
-      productionNotes: "Use the south entrance.",
-      productionDate: "2026-12-01T00:00:00.000Z",
-      access: "Call on arrival",
-      entryPoint: "South gate",
-      parking: "Lot B",
-      bestTimeOfDay: "Golden hour",
-      indoorOutdoor: "Outdoor",
-      operatingHours: "6am to 10pm",
-      permitRequired: true,
-      permitCost: 125,
-      restrictions: "No amplified sound",
-    });
-
-    for (const value of [
-      "Use the south entrance.",
-      "December 1, 2026",
-      "Call on arrival",
-      "South gate",
-      "Lot B",
-      "Golden hour",
-      "Outdoor",
-      "6am to 10pm",
-      "$125",
-      "No amplified sound",
-    ]) {
-      expect(markup).toContain(value);
-    }
-
-    expect(markup).not.toContain("Open field beside the river.");
-    expect(markup).not.toContain("Shared by the location owner.");
-    expect(markup).toContain("Production notes");
-    expect(markup).toContain("Logistics");
-    expect(markup).toContain("Permits");
-    expect(markup).toContain("Production date");
-    expect(markup).toContain("Open in App");
-    expect(markup).not.toContain("contactPerson");
-    expect(markup).not.toContain("contactPhone");
-  });
-
-  it("hides empty optional sections and still shows the permit answer", () => {
-    const markup = renderShare();
-
-    expect(markup).not.toContain("Details");
-    expect(markup).not.toContain("Caption");
-    expect(markup).not.toContain("Production notes");
-    expect(markup).not.toContain("Logistics");
-    expect(markup).not.toContain("Production date");
-    expect(markup).toContain("No");
-  });
-
-  it("sends a signed-out viewer to sign in and then to the shared map", () => {
-    auth.user = null;
-    const markup = renderShare();
-    expect(markup).toContain(
-      'href="/login?returnUrl=%2Fmap%3Flat%3D41.5%26lng%3D-72.4%26zoom%3D17%26shared%3D1"',
-    );
-    expect(markup).toContain("View 100 River Road on the fotolokashen map");
-  });
-
-  it("links a signed-in viewer directly to the shared map", () => {
-    auth.user = {};
-    const markup = renderShare();
-    expect(markup).toContain(
-      'href="/map?lat=41.5&amp;lng=-72.4&amp;zoom=17&amp;shared=1"',
-    );
-    auth.user = null;
-  });
-
-  it("does not navigate until authentication has been checked", () => {
-    auth.isLoading = true;
-    const markup = renderShare();
-    expect(markup).toContain('aria-disabled="true"');
-    expect(markup).not.toContain('href="/login?returnUrl=');
-    auth.isLoading = false;
+  it("does not promise more access to signed-in viewers denied full details", () => {
+    auth.user = {
+      termsAcceptedAt: "2026-01-01",
+      privacyAcceptedAt: "2026-01-01",
+      termsVersion: "1.0",
+      privacyVersion: "1.0",
+    };
+    const markup = renderShare(preview);
+    expect(markup).toContain("does not have access");
+    expect(markup).not.toContain("Sign in");
   });
 });

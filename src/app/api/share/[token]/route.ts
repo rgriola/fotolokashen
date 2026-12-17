@@ -1,5 +1,10 @@
 import { NextRequest } from "next/server";
-import { apiError, apiResponse } from "@/lib/api-middleware";
+import {
+  apiError,
+  apiResponse,
+  authErrorResponse,
+  requireAuth,
+} from "@/lib/api-middleware";
 import { resolveShareLink } from "@/lib/share-links";
 
 type RouteContext = { params: Promise<{ token: string }> };
@@ -15,10 +20,18 @@ function noStore<T extends Response>(response: T): T {
  * GET /api/share/[token]
  * Resolve a temporary bearer link without requiring a signed-in viewer.
  */
-export async function GET(_request: NextRequest, { params }: RouteContext) {
+export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
     const { token } = await params;
-    const share = await resolveShareLink(token);
+    const auth = await requireAuth(request);
+    if (!auth.authorized && auth.status !== undefined && auth.status !== 401) {
+      return noStore(authErrorResponse(auth));
+    }
+    const share = await resolveShareLink(
+      token,
+      new Date(),
+      auth.authorized ? (auth.user ?? null) : null,
+    );
     if (!share) {
       return noStore(
         apiError(

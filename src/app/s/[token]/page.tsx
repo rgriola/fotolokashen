@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import SharedLocationClient from "@/components/share/SharedLocationClient";
 import UnavailableShareLink from "@/components/share/UnavailableShareLink";
+import { authenticateToken } from "@/lib/api-middleware";
+import { hasAcceptedLegalDocuments } from "@/lib/legal";
 import { resolveShareLink, resolveShareLinkMetadata } from "@/lib/share-links";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +20,7 @@ export async function generateMetadata({
   const share = await resolveShareLinkMetadata(token);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://fotolokashen.com";
   const title = share
-    ? `${share.name}${share.type ? ` (${share.type})` : ""} | fotolokashen`
+    ? `${share.name} | fotolokashen`
     : "Shared Location | fotolokashen";
   const imageUrl = share?.hasPrimaryPhoto
     ? new URL(`/s/${token}/og-image`, appUrl).toString()
@@ -45,11 +48,16 @@ export async function generateMetadata({
 
 export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
-  const share = await resolveShareLink(token);
+  const authToken = (await cookies()).get("auth_token")?.value ?? null;
+  const auth = await authenticateToken(authToken);
+  if (!auth.authorized && auth.status !== undefined && auth.status !== 401)
+    throw new Error("Could not verify the current session");
+  const viewer =
+    auth.authorized && auth.user && hasAcceptedLegalDocuments(auth.user)
+      ? auth.user
+      : null;
+  const share = await resolveShareLink(token, new Date(), viewer);
   if (!share) return <UnavailableShareLink />;
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://fotolokashen.com";
-  return (
-    <SharedLocationClient location={share} appUrl={appUrl} token={token} />
-  );
+  return <SharedLocationClient location={share} token={token} />;
 }

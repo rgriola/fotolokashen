@@ -49,7 +49,7 @@ describe("share link tokens", () => {
     expect(SHARE_PHOTO_TTL_SECONDS).toBe(60 * 60);
   });
 
-  it("resolves only the selected share details and keeps contact data private", async () => {
+  it("resolves only the approved anonymous preview", async () => {
     const token = createShareToken();
     const expiresAt = new Date("2026-12-10T12:00:00.000Z");
     const productionDate = new Date("2026-12-01T00:00:00.000Z");
@@ -93,19 +93,8 @@ describe("share link tokens", () => {
 
     expect(result).toMatchObject({
       name: "Riverside Stage",
-      details: "Open field beside the river.",
-      caption: "Shared note",
+      view: "preview",
       productionNotes: "Use the south entrance.",
-      productionDate: productionDate.toISOString(),
-      access: "Call on arrival",
-      entryPoint: "South gate",
-      parking: "Lot B",
-      bestTimeOfDay: "Golden hour",
-      indoorOutdoor: "Outdoor",
-      operatingHours: "6am to 10pm",
-      permitRequired: true,
-      permitCost: 125,
-      restrictions: "No amplified sound",
       photos: [
         {
           id: 8,
@@ -118,6 +107,9 @@ describe("share link tokens", () => {
     expect(result).not.toHaveProperty("contactPerson");
     expect(result).not.toHaveProperty("contactPhone");
     expect(result).not.toHaveProperty("contacts");
+    expect(result).not.toHaveProperty("lat");
+    expect(result).not.toHaveProperty("details");
+    expect(result).not.toHaveProperty("parking");
     expect(result?.photos[0]).not.toHaveProperty("ogUrl");
     expect(getSignedPhotoUrl).toHaveBeenCalledWith(
       "/locations/stage.jpg",

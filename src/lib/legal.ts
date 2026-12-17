@@ -27,16 +27,23 @@ export function hasAcceptedLegalDocuments(user: {
 }): boolean {
   return Boolean(
     user.termsAcceptedAt &&
-      user.privacyAcceptedAt &&
-      user.termsVersion === CURRENT_TERMS_VERSION &&
-      user.privacyVersion === CURRENT_PRIVACY_VERSION,
+    user.privacyAcceptedAt &&
+    user.termsVersion === CURRENT_TERMS_VERSION &&
+    user.privacyVersion === CURRENT_PRIVACY_VERSION,
   );
 }
 
 export function legalReturnUrl(value: string | null): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+  if (
+    !value ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\")
+  ) {
     return "/map";
   }
   const url = new URL(value, "https://fotolokashen.com");
-  return isProtectedPage(url.pathname) ? `${url.pathname}${url.search}${url.hash}` : "/map";
+  return isProtectedPage(url.pathname) || url.pathname === "/share-continue"
+    ? `${url.pathname}${url.search}${url.hash}`
+    : "/map";
 }

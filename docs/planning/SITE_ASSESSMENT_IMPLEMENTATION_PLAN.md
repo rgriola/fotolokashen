@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 5:36 PM EST
+**Last updated:** December 17, 2026, 5:49 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -58,13 +58,26 @@ The shared read-access check emits `location.read_access_checks` and
 `location.read_access_duration_ms` instead of the earlier
 `site_assessment.access_checks` and `site_assessment.access_duration_ms`.
 
+**Share privacy (December 17, 2026, 5:49 PM EST):** The share API and web page
+now serialize only the approved preview for anonymous viewers and viewers
+without access. Signed-in viewers with current legal acceptance receive full
+details according to the creator's saved-copy visibility; contacts remain
+restricted to the creator, admins, and eligible people the creator follows.
+Assessment fields are present only when the read flag is enabled. Login and
+legal acceptance resume the link through session storage rather than putting
+the bearer token in their URLs. The share resolver records `share.resolve` and
+`share.resolve_duration_ms`. Isolated PostgreSQL tests cover real sessions,
+creator versus other-saver visibility, missing creator saves, contacts, and
+the disabled flag; deployed behavior has not been verified. Existing iOS
+versions that expect coordinates in anonymous responses need an app update.
+An isolated Next.js UI server did not respond, so browser sign-in and visual
+verification remain open; the existing development server was not reused.
+
 This is not a complete privacy implementation. Public and friends assessment
-display, the revised share preview and authenticated share flow, and alternate
-full-location read paths still need implementation and verification. The
-current share implementation returns more than the
-proposed preview. Do not enable the feature or deploy this as a completed
-privacy change. ClamAV remains deferred by the user; no scanner configuration
-change is authorized by this decision.
+display and alternate full-location read paths still need implementation and
+verification. Do not enable the feature or deploy this as a completed privacy
+change. ClamAV remains deferred by the user; no scanner configuration change
+is authorized by this decision.
 
 ### Reconciliation record
 

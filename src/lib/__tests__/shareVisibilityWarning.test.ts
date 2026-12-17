@@ -6,20 +6,24 @@ describe("getShareVisibilityWarning", () => {
     expect(getShareVisibilityWarning("public")).toBeNull();
   });
 
-  it("warns that only the owner can view private locations", () => {
+  it("warns about the limited preview for private locations", () => {
     const warning = getShareVisibilityWarning("private");
     expect(warning?.title).toBe("Private Location");
-    expect(warning?.message).toContain("overrides Private visibility");
-    expect(warning?.message).toContain("Anyone with it");
+    expect(warning?.message).toContain(
+      "title, address, production notes and main photo",
+    );
+    expect(warning?.message).toContain("creator controls access");
     expect(warning?.message).toContain("7 days");
-    expect(warning?.message).toContain("unsigned image access is still enabled");
+    expect(warning?.message).toContain(
+      "unsigned image access is still enabled",
+    );
     expect(warning?.message).toContain("accessible indefinitely");
   });
 
-  it("warns that the share link bypasses People I Follow", () => {
+  it("warns that the preview is visible beyond People I Follow", () => {
     const warning = getShareVisibilityWarning("following");
     expect(warning?.title).toBe("People I Follow");
-    expect(warning?.message).toContain("bypasses the People I Follow audience");
+    expect(warning?.message).toContain("even if your saved copy is limited");
     expect(warning?.message).toContain("without signing in");
     expect(warning?.message).toContain("7 days");
     expect(warning?.message).toContain("accessible indefinitely");
@@ -32,7 +36,7 @@ describe("getShareVisibilityWarning", () => {
         "Visibility Unconfirmed",
       );
       expect(getShareVisibilityWarning(visibility)?.message).toContain(
-        "anyone who has it access",
+        "Anyone with the link can see",
       );
     },
   );
