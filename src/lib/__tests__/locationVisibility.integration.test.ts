@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import { PrismaClient, type Location, type User } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "@/lib/legal";
 
@@ -43,6 +44,7 @@ describe.skipIf(!databaseUrl)(
     let locationMetadata: typeof import("@/app/[username]/locations/[id]/page").generateMetadata;
     let sharedPage: typeof import("@/app/shared/[id]/page").default;
     let sharedMetadata: typeof import("@/app/shared/[id]/page").generateMetadata;
+    let sharePage: typeof import("@/app/s/[token]/page").default;
     let searchByLocation: typeof import("@/lib/search-utils").searchByLocation;
     const testSecret = "isolated-visibility-test-secret";
     const createdUserIds: number[] = [];
@@ -185,6 +187,7 @@ describe.skipIf(!databaseUrl)(
         await import("@/app/[username]/locations/[id]/page"));
       ({ default: sharedPage, generateMetadata: sharedMetadata } =
         await import("@/app/shared/[id]/page"));
+      ({ default: sharePage } = await import("@/app/s/[token]/page"));
       ({ searchByLocation } = await import("@/lib/search-utils"));
 
       [owner, viewer, reverseViewer, noFollowsViewer, reverseOwner] =
@@ -420,17 +423,20 @@ describe.skipIf(!databaseUrl)(
       const resolvedBody = await resolved.json();
       expect(resolvedBody).toMatchObject({
         share: {
+          view: "preview",
           name: privateLocation.name,
           address: privateLocation.address,
-          lat: privateLocation.lat,
-          lng: privateLocation.lng,
-          type: privateLocation.type,
           photos: [],
         },
       });
       for (const privateField of [
         "contactPerson",
         "contactPhone",
+        "lat",
+        "lng",
+        "type",
+        "entryPoint",
+        "permitRequired",
         "siteAssessment",
         "lighting",
         "power",
@@ -539,10 +545,7 @@ describe.skipIf(!databaseUrl)(
       const { share } = await response.json();
       expect(Object.keys(share).sort()).toEqual(
         [
-          "expiresAt", "name", "address", "lat", "lng", "type", "photos",
-          "productionNotes", "productionDate", "details", "caption",
-          "access", "entryPoint", "parking", "bestTimeOfDay", "indoorOutdoor",
-          "operatingHours", "permitRequired", "permitCost", "restrictions",
+          "view", "expiresAt", "name", "address", "photos", "productionNotes",
         ].sort(),
       );
       expect(share.expiresAt).toBe(created.expiresAt);
@@ -561,6 +564,121 @@ describe.skipIf(!databaseUrl)(
       expect(
         Math.abs(Date.parse(share.photos[0].expiresAt) - signedExpiry),
       ).toBeLessThan(1000);
+    });
+
+    it("enforces creator visibility and contact rules across API and server-rendered share pages", async () => {
+      const { createShareToken, hashShareToken } = await import("@/lib/share-links");
+      const location = await saveLocation(owner, "Share privacy matrix", "following");
+      await db.location.update({
+        where: { id: location.id },
+        data: {
+          address: "100 River Road",
+          productionNotes: "Approved preview notes",
+          details: "Restricted location details",
+          siteAssessment: { create: { lighting: "Assessment lighting" } },
+          contacts: { create: { name: "Restricted contact" } },
+        },
+      });
+      await db.photo.createMany({
+        data: [true, false].map((isPrimary) => ({
+          locationId: location.id,
+          placeId: location.placeId,
+          userId: owner.id,
+          imagekitFileId: randomUUID(),
+          imagekitFilePath: isPrimary ? "/test/main.jpg" : "/test/extra.jpg",
+          isPrimary,
+        })),
+      });
+      const saver = await db.userSave.create({
+        data: { userId: viewer.id, locationId: location.id, visibility: "public" },
+      });
+      const token = createShareToken();
+      await db.shareLink.create({
+        data: {
+          userSaveId: saver.id,
+          createdById: viewer.id,
+          tokenHash: hashShareToken(token),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const admin = await createUser("admin");
+      await db.user.update({ where: { id: admin.id }, data: { isAdmin: true } });
+      const adminToken = await sessionFor(admin);
+      const previousFlag = process.env.FEATURE_SITE_ASSESSMENT_READS;
+      process.env.FEATURE_SITE_ASSESSMENT_READS = "true";
+      const get = async (viewerToken?: string) =>
+        (await resolveShare(request(`/api/share/${token}`, viewerToken), {
+          params: Promise.resolve({ token }),
+        })).json();
+      try {
+        for (const sessionToken of [undefined, reverseViewerToken]) {
+          const { share } = await get(sessionToken);
+          expect(Object.keys(share).sort()).toEqual(
+            ["view", "expiresAt", "name", "address", "productionNotes", "photos"].sort(),
+          );
+          expect(share.view).toBe("preview");
+          expect(share.photos).toHaveLength(1);
+          expect(JSON.stringify(share)).not.toContain("Restricted");
+        }
+        for (const sessionToken of [viewerToken, ownerToken, adminToken]) {
+          const { share } = await get(sessionToken);
+          expect(share.view).toBe("full");
+          expect(share.photos).toHaveLength(2);
+          expect(share.siteAssessment.lighting).toBe("Assessment lighting");
+          expect(share.contacts[0].name).toBe("Restricted contact");
+          expect(share.contactPerson).toBe("Private Contact");
+        }
+        cookieToken = null;
+        const anonymousPage = await sharePage({ params: Promise.resolve({ token }) });
+        expect(isValidElement<{ location: { view: string } }>(anonymousPage)).toBe(true);
+        if (!isValidElement<{ location: { view: string } }>(anonymousPage)) throw new Error("Missing share page");
+        expect(anonymousPage.props.location.view).toBe("preview");
+        expect(JSON.stringify(anonymousPage.props.location)).not.toContain("Restricted");
+        cookieToken = viewerToken;
+        const trustedPage = await sharePage({ params: Promise.resolve({ token }) });
+        expect(isValidElement<{ location: { view: string } }>(trustedPage)).toBe(true);
+        if (!isValidElement<{ location: { view: string } }>(trustedPage)) throw new Error("Missing share page");
+        expect(trustedPage.props.location.view).toBe("full");
+
+        await db.userSave.update({
+          where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+          data: { visibility: "public" },
+        });
+        const { share: publicShare } = await get(reverseViewerToken);
+        expect(publicShare.view).toBe("full");
+        expect(publicShare.siteAssessment.lighting).toBe("Assessment lighting");
+        expect(publicShare.contactPerson).toBeNull();
+        expect(publicShare.contacts).toEqual([]);
+        process.env.FEATURE_SITE_ASSESSMENT_READS = "false";
+        const { share: flagOff } = await get(viewerToken);
+        expect(flagOff.view).toBe("full");
+        expect(flagOff).not.toHaveProperty("siteAssessment");
+
+        await db.userSave.update({
+          where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+          data: { visibility: "private" },
+        });
+        expect((await get(viewerToken)).share.view).toBe("preview");
+        await db.userSave.delete({
+          where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+        });
+        expect((await get(viewerToken)).share.view).toBe("preview");
+        expect((await get(ownerToken)).share.view).toBe("full");
+
+        await db.user.update({ where: { id: admin.id }, data: { termsVersion: null } });
+        const termsResponse = await resolveShare(request(`/api/share/${token}`, adminToken), {
+          params: Promise.resolve({ token }),
+        });
+        expect(termsResponse.status).toBe(403);
+        cookieToken = adminToken;
+        const termsPage = await sharePage({ params: Promise.resolve({ token }) });
+        if (!isValidElement<{ location: { view: string } }>(termsPage)) throw new Error("Missing share page");
+        expect(termsPage.props.location.view).toBe("preview");
+      } finally {
+        cookieToken = null;
+        if (previousFlag === undefined) delete process.env.FEATURE_SITE_ASSESSMENT_READS;
+        else process.env.FEATURE_SITE_ASSESSMENT_READS = previousFlag;
+      }
     });
 
     it("does not grant access or reveal protected fields to invalid sessions", async () => {

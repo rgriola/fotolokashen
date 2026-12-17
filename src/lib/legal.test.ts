@@ -40,4 +40,8 @@ describe("legal acceptance", () => {
       "/create-with-photo?project=12#photos",
     );
   });
+
+  it("allows the token-free share continuation after legal acceptance", () => {
+    expect(legalReturnUrl("/share-continue")).toBe("/share-continue");
+  });
 });

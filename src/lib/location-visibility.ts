@@ -32,7 +32,7 @@ export function getShareVisibilityWarning(
     return {
       title: "Visibility Unconfirmed",
       message:
-        "This location's visibility couldn't be confirmed. This link grants anyone who has it access to the location and its photos without signing in for 7 days, unless you revoke it sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
+        "Your saved copy's visibility couldn't be confirmed. Anyone with the link can see the location's title, address, production notes and main photo without signing in. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
     };
   }
   switch (visibility) {
@@ -42,13 +42,13 @@ export function getShareVisibilityWarning(
       return {
         title: "Private Location",
         message:
-          "This link overrides Private visibility. Anyone with it can view this location and its photos without signing in until it expires in 7 days or you revoke it. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
+          "Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is private. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
       };
     case "following":
       return {
         title: "People I Follow",
         message:
-          "This link bypasses the People I Follow audience. Anyone with it can view this location and its photos without signing in until it expires in 7 days or you revoke it. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
+          "Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is limited to people you follow. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
       };
   }
 }

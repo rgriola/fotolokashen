@@ -1,5 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
+import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
+import { locationReadAccess } from "@/lib/location-read-access";
+import {
+  siteAssessmentReadsEnabled,
+  siteAssessmentSelect,
+} from "@/lib/site-assessment-read";
+import { PHOTO_LIMITS } from "@/lib/constants/upload";
+import type { PublicUser } from "@/types/user";
+import type { SiteAssessment } from "@/types/location";
 import {
   getSignedPhotoUrl,
   getSignedPhotoVariantUrl,
@@ -11,14 +20,30 @@ export const SHARE_PHOTO_TTL_SECONDS = PHOTO_URL_TTL_SECONDS;
 
 const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
-export interface ShareLinkPayload {
+interface SharePhoto {
+  id: number;
+  url: string;
+  expiresAt: string;
+  isPrimary: boolean;
+}
+
+interface ShareLinkBase {
   expiresAt: string;
   name: string;
+  productionNotes: string | null;
+  address: string | null;
+  photos: SharePhoto[];
+}
+
+export interface ShareLinkPreview extends ShareLinkBase {
+  view: "preview";
+}
+
+export interface ShareLinkDetails extends ShareLinkBase {
+  view: "full";
   details: string | null;
   caption: string | null;
-  productionNotes: string | null;
   productionDate: string | null;
-  address: string | null;
   lat: number;
   lng: number;
   type: string | null;
@@ -31,17 +56,22 @@ export interface ShareLinkPayload {
   permitRequired: boolean;
   permitCost: number | null;
   restrictions: string | null;
-  photos: {
-    id: number;
-    url: string;
-    expiresAt: string;
-    isPrimary: boolean;
+  contactPerson: string | null;
+  contactPhone: string | null;
+  contacts: {
+    name: string;
+    role: string | null;
+    email: string | null;
+    phone: string | null;
+    notes: string | null;
   }[];
+  siteAssessment?: SiteAssessment | null;
 }
+
+export type ShareLinkPayload = ShareLinkPreview | ShareLinkDetails;
 
 export interface ShareLinkMetadata {
   name: string;
-  type: string | null;
   hasPrimaryPhoto: boolean;
 }
 
@@ -69,89 +99,139 @@ export function isShareTokenFormat(token: string): boolean {
 }
 
 /**
- * Resolve a bearer link without returning private location fields.
- * The token is only used to look up its hash; it is never persisted.
+ * Resolve a bearer link using its hash and the creator's visibility rules.
  */
 export async function resolveShareLink(
   token: string,
   now: Date = new Date(),
+  viewer: Pick<PublicUser, "id" | "isAdmin"> | null = null,
 ): Promise<ShareLinkPayload | null> {
   if (!isShareTokenFormat(token)) return null;
 
-  const link = await prisma.shareLink.findFirst({
-    where: shareLinkConditions(token, now),
-    select: {
-      expiresAt: true,
-      userSave: {
-        select: {
-          caption: true,
-          location: {
-            select: {
-              name: true,
-              details: true,
-              productionNotes: true,
-              productionDate: true,
-              address: true,
-              lat: true,
-              lng: true,
-              type: true,
-              access: true,
-              entryPoint: true,
-              parking: true,
-              bestTimeOfDay: true,
-              indoorOutdoor: true,
-              operatingHours: true,
-              permitRequired: true,
-              permitCost: true,
-              restrictions: true,
-              photos: {
-                orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
-                take: 10,
-                select: {
-                  id: true,
-                  imagekitFilePath: true,
-                  isPrimary: true,
+  const startedAt = performance.now();
+  try {
+    const link = await prisma.shareLink.findFirst({
+      where: shareLinkConditions(token, now),
+      select: {
+        expiresAt: true,
+        userSave: {
+          select: {
+            caption: true,
+            location: {
+              select: {
+                id: true,
+                createdBy: true,
+                name: true,
+                details: true,
+                productionNotes: true,
+                productionDate: true,
+                address: true,
+                lat: true,
+                lng: true,
+                type: true,
+                access: true,
+                entryPoint: true,
+                parking: true,
+                bestTimeOfDay: true,
+                indoorOutdoor: true,
+                operatingHours: true,
+                permitRequired: true,
+                permitCost: true,
+                restrictions: true,
+                contactPerson: true,
+                contactPhone: true,
+                contacts: {
+                  select: {
+                    name: true,
+                    role: true,
+                    email: true,
+                    phone: true,
+                    notes: true,
+                  },
+                },
+                photos: {
+                  orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
+                  take: PHOTO_LIMITS.MAX_PHOTOS_PER_LOCATION,
+                  select: {
+                    id: true,
+                    imagekitFilePath: true,
+                    isPrimary: true,
+                  },
                 },
               },
             },
           },
         },
       },
-    },
-  });
+    });
 
-  if (!link) return null;
+    if (!link) {
+      metric("share.resolve", 1, { outcome: "unavailable" });
+      return null;
+    }
+    const location = link.userSave.location;
+    const access = viewer ? await locationReadAccess([location], viewer) : null;
+    const full = access?.assessmentIds.has(location.id) === true;
+    const canViewContacts = access?.contactIds.has(location.id) === true;
+    const photos = full
+      ? location.photos
+      : location.photos.filter((photo) => photo.isPrimary).slice(0, 1);
+    const base = {
+      expiresAt: link.expiresAt.toISOString(),
+      name: location.name,
+      productionNotes: location.productionNotes,
+      address: location.address,
+      photos: photos.map((photo) => ({
+        id: photo.id,
+        url: getSignedPhotoUrl(photo.imagekitFilePath, SHARE_PHOTO_TTL_SECONDS),
+        expiresAt: new Date(
+          now.getTime() + SHARE_PHOTO_TTL_SECONDS * 1000,
+        ).toISOString(),
+        isPrimary: photo.isPrimary,
+      })),
+    };
+    if (!full) {
+      metric("share.resolve", 1, { outcome: "preview" });
+      return { ...base, view: "preview" };
+    }
 
-  return {
-    expiresAt: link.expiresAt.toISOString(),
-    name: link.userSave.location.name,
-    details: link.userSave.location.details,
-    caption: link.userSave.caption,
-    productionNotes: link.userSave.location.productionNotes,
-    productionDate:
-      link.userSave.location.productionDate?.toISOString() ?? null,
-    address: link.userSave.location.address,
-    lat: link.userSave.location.lat,
-    lng: link.userSave.location.lng,
-    type: link.userSave.location.type,
-    access: link.userSave.location.access,
-    entryPoint: link.userSave.location.entryPoint,
-    parking: link.userSave.location.parking,
-    bestTimeOfDay: link.userSave.location.bestTimeOfDay,
-    indoorOutdoor: link.userSave.location.indoorOutdoor,
-    operatingHours: link.userSave.location.operatingHours,
-    permitRequired: link.userSave.location.permitRequired,
-    permitCost: link.userSave.location.permitCost,
-    restrictions: link.userSave.location.restrictions,
-    photos: link.userSave.location.photos.map((photo) => ({
-      id: photo.id,
-      url: getSignedPhotoUrl(photo.imagekitFilePath, SHARE_PHOTO_TTL_SECONDS),
-      expiresAt: new Date(
-        now.getTime() + SHARE_PHOTO_TTL_SECONDS * 1000,
-      ).toISOString(),
-      isPrimary: photo.isPrimary,
-    })),
-  };
+    const assessmentReads = siteAssessmentReadsEnabled();
+    const siteAssessment = assessmentReads
+      ? await prisma.siteAssessment.findUnique({
+          where: { locationId: location.id },
+          select: siteAssessmentSelect,
+        })
+      : undefined;
+    metric("share.resolve", 1, { outcome: "full" });
+    return {
+      ...base,
+      view: "full",
+      details: location.details,
+      caption: link.userSave.caption,
+      productionDate: location.productionDate?.toISOString() ?? null,
+      lat: location.lat,
+      lng: location.lng,
+      type: location.type,
+      access: location.access,
+      entryPoint: location.entryPoint,
+      parking: location.parking,
+      bestTimeOfDay: location.bestTimeOfDay,
+      indoorOutdoor: location.indoorOutdoor,
+      operatingHours: location.operatingHours,
+      permitRequired: location.permitRequired,
+      permitCost: location.permitCost,
+      restrictions: location.restrictions,
+      contactPerson: canViewContacts ? location.contactPerson : null,
+      contactPhone: canViewContacts ? location.contactPhone : null,
+      contacts: canViewContacts ? location.contacts : [],
+      ...(assessmentReads ? { siteAssessment } : {}),
+    };
+  } catch (error) {
+    metric("share.resolve", 1, { outcome: "error" });
+    throw error;
+  } finally {
+    metric("share.resolve_duration_ms", performance.now() - startedAt);
+  }
 }
 
 /** Resolve the signed primary-photo URL only for server-side preview delivery. */
@@ -204,7 +284,6 @@ export async function resolveShareLinkMetadata(
           location: {
             select: {
               name: true,
-              type: true,
               photos: {
                 where: { isPrimary: true },
                 take: 1,
@@ -221,7 +300,6 @@ export async function resolveShareLinkMetadata(
   return location
     ? {
         name: location.name,
-        type: location.type,
         hasPrimaryPhoto: location.photos.length > 0,
       }
     : null;

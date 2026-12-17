@@ -444,7 +444,7 @@ function ShareLocationDialogContent({
                   </p>
                   <p className="text-muted-foreground">
                     {shareWarning?.message ??
-                      "This link lets anyone view this location and its photos without signing in for 7 days, regardless of visibility. You can revoke it at any time. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled."}
+                      "Anyone with this link can see the location's title, address, production notes and main photo without signing in. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled."}
                   </p>
                 </div>
               </div>

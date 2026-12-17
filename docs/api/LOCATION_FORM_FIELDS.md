@@ -1,6 +1,6 @@
 # JSON location create/edit fields
 
-**Last updated:** December 17, 2026, 5:36 PM EST
+**Last updated:** December 17, 2026, 5:49 PM EST
 
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
@@ -9,7 +9,7 @@ Saved-location and group detail responses return `null` for `contactPerson`
 and `contactPhone` unless the viewer is the creator, an admin, or a person
 the creator follows who is permitted by the creator's saved-copy visibility.
 The detail response similarly redacts the creator's email. These checks apply
-even when assessment reads are disabled. Public and shared response allowlists
+even when assessment reads are disabled. Public location response allowlists
 are unchanged.
 
 | Field | Accepted value / maximum characters |
@@ -72,10 +72,29 @@ saved-location list and detail responses, as well as creator/admin create and
 edit responses. A creator's public save allows assessment reads; a following
 save allows people the creator follows; a private or absent creator save
 restricts reads to the creator and admins. It is null when no row exists;
-otherwise each field is a string or null. Existing public, friends, and share
-response shapes remain unchanged; parking remains available in its legacy
-public/share field. The revised share and full-location privacy rules are
-not yet complete; do not activate the flag until they are verified.
+otherwise each field is a string or null. Existing public and friends response
+shapes remain unchanged. The share endpoint has a separate preview/full
+response described below. Full-location privacy across alternate read paths is
+not yet complete; do not activate the flag until all paths are verified.
+
+## Temporary share responses
+
+`GET /api/share/[token]` returns `{ share: ... }` with `view: "preview"` for
+anonymous viewers and signed-in viewers who cannot see the creator's full
+location. A preview contains only `expiresAt`, `name`, `address`,
+`productionNotes`, and up to one primary photo (`id`, signed `url`,
+`expiresAt`, and `isPrimary`). It omits coordinates, logistics, assessments,
+contacts, and other photos. A signed-in viewer with current legal acceptance
+receives `view: "full"` when creator visibility permits; contact fields are
+redacted for untrusted public viewers, and `siteAssessment` is included only
+when the assessment read flag is enabled. Missing creator saves default to
+private except for the creator and site-wide admins. Auth verification failures
+return 503 and required legal acceptance returns 403 rather than silently
+granting full access. Share responses are private, no-store, and no-referrer.
+
+Existing iOS versions resolve share links anonymously and require coordinates;
+they may fail on the new preview until the iOS app is updated. Unsigned ImageKit
+image access is still enabled and can outlast the signed URL or revoked link.
 
 Deploy migration `20261209150000_expand_location_details` before enabling longer
 details submissions. It only widens locations.details from VARCHAR(500) to

@@ -424,7 +424,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       },
     });
     const shared = await shareLinks.resolveShareLink(token);
-    expect(shared?.parking).toBe("Public parking");
+    expect(shared?.view).toBe("preview");
+    expect(shared).not.toHaveProperty("parking");
     expect(shared).not.toHaveProperty("siteAssessment");
     expect(JSON.stringify(shared)).not.toContain("Private ");
     await db.userFollow.create({
