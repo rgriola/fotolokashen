@@ -1,14 +1,122 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 10:32 AM EST
+**Last updated:** December 17, 2026, 11:58 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
-Physical-device testing was reported passed by the user. Read-only preview
-preflight identified rollout blockers; environment isolation, writer cutover,
+Physical-device testing was reported passed by the user. Preview and
+Production are intentionally shared; writer cutover, backup verification,
 and deployment-specific scanner/runtime verification remain unresolved.
 
+### Shared-target backup and restore plan
+
+**Planning only:** the user chose to retain a shared Preview/Production
+database and production photo storage, and requested a backup and restore
+plan with no cloud changes. This section does not authorize creating a
+backup or test environment, restoring data, reconciliation, or activation.
+
+#### Current evidence and boundaries
+
+- The user confirmed Neon project `merkel-vision-purple`
+  (`sweet-rice-75910400`), branch `main` (`br-restless-lake-a4ye1qic`), as
+  the shared Preview/Production target. Read-only checks inspected database
+  `neondb`. This is a user-confirmed deployment mapping, not a
+  credential-level comparison of the deployed URLs.
+- Prior read-only checks found the Site Assessment migration
+  completed, nine recorded migrations, 69 locations, one assessment, 33
+  locations with legacy overlap data but no assessment, and zero mismatched
+  assessments. These are point-in-time observations; repeat under the
+  approved maintenance window before acting.
+- The production web deployment observed after the earlier preflight used
+  `daa1c53` (PR #25), which includes the
+  compatibility bridge. It predates the Maps and scanner follow-ups. This
+  observation supersedes the older production deployment in the historical
+  preflight below, but does not prove that every writer has been drained.
+- No independent backup or successful restore test has been established.
+  Neon listed no snapshots during the later read-only check; this does not
+  establish whether an independent backup exists. Check current history limits
+  and restore points when planning execution. PITR, a same-project snapshot,
+  or an expiring Neon branch is not an independent backup.
+- Preview and Production are intentionally shared for this rollout. Do not
+  test writes or uploads as if they were isolated. A database backup does not
+  include ImageKit files, Vercel settings, other services, or PostgreSQL
+  cluster-wide roles; identify and protect separately any of those needed
+  for full application recovery.
+
+#### Proposed execution, requiring separate approval
+
+1. **Agree on recovery requirements.** Name an operator and approver, choose
+   an encrypted backup location outside the Neon project and repository,
+   access restrictions, retention and deletion date, acceptable data-loss
+   window, and an isolated restore target. Confirm its owner, cost, available
+   capacity, network isolation, and access controls before provisioning.
+   No credentials, connection strings, dump contents, or public download
+   links belong in this document, CI output, chat, or source control. The
+   archive contains sensitive application data; do not commit or log it.
+2. **Prepare the maintenance window.** Verify the current deployed code and
+   all web, mobile, scheduled-job, and other writers. Pause both Preview and
+   Production writes and drain in-flight requests. Verify target identities
+   by non-secret project, branch, and database identifiers before connecting.
+   Keep writes paused through capture and baseline measurements, so the
+   baseline and dump describe the same stable state. If writes cannot be
+   reliably paused, stop and agree on a consistent-snapshot method instead.
+3. **Capture an independent archive.** With explicit approval, use a direct
+   non-pooled connection to the confirmed source and `pg_dump` custom format
+   for the complete `neondb`, including schema and data. The available local
+   `pg_dump`/`pg_restore` are version 18.6; verify the source and restore
+   server versions and client compatibility at execution. Capture exit
+   status and warnings; verify archive integrity/readability and encrypted
+   storage. Record the
+   non-secret backup reference, timestamp, source identifiers, tool versions,
+   checksum, and operator. Do not claim that dump readability alone proves a
+   restore. Independently document roles, grants, extensions, managed schemas,
+   and external media/settings needed for recovery; do not silently omit
+   objects or privileges to make a test pass.
+4. **Capture a safe baseline and resume writes.** While writers remain paused,
+   record migration names/status and aggregate counts for all application
+   tables using a consistent read-only snapshot, plus the two overlap issue
+   counts below. Keep sensitive contents out of logs. Record any intentionally
+   excluded managed objects and why; unresolved exclusions block a complete
+   recovery claim. Resume writes only after the archive and baseline are
+   safely recorded. Do not assume the previous 33/0 counts are current.
+5. **Restore and verify in isolation.** Only after separate target and cost
+   approval, restore the archive into a new empty isolated PostgreSQL target,
+   never into `main`, the shared Preview database, or an existing branch.
+   Ensure no deployed app, cron job, or external side effect can reach it.
+   Use compatible tooling and stop on the first restore error; avoid
+   destructive `--clean` or `--create` against a shared database. Compare
+   archive inventory, application schema/constraints/extensions, migration
+   history, and per-table counts with the captured baseline, including the
+   Site Assessment overlap counts. Test representative safe read-only app
+   queries. Investigate every warning, privilege, role, or managed-schema
+   incompatibility; a partial restore is not a pass. Record the target
+   identifier, test time, results, unresolved items, and operator. Retain the
+   test target and backup for the approved period; cleanup requires approval.
+6. **Keep recovery and cutover decisions separate.** Agree on how to restore
+   data and application connectivity if needed, including handling writes and
+   ImageKit changes made after the backup. A database-wide restore can discard
+   later work; pause writers and preserve the current state before any
+   separately approved recovery. Never overwrite Production during a test.
+   Before reconciliation, verify that the tested backup is within the agreed
+   data-loss window and remains suitable; if not, capture and test a fresh
+   backup. Recheck all deployment, writer, scanner, privacy, and count gates
+   below. Reconciliation and feature activation each still require explicit
+   approval.
+
+Neon's [backup and restore guide](https://neon.com/docs/guides/backup-restore)
+describes same-provider snapshots and time-limited recovery; its
+[dump/restore guide](https://neon.com/docs/guides/neon-twin-full-pg-dump-restore)
+documents direct connections and custom archives. PostgreSQL's
+[`pg_dump`](https://www.postgresql.org/docs/17/app-pgdump.html) describes its
+single-database scope, and [`pg_restore`](https://www.postgresql.org/docs/17/app-pgrestore.html)
+documents stopping on errors. These references are guidance, not authorization
+to run their example commands.
+
 ### Read-only preview rollout preflight
+
+The following section records the earlier preflight as observed at that time;
+the shared-target decisions and newer production deployment above supersede
+its proposed isolation and older deployment assumptions.
 
 **Decision: HOLD reconciliation and activation.** The user selected
 `https://merkelvision.com/` as preview and `https://fotolokashen.com/` as
@@ -580,8 +688,9 @@ the feature flag.
    reload/edit/clear/discard of all nine descriptions, photo uploads/captions,
    and absent-assessment defaults. Record the deployment, flag state, and
    isolation scope covered by the user-reported physical-mobile-browser pass
-   above; complete any uncovered target checks using an isolated test database
-   and approved Maps/upload configuration. Verify a
+   above; plan any uncovered checks for the intentionally shared target with
+   explicit approval, or use a separately approved isolated test environment.
+   Verify a
    successful malware scan and repeat Maps/geocoding smoke checks on the target
    deployment. The local loader/geocoding fix is recorded above; do not treat
    fail-open uploads or coordinate fallback as evidence those services passed.
