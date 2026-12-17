@@ -1,5 +1,5 @@
 /** Verifies explicit deletion cannot destroy shared or unverifiable storage. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { DELETE } from "./route";
 import prisma from "@/lib/prisma";
@@ -55,6 +55,7 @@ const request = () =>
 describe("explicit photo deletion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", undefined);
     vi.mocked(requireAuth).mockResolvedValue({
       authorized: true,
       user: { id: 4 },
@@ -67,6 +68,27 @@ describe("explicit photo deletion", () => {
     vi.mocked(prisma.stagedPhotoUpload.findUnique).mockResolvedValue(null);
     vi.mocked(photoUploadsBelongToUser).mockResolvedValue(true);
     vi.mocked(deleteFromImageKit).mockResolvedValue({ success: true });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("blocks photo deletion during location maintenance and resumes afterward", async () => {
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", "true");
+    const response = await request();
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: "LOCATION_WRITE_MAINTENANCE",
+    });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(requireAuth).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(deleteFromImageKit).not.toHaveBeenCalled();
+
+    vi.stubEnv("LOCATION_WRITE_MAINTENANCE", "false");
+    vi.mocked(prisma.photo.findFirst).mockResolvedValue({ id: 9 } as never);
+    expect((await request()).status).toBe(200);
+    expect(prisma.photo.delete).toHaveBeenCalledWith({ where: { id: 8 } });
   });
 
   it("rejects a non-owner before contacting storage", async () => {

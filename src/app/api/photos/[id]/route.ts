@@ -5,6 +5,7 @@ import { apiResponse, apiError, requireAuth, authErrorResponse } from "@/lib/api
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { fencePhotoDeletion, lockPhotoFile } from "@/lib/staged-photo-uploads";
+import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
 
 /**
  * DELETE /api/photos/[id]
@@ -14,6 +15,9 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const maintenance = locationWriteMaintenanceResponse();
+  if (maintenance) return maintenance;
+
   try {
     const authResult = await requireAuth(request);
 
