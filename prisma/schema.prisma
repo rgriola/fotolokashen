@@ -161,6 +161,7 @@ model Location {
   photos           Photo[]
   projectLocations ProjectLocation[]
   savedBy          UserSave[]
+  siteAssessment   SiteAssessment?
   groupId          Int?              @map("group_id")
   group            LocationGroup?    @relation(fields: [groupId], references: [id], onDelete: SetNull)
 
@@ -173,6 +174,25 @@ model Location {
   // Filtered list ordering by type + recency
   @@index([type, createdAt])
   @@map("locations")
+}
+
+model SiteAssessment {
+  id             Int      @id @default(autoincrement())
+  locationId     Int      @unique
+  lighting       String?
+  power          String?
+  facilities     String?
+  camera         String?
+  parking        String?
+  lodging        String?
+  access         String?
+  entryPoint     String?
+  operatingHours String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  location       Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@map("site_assessments")
 }
 
 model UserSave {

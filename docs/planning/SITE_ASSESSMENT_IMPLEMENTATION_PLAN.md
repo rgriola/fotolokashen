@@ -1,0 +1,295 @@
+# Site Assessment Implementation Plan
+
+**Last updated:** December 16, 2026, 4:44 PM EST
+
+**Status:** Phase 1 implemented and verified locally; later phases are pending.
+
+### Phase 1 progress
+
+- Added the assessment model and an additive migration; no legacy schema
+  columns were changed.
+- Applied the existing migrations and the new migration to a separate local
+  PostgreSQL test database. Confirmed seeded legacy values remained unchanged,
+  the database matches the Prisma schema, and migration status is current.
+- Verified optional assessments, unique location ownership, foreign-key
+  enforcement, and deletion behavior. Five focused assessment and location
+  regression suites passed (142 tests); Prisma validation, ESLint, and
+  TypeScript checks passed.
+- No shared or production database was migrated. API, UI, synchronization,
+  reconciliation, and iOS changes remain for later phases.
+
+## Goal and scope
+
+Add a simple site assessment to the web location creation, editing, and detail
+experience. Keep all existing database tables and columns; the only schema
+addition in this phase is `SiteAssessment` and its relationship to `Location`.
+Remove web UI for fields already selected for eventual removal, without dropping
+their database columns or breaking older iOS clients.
+
+Team and project features, moving tags to `Location`, replacing contacts, and
+permanently dropping legacy columns are separate future work.
+
+### Decisions for this phase
+
+- One optional assessment per location.
+- Lighting, power, facilities, camera, parking, and lodging are optional
+  free-text descriptions, not separate resource or category tables.
+- Access, entry point, and operating hours are part of the assessment
+  experience. Contacts remain separate in the existing `LocationContact`
+  table; legacy single-contact fields remain until their own migration.
+- Remove the web input/display for `Location.details`; preserve its existing
+  database values unchanged and hidden on the web. Older iOS versions may still
+  write it, and those values will not appear in the web UI in this phase.
+  {note: we will make the same changes to iOS once we implement succesfully on Web}
+
+- Parking notes are public on public location pages and share links, subject
+  to the existing location visibility and share-link rules. The other five
+  new category descriptions are not exposed through public share links.
+- Do not add team/project permissions or change existing authorization rules.
+
+## 1. Additive database design
+
+Add a Prisma `SiteAssessment` model backed by `site_assessments`:
+
+| Field | Proposed type and behavior |
+| --- | --- |
+| `id` | Integer primary key. |
+| `locationId` | Required, unique foreign key to `Location`; at most one assessment per location. |
+| `lighting`, `power`, `facilities`, `camera`, `parking`, `lodging` | Nullable text descriptions. |
+| `access`, `entryPoint`, `operatingHours` | Nullable text descriptions. |
+| `createdAt`, `updatedAt` | Creation and update timestamps. |
+
+Add the optional one-to-one relationship on `Location`. Deleting a location
+may cascade to its assessment, consistent with the assessment belonging to
+that location; removing a user save must not independently delete an assessment
+if the underlying location remains. Do not change the existing location/media
+deletion logic as part of this design.
+
+Use an additive Prisma migration: create the table, unique constraint, and
+foreign key only. Do not drop, rename, rewrite, or alter existing columns.
+`null` means no description is recorded; do not create a database row for an
+empty assessment solely because a form was opened.
+
+## 2. Existing data and compatibility
+
+The current web and iOS APIs use `Location.parking`, `access`, `entryPoint`,
+and `operatingHours`. The new table has fields with the same meanings. These
+must not diverge or silently overwrite data.
+
+### Transition and cutover
+
+1. **Deploy the additive migration first**, without enabling the new UI.
+2. Deploy compatible API writers that, for those four overlapping fields, update
+   both the existing column and the corresponding assessment field in the same
+   transaction. A legacy-only write updates both; a new assessment write also
+   updates its legacy counterpart. If both representations are supplied with
+   conflicting values, return a validation error rather than choosing silently.
+   Omitted fields remain unchanged; explicit `null` or empty text clears both.
+   Serialize competing writes by locking the parent location row first, use a
+   consistent lock order, and update only submitted assessment fields rather
+   than replacing a previously read record.
+3. During a rolling deployment, keep legacy columns authoritative for those
+   four fields and keep the new UI disabled. Older server instances may still
+   write only the legacy columns. Do not use the assessment copy as authoritative
+   until all old writers are drained.
+4. With old writers drained and relevant writes briefly paused, reconcile the
+   four fields from `Location` into assessments. Create missing assessments only
+   where at least one of the four legacy values exists. Reconcile only those
+   four fields; never overwrite `lighting`, `power`, `facilities`, `camera`,
+   or `lodging`. Record and check counts and mismatches, then resume writes
+   through the compatible API. This is a data copy into the new table, **not**
+   a change to the existing location columns.
+5. After verification, enable assessment reads and the web UI. For a location
+   without an assessment, return `siteAssessment: null`. For a present record,
+   each nullable field is authoritative: a null is an intentional empty value,
+   not a reason to resurrect a legacy value. Continue transactional dual writes
+   while old clients depend on the legacy fields.
+
+Audit all production writers, scripts, and deployed server versions before
+cutover. The compatibility bridge must cover any writer of these fields, not
+just the web forms. Direct database writes or rollback to an older server can
+break synchronization; block them or repeat a controlled reconciliation.
+The eventual retirement of duplicate columns is a separate approved migration.
+
+### Preferred time of day
+
+`Location.bestTimeOfDay` is also consumed by older clients and public shares.
+For this phase, keep it in its existing column and expose an existing value as
+clearly labeled legacy context within the lighting section; do not silently
+concatenate or overwrite it with the new lighting description. The six new
+categories still each have one editable description. Decide how to consolidate
+the old value only when old-client compatibility and collision handling are
+addressed in a later migration.
+
+### Details and other legacy content
+
+- Keep `Location.details` stored and accepted by existing APIs. Remove its web
+  form and detail/share-page display, but do not delete, truncate, or merge
+  existing values into production notes.
+- Retain `productionNotes` as the general location description.
+- Preserve existing `Location.contactPerson` and `contactPhone` behavior until
+  the separately planned contacts migration is ready.
+- Do not move permits or restrictions in this phase; their placement remains
+  undecided. [Connect permit and restriction field to the locations table]
+
+## 3. API and access
+
+- Extend the existing create and update routes, rather than introducing a
+  second, separately authorized write path:
+  [`POST /api/locations`](../../src/app/api/locations/route.ts) and
+  [`PATCH /api/locations/[id]`](../../src/app/api/locations/%5Bid%5D/route.ts).
+  Preserve their existing ID semantics: PATCH uses a Location ID; the existing
+  detail GET and DELETE use a UserSave ID.
+- Accept a typed optional `siteAssessment` object. Reuse shared Zod validation
+  and existing input sanitization. Validate submitted text before writes;
+  malformed or over-limit data returns HTTP 400, not truncation.
+- Propose **2,000 characters** for each new non-overlapping category. Retain
+  the current web limit of 200 for parking, access, and entry point, and the
+  existing 500-character operating-hours limit, unless a separate compatibility
+  review approves widening them. Verify iOS limits before implementation.
+  Keep legacy API request limits compatible; do not truncate or reject an
+  existing longer value during an unrelated edit or reconciliation.
+- Preserve PATCH semantics: absent object/field means unchanged; explicit null
+  or empty string clears that field. Do not accidentally create an empty
+  assessment or delete unrelated descriptions.
+- Create/update the location, assessment, save, visibility version, and photos
+  in the existing transaction. A failed authorization, validation, photo
+  association, or visibility precondition must roll back all changes.
+- Preserve creator/admin edit checks, existing visibility rules, session
+  validation, `private, no-store`, and existing signed-photo behavior.
+  Use explicit response selections: do not include the new relationship in
+  generic public/friends responses or leak it through object spreads.
+- Add assessment data to authorized web reads in the shape
+  `siteAssessment: { lighting, power, facilities, camera, parking, lodging,
+  access, entryPoint, operatingHours } | null`. Each member is a string or
+  explicit null. Limit the full assessment object to the location creator/admin
+  in this phase, not everyone who can view or save a location. Publicly visible
+  parking is an explicitly selected field, not the full assessment object.
+  Do not expose timestamps or internal IDs unless needed.
+
+### Sharing and mobile compatibility
+
+
+- Show parking notes on public location pages and bearer-link pages. Keep
+  the existing share response's `parking` field and expose the synchronized
+  value; do not make a private location public without an authorized share
+  link. Preserve existing visibility checks on public and friends views.
+- Do **not** add lighting, power, facilities, camera, or lodging descriptions
+  to public or bearer-link responses. Contacts remain excluded from bearer links.
+- Existing shared `access`, `entryPoint`, `operatingHours`, and
+  `bestTimeOfDay` remain exposed as today; do not broaden that allowlist.
+  New private assessment categories must not be composed into those fields.
+- The previous decision replaces the saved-location caption on share links
+  with the location title. Keep response keys compatible for older clients;
+  do not change per-photo captions.
+- Preserve existing mobile v1 response shapes, `lat`/`lng`, explicit nulls,
+  old request fields, and old iOS create/edit behavior. Old iOS clients do not
+  gain the new six fields in this web-first phase. Verify older iOS writes to
+  overlapping legacy fields update the assessment correctly through the bridge.
+- Update the relevant API and sharing documentation only when behavior is
+  implemented, including explicit exposure and compatibility notes.
+
+## 4. Web forms and details
+
+The map-save, Snap & Save, and edit workflows share
+[`LocationFormFields`](../../src/components/locations/LocationFormFields.tsx)
+and [`location-form-fields.ts`](../../src/lib/location-form-fields.ts).
+
+1. Add a clearly labeled Site Assessment section with one optional textarea
+   for each of the six categories. Keep access, entry point, and operating
+   hours in the assessment experience without rendering duplicate inputs.
+2. Wire defaults, validation, payload construction, and reset behavior through
+   map save, photo-first creation, and edit. Keep existing photo and coordinate
+   requirements unchanged.
+3. Include all assessment changes in dirty tracking, the unsaved-changes
+   summary, save-button activation, cancel/discard, and query invalidation.
+4. Render populated assessment descriptions on authorized web location detail
+   views; handle a missing assessment and empty fields without blank sections.
+   Preserve existing access/parking information via the compatibility bridge;
+   show parking on public location and share pages when present.
+5. Remove `Location.details` from web create, edit, detail, and shared-page
+   rendering. Do not clear the underlying value on save.
+6. Remove web controls and displays for the already-selected removals:
+   location/personal star ratings, saved-location caption, and visited date;
+   remove the saved-marker color override in favor of the existing location-type
+   color. Keep favorites and **photo captions**. Preserve all corresponding
+   database fields and legacy API behavior for now. Update rating sorting and
+   caption-dependent web share display without leaving dead controls.
+7. Leave location tags in their current storage and UI for this phase; their
+   later move to `Location` requires a separate privacy-aware migration.
+8. Use the existing responsive and accessibility patterns: labels, keyboard
+   navigation, error messages, Dynamic Type/browser text scaling, and semantic
+   color tokens.
+
+Audit location cards, map panels, lists, and share pages in addition to the
+main form so removed values do not remain visible through another web path.
+Do not remove the photo GPS indicator merely because the stored
+`Photo.hasGpsData` column is a later removal candidate.
+
+## 5. Local implementation and validation sequence
+
+Only begin implementation after the plan is approved.
+
+1. Confirm a **dedicated local or isolated test database**, take a restorable
+   backup if it contains wanted data, and verify migration/shadow database
+   targets without printing credentials. The repository's `db:migrate` and
+   `db:push` scripts load `.env.local`; do not run them against an unverified
+   Neon or shared database. Do not use reset or destructive push.
+  [.env has the local test database ready to go.]
+
+2. Create and inspect an additive migration, apply it only to that isolated
+   database, and regenerate Prisma Client. Verify existing tables and columns
+   remain intact and that the unique/FK constraints work.
+3. Implement validation, the transactional bridge, cutover/reconciliation
+   logic, authorized response projections, and focused tests.
+4. Implement the shared form and detail changes, then test all web creation
+   and edit routes, including photo-first and existing-location flows.
+5. Run focused Vitest tests, including the existing location input, form,
+   route, visibility, and share-link tests, plus new cases for this behavior.
+   Database integration tests must use an explicitly isolated test database;
+   the existing visibility suite uses `VISIBILITY_TEST_DATABASE_URL` and skips
+   when it is absent. A skipped suite is not a pass.
+6. Run targeted lint/type-checks and the appropriate build after the focused
+   tests. Check migration status and a clean, reviewable diff.
+
+### Acceptance checks
+
+- Create, reload, edit, clear, and discard each assessment description in both
+  creation paths and edit; no field is lost on an unrelated edit.
+- Existing records with and without legacy data display correctly. Preserve
+  conflicting legacy and new lighting information without concatenation or
+  silent loss. Migration/reconciliation is repeatable and does not overwrite new
+  categories.
+- Legacy and new writes to all four overlapping fields round-trip both ways;
+  test omission, explicit clears, conflicting payloads, and simultaneous writes.
+- A failed visibility-version check or other transaction failure changes
+  neither location nor assessment.
+- Verify creator/admin authorization and unauthorized reads/writes. Public
+  locations and existing/new bearer links show parking updates and clears,
+  while private locations remain protected by existing visibility rules.
+  Verify lighting, power, facilities, camera, and lodging do not leak through
+  public/friends or bearer-link responses. Contacts must remain excluded from
+  bearer links; do not broaden their other exposure.
+- Confirm saved-location details/ratings/captions are hidden in web UI while
+  production notes, favorites, tags, and per-photo captions continue to work.
+- Verify old iOS-shaped create/edit requests and v1 response contracts.
+- Confirm `Location.details` and all existing schema columns remain intact,
+  including content written by old iOS clients.
+
+## 6. Deployment and rollback
+
+This plan does not authorize deployment. Before any shared or production
+migration: confirm the target, take and verify an independent backup, approve
+the rollout, deploy the additive migration before code requiring it, and
+execute the compatibility cutover above. This repository's visibility
+documentation warns that a push to `main` can trigger production migrations;
+verify the current deployment pipeline before pushing.
+
+If rollback is needed, disable the new UI and ensure no old writer runs while
+assessment data is authoritative. New fields have no legacy equivalent and
+must remain in the new table; preserve it and take a backup. Re-establish
+compatibility/maintenance mode and reconcile the four overlapping fields before
+allowing an older server to write. Do not drop the assessment table or silently
+lose new descriptions as a rollback shortcut.
+
+Final Note: all work should be on a new branch per commit, try to keep code batches smaller than normal. each commit should be a new branch.  When a phase is complete commit and push the branch, I will run the PR, CI/CD and test on device prior to next phase then we move forward. Testing is essential to prevent regression.
