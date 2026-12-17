@@ -233,22 +233,6 @@ export default function SharedLocationClient({
           </div>
         </div>
 
-        {location.details && (
-          <ShareSection title="Details">
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-              {location.details}
-            </p>
-          </ShareSection>
-        )}
-
-        {location.caption && (
-          <ShareSection title="Caption">
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-              {location.caption}
-            </p>
-          </ShareSection>
-        )}
-
         {location.productionNotes && (
           <ShareSection title="Production notes">
             <p className="whitespace-pre-wrap text-sm text-muted-foreground">

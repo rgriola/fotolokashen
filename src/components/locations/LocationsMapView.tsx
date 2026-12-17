@@ -42,8 +42,7 @@ export function LocationsMapView({ locations }: LocationsMapViewProps) {
       },
       title: location.name,
       location,
-      color:
-        location.userSave?.color || getColorForType(location.type || "OTHER"),
+      color: getColorForType(location.type || "OTHER"),
     }));
     setMarkers(markerData);
   }, [locations]);
@@ -219,22 +218,6 @@ export function LocationsMapView({ locations }: LocationsMapViewProps) {
                   </span>
                 </div>
               )}
-
-              {/* Personal Rating */}
-              {selectedMarker.location.userSave?.personalRating ? (
-                <div className="flex items-center gap-1 mb-2">
-                  <span className="text-warning">
-                    {"★".repeat(
-                      selectedMarker.location.userSave.personalRating,
-                    )}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {"★".repeat(
-                      5 - selectedMarker.location.userSave.personalRating,
-                    )}
-                  </span>
-                </div>
-              ) : null}
 
               {/* Coordinates */}
               <p className="text-xs text-muted-foreground mb-3">

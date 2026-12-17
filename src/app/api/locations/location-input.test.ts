@@ -8,7 +8,7 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     $transaction: vi.fn(),
     location: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
-    siteAssessment: { updateMany: vi.fn(), create: vi.fn() },
+    siteAssessment: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     userSave: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     photo: { findMany: vi.fn() },
   },
@@ -110,6 +110,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
     stored = {
       id: 1,
       createdBy: 1,
@@ -148,6 +149,7 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
     vi.mocked(prisma.userSave.update).mockResolvedValue({ id: 1 } as never);
     vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
     vi.mocked(prisma.siteAssessment.updateMany).mockResolvedValue({ count: 0 });
+    vi.mocked(prisma.siteAssessment.findUnique).mockResolvedValue(null);
   });
 
   it("persists every editable field, preserving false and zero", async () => {
@@ -194,7 +196,14 @@ describe.each(["POST", "PATCH"])("%s location fields", (method) => {
       parking: "Garage",
       siteAssessment: { parking: "Street" },
     });
+
     expect(response.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects assessment writes while the feature is disabled", async () => {
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+    expect((await send({ siteAssessment: { lighting: "Morning" } })).status).toBe(409);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

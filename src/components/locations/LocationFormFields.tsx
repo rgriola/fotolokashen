@@ -23,10 +23,18 @@ interface Props {
   tags: string[];
   onTagsChange: (tags: string[]) => void;
   coordinates: { lat: number; lng: number };
+  assessmentEnabled: boolean;
+  assessmentError?: boolean;
 }
 
 // Used inside each workflow's FormProvider; workflow-specific controls stay outside.
-export function LocationFormFields({ tags, onTagsChange, coordinates }: Props) {
+export function LocationFormFields({
+  tags,
+  onTagsChange,
+  coordinates,
+  assessmentEnabled,
+  assessmentError,
+}: Props) {
   const { user } = useAuth();
   const availableTypes = getAvailableTypes(
     user?.isAdmin === true ||
@@ -77,9 +85,6 @@ export function LocationFormFields({ tags, onTagsChange, coordinates }: Props) {
               form.setValue("type", value, {
                 shouldDirty: true,
                 shouldValidate: true,
-              });
-              form.setValue("color", TYPE_COLOR_MAP[value] || "", {
-                shouldDirty: true,
               });
             }}
           >
@@ -169,54 +174,73 @@ export function LocationFormFields({ tags, onTagsChange, coordinates }: Props) {
         onEnvironmentChange={(value) =>
           form.setValue("indoorOutdoor", value, { shouldDirty: true })
         }
-        detailsCount={values.details?.length || 0}
         errors={errors}
       />
+
+      <h3>Site Assessment</h3>
+      {assessmentError && (
+        <p role="alert" className="text-destructive">
+          Site assessment is unavailable. Reload to try again.
+        </p>
+      )}
+      {assessmentEnabled &&
+        (
+          [
+            ["lighting", "Lighting"],
+            ["power", "Power"],
+            ["facilities", "Facilities"],
+            ["camera", "Camera Department"],
+            ["lodging", "Lodging"],
+          ] as const
+        ).map(([name, label]) => {
+          const error = errors.siteAssessment?.[name];
+          return (
+            <div key={name} className="space-y-2">
+              <Label htmlFor={`site-${name}`}>{label}</Label>
+              <Textarea
+                id={`site-${name}`}
+                {...form.register(`siteAssessment.${name}`)}
+                maxLength={VALIDATION_CONFIG.location.notes.max}
+                rows={3}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? `site-${name}-error` : undefined}
+              />
+              {error && (
+                <p id={`site-${name}-error`} className="text-destructive">
+                  {error.message}
+                </p>
+              )}
+            </div>
+          );
+        })}
 
       {(
         [
           ["parking", "Parking", "Parking info"],
           ["entryPoint", "Entry Point", "Main entrance"],
           ["access", "Access", "How to access"],
+          ["operatingHours", "Operating Hours", "Hours of operation"],
         ] as const
       ).map(([name, label, placeholder]) => (
         <div key={name} className="space-y-2">
           <Label htmlFor={name}>{label}</Label>
-          <Input
+          <Textarea
             id={name}
             {...form.register(name)}
             placeholder={placeholder}
             aria-invalid={Boolean(errors[name])}
+            maxLength={
+              name === "operatingHours"
+                ? VALIDATION_CONFIG.location.operatingHours.max
+                : 200
+            }
+            rows={2}
           />
           {errors[name] && (
             <p className="text-sm text-destructive">{errors[name]?.message}</p>
           )}
         </div>
       ))}
-
-      <div className="space-y-2">
-        <Label htmlFor="personalRating">Rating</Label>
-        <Select
-          value={String(values.personalRating ?? 0)}
-          onValueChange={(value) =>
-            form.setValue("personalRating", Number(value), {
-              shouldDirty: true,
-            })
-          }
-        >
-          <SelectTrigger id="personalRating" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="0">No rating</SelectItem>
-            {[1, 2, 3, 4, 5].map((rating) => (
-              <SelectItem key={rating} value={String(rating)}>
-                {rating} {rating === 1 ? "star" : "stars"}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
     </div>
   );
 }

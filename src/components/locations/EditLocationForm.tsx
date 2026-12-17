@@ -19,7 +19,6 @@ import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { PhotoCarouselManager } from "@/components/ui/PhotoCarouselManager";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 import { UnsavedChangesBanner } from "@/components/locations/UnsavedChangesBanner";
-import { TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
 import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { Location, UserSave } from "@/types/location";
 import Image from "next/image";
@@ -29,10 +28,12 @@ import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import { deletePhotoRecord } from "@/lib/photo-delete-client";
 import {
   editLocationFormDefaults,
-  editLocationFormSchema,
+  editLocationFormSchemaFor,
+  siteAssessmentChanges,
   type EditLocationFormValues,
 } from "@/lib/location-form-fields";
 import { LocationFormFields } from "@/components/locations/LocationFormFields";
+import { useSiteAssessmentAvailability } from "@/hooks/useSiteAssessmentAvailability";
 
 interface EditLocationFormProps {
   locationId: number;
@@ -54,6 +55,8 @@ export function EditLocationForm({
   onPhotoUploadToggle,
 }: EditLocationFormProps) {
   const [tags, setTags] = useState<string[]>(userSave.tags || []);
+  const assessment = useSiteAssessmentAvailability();
+  const assessmentEnabled = assessment.data === true && location.siteAssessment !== undefined;
   const [photos, setPhotos] = useState<any[]>([]);
   const [photosToDelete, setPhotosToDelete] = useState<number[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
@@ -81,7 +84,7 @@ export function EditLocationForm({
   const finalizeInProgressRef = useRef(false);
 
   const form = useForm<EditLocationFormValues>({
-    resolver: zodResolver(editLocationFormSchema),
+    resolver: zodResolver(editLocationFormSchemaFor(location)),
     defaultValues: editLocationFormDefaults(locationId, location, userSave),
   });
   const busy = isPending || isUploadingPhotos || form.formState.isSubmitting;
@@ -89,7 +92,6 @@ export function EditLocationForm({
   // Watch form values using useWatch to avoid infinite loops
   const watchedName = useWatch({ control: form.control, name: "name" });
   const watchedType = useWatch({ control: form.control, name: "type" });
-  const watchedCaption = useWatch({ control: form.control, name: "caption" });
   const watchedProductionDate = useWatch({
     control: form.control,
     name: "productionDate",
@@ -97,10 +99,6 @@ export function EditLocationForm({
   const watchedProductionNotes = useWatch({
     control: form.control,
     name: "productionNotes",
-  });
-  const watchedPersonalRating = useWatch({
-    control: form.control,
-    name: "personalRating",
   });
   const watchedIndoorOutdoor = useWatch({
     control: form.control,
@@ -115,16 +113,15 @@ export function EditLocationForm({
   const watchedAdditionalFields = useWatch({
     control: form.control,
     name: [
-      "details",
       "operatingHours",
       "contactPerson",
       "contactPhone",
       "permitRequired",
       "permitCost",
       "restrictions",
-      "bestTimeOfDay",
     ],
   });
+  const watchedAssessment = useWatch({ control: form.control, name: "siteAssessment" });
 
   // Subscribe to formState to ensure reactivity
   const { isDirty, dirtyFields } = form.formState;
@@ -172,17 +169,11 @@ export function EditLocationForm({
     if (dirtyFields.type) {
       changedFields.push(`Type: ${watchedType}`);
     }
-    if (dirtyFields.caption) {
-      changedFields.push("Caption updated");
-    }
     if (dirtyFields.productionDate) {
       changedFields.push("Production date updated");
     }
     if (dirtyFields.productionNotes) {
       changedFields.push("Production notes updated");
-    }
-    if (dirtyFields.personalRating) {
-      changedFields.push(`Rating: ${watchedPersonalRating} stars`);
     }
     if (dirtyFields.parking) {
       changedFields.push("Parking info updated");
@@ -196,7 +187,6 @@ export function EditLocationForm({
     if (dirtyFields.indoorOutdoor) {
       changedFields.push(`Setting: ${watchedIndoorOutdoor}`);
     }
-    if (dirtyFields.details) changedFields.push("Location details updated");
     if (dirtyFields.operatingHours)
       changedFields.push("Operating hours updated");
     if (dirtyFields.contactPerson) changedFields.push("Contact person updated");
@@ -205,8 +195,9 @@ export function EditLocationForm({
       changedFields.push("Permit requirement updated");
     if (dirtyFields.permitCost) changedFields.push("Permit cost updated");
     if (dirtyFields.restrictions) changedFields.push("Restrictions updated");
-    if (dirtyFields.bestTimeOfDay)
-      changedFields.push("Best time of day updated");
+    for (const [field, changed] of Object.entries(dirtyFields.siteAssessment ?? {})) {
+      if (changed) changedFields.push(`${field[0].toUpperCase()}${field.slice(1)} updated`);
+    }
 
     // Check if tags changed (compare arrays) - independent of form dirty state
     const currentTags = JSON.stringify([...tags].sort());
@@ -250,15 +241,14 @@ export function EditLocationForm({
     dirtyFields,
     watchedName,
     watchedType,
-    watchedCaption,
     watchedProductionDate,
     watchedProductionNotes,
-    watchedPersonalRating,
     watchedParking,
     watchedEntryPoint,
     watchedAccess,
     watchedIndoorOutdoor,
     JSON.stringify(watchedAdditionalFields),
+    JSON.stringify(watchedAssessment),
     JSON.stringify(tags),
     JSON.stringify(userSave.tags || []),
     photosToDelete.length,
@@ -304,6 +294,10 @@ export function EditLocationForm({
   };
 
   const handleSubmit = async (data: EditLocationFormValues) => {
+    if (dirtyFields.siteAssessment && !assessmentEnabled) {
+      toast.error("Site assessment is unavailable. Reload before saving these changes.");
+      return;
+    }
     if (
       cachedPhotos.length > 0 &&
       photos.length - photosToDelete.length + cachedPhotos.length >
@@ -391,7 +385,6 @@ export function EditLocationForm({
         }
       }
 
-      const finalColor = data.color || TYPE_COLOR_MAP[data.type || ""] || "";
       const finalIndoorOutdoor = data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR;
 
       // Combine existing photos with newly uploaded photos
@@ -418,22 +411,20 @@ export function EditLocationForm({
         indoorOutdoor: finalIndoorOutdoor,
         productionDate: data.productionDate || null,
         productionNotes: data.productionNotes,
-        details: data.details,
-        operatingHours: data.operatingHours,
+        ...(dirtyFields.operatingHours && { operatingHours: data.operatingHours }),
         contactPerson: data.contactPerson,
         contactPhone: data.contactPhone,
         permitRequired: data.permitRequired,
         permitCost: data.permitCost,
         restrictions: data.restrictions,
-        bestTimeOfDay: data.bestTimeOfDay,
-        entryPoint: data.entryPoint,
-        parking: data.parking,
-        access: data.access,
-        caption: data.caption,
+        ...(dirtyFields.entryPoint && { entryPoint: data.entryPoint }),
+        ...(dirtyFields.parking && { parking: data.parking }),
+        ...(dirtyFields.access && { access: data.access }),
         tags,
         isFavorite: data.isFavorite,
-        personalRating: data.personalRating,
-        color: finalColor,
+        ...(assessmentEnabled && dirtyFields.siteAssessment
+          ? { siteAssessment: siteAssessmentChanges(data.siteAssessment, dirtyFields.siteAssessment) }
+          : {}),
         photos: remainingPhotos.length > 0 ? remainingPhotos : undefined,
       };
 
@@ -592,6 +583,8 @@ export function EditLocationForm({
             tags={tags}
             onTagsChange={setTags}
             coordinates={{ lat: location.lat, lng: location.lng }}
+            assessmentEnabled={assessmentEnabled}
+            assessmentError={assessment.isError || (assessment.data === true && location.siteAssessment === undefined)}
           />
 
           {/* Unsaved Changes Banner */}

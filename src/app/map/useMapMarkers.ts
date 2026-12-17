@@ -93,9 +93,7 @@ export function useMapMarkers({
           },
           isTemporary: false,
           userSave: userSave,
-          color:
-            userSave.color ||
-            getColorForType(userSave.location!.type || "OTHER"),
+          color: getColorForType(userSave.location!.type || "OTHER"),
           isPublic: false,
         }));
 

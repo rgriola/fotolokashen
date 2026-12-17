@@ -77,7 +77,6 @@ export function LocationDetailPanel({
   const [showPhotoCaption, setShowPhotoCaption] = useState(true);
 
   const typeColor =
-    location.userSave?.color ||
     (location.type
       ? TYPE_COLOR_MAP[location.type] || DEFAULT_MARKER_COLOR
       : DEFAULT_MARKER_COLOR);
@@ -507,6 +506,22 @@ export function LocationDetailPanel({
             </div>
           )}
 
+          {location.siteAssessment &&
+            ([
+              ["lighting", "Lighting"],
+              ["power", "Power"],
+              ["facilities", "Facilities"],
+              ["camera", "Camera Department"],
+              ["lodging", "Lodging"],
+            ] as const).map(([field, label]) => {
+              const value = location.siteAssessment?.[field];
+              return value ? (
+                <div key={field} className="space-y-2">
+                  <h3 className="font-semibold text-sm text-muted-foreground">{label}</h3>
+                  <p className="text-sm whitespace-pre-wrap">{value}</p>
+                </div>
+              ) : null;
+            })}
           {/* Entry Point */}
           {location.entryPoint && (
             <div className="space-y-2">

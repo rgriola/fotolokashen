@@ -12,7 +12,13 @@ vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: 1 } }),
 }));
 
-function Fixture() {
+function Fixture({
+  assessmentEnabled = true,
+  assessmentError = false,
+}: {
+  assessmentEnabled?: boolean;
+  assessmentError?: boolean;
+}) {
   const form = useForm<CreateLocationFormValues>({
     defaultValues: createLocationFormDefaults({
       name: "Studio",
@@ -30,6 +36,8 @@ function Fixture() {
       tags: ["studio"],
       onTagsChange: vi.fn(),
       coordinates: { lat: 0, lng: 0 },
+      assessmentEnabled,
+      assessmentError,
     }),
   };
   return createElement(FormProvider<CreateLocationFormValues>, providerProps);
@@ -46,23 +54,39 @@ describe("shared location form fields", () => {
       "Production Notes",
       "Tags",
       "Environment",
-      "Location Details",
       "Operating Hours",
       "Contact Person",
       "Contact Phone",
       "Permit Required",
       "Permit Cost",
       "Restrictions",
-      "Best Time of Day",
+      "Lighting",
+      "Power",
+      "Facilities",
+      "Camera Department",
+      "Lodging",
       "Parking",
       "Entry Point",
       "Access",
-      "Rating",
     ]) {
       expect(markup).toContain(label);
     }
     expect(markup).toContain("Test address");
     expect(markup).toContain("5/2000 characters");
     expect(markup).not.toContain("<form");
+    expect(markup).not.toContain("Location Details");
+    expect(markup).not.toContain(">Rating<");
+  });
+
+  it("hides private assessment inputs when unavailable and surfaces an error", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Fixture, {
+        assessmentEnabled: false,
+        assessmentError: true,
+      }),
+    );
+    expect(markup).not.toContain('id="site-lighting"');
+    expect(markup).toContain("Site assessment is unavailable");
+    expect(markup).toContain("Parking");
   });
 });

@@ -49,8 +49,6 @@ export function SavedLocationsPanel({
         return (a.location?.name || "").localeCompare(b.location?.name || "");
       case "name-desc":
         return (b.location?.name || "").localeCompare(a.location?.name || "");
-      case "rating":
-        return (b.personalRating || 0) - (a.personalRating || 0);
       default:
         return 0;
     }

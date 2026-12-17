@@ -89,6 +89,32 @@ export function locationAdditionalFieldDefaults(
   };
 }
 
+export const siteAssessmentFormSchema = z.object({
+  lighting: locationNotesSchema("Lighting"),
+  power: locationNotesSchema("Power"),
+  facilities: locationNotesSchema("Facilities"),
+  camera: locationNotesSchema("Camera"),
+  lodging: locationNotesSchema("Lodging"),
+});
+export type SiteAssessmentFormValues = z.infer<typeof siteAssessmentFormSchema>;
+
+export function siteAssessmentChanges(
+  values: SiteAssessmentFormValues,
+  dirty: Partial<Record<keyof SiteAssessmentFormValues, boolean>>,
+): SiteAssessmentFormValues {
+  const result: SiteAssessmentFormValues = {};
+  for (const field of [
+    "lighting",
+    "power",
+    "facilities",
+    "camera",
+    "lodging",
+  ] as const) {
+    if (dirty[field]) result[field] = values[field] ?? "";
+  }
+  return result;
+}
+
 // Shared editable values; identifiers and coordinates belong to each workflow.
 export const locationFormSchema = z.object({
   name: z
@@ -107,6 +133,7 @@ export const locationFormSchema = z.object({
   entryPoint: optionalText(200, "Entry point"),
   parking: optionalText(200, "Parking info"),
   access: optionalText(200, "Access info"),
+  siteAssessment: siteAssessmentFormSchema,
   isFavorite: z.boolean().optional(),
   personalRating: z.number().min(0).max(5).optional(),
   color: z.string().max(20).optional(),
@@ -123,10 +150,35 @@ export const createLocationFormSchema = locationFormSchema.extend({
   zipcode: z.string().max(20).optional(),
 });
 
-export const editLocationFormSchema = locationFormSchema.extend({
-  id: z.number(),
-  caption: z.string().max(200).optional(),
-});
+export const editLocationFormSchema = locationFormSchema
+  .omit({
+    details: true,
+    bestTimeOfDay: true,
+    personalRating: true,
+    color: true,
+  })
+  .extend({ id: z.number() });
+
+export function editLocationFormSchemaFor(location: Location) {
+  const legacyText = (max: number, label: string, original: string | null) =>
+    z
+      .string()
+      .refine((value) => value.length <= max || value === (original ?? ""), {
+        message: `${label} must be ${max} characters or less`,
+      })
+      .transform(sanitizeUserInput)
+      .optional();
+  return editLocationFormSchema.extend({
+    parking: legacyText(200, "Parking info", location.parking),
+    access: legacyText(200, "Access info", location.access),
+    entryPoint: legacyText(200, "Entry point", location.entryPoint),
+    operatingHours: legacyText(
+      VALIDATION_CONFIG.location.operatingHours.max,
+      "Operating hours",
+      location.operatingHours,
+    ),
+  });
+}
 
 export type LocationFormValues = z.infer<typeof locationFormSchema>;
 export type CreateLocationFormValues = z.infer<typeof createLocationFormSchema>;
@@ -148,6 +200,13 @@ export function locationFormDefaults(
     parking: location?.parking ?? "",
     entryPoint: location?.entryPoint ?? "",
     access: location?.access ?? "",
+    siteAssessment: {
+      lighting: location?.siteAssessment?.lighting ?? "",
+      power: location?.siteAssessment?.power ?? "",
+      facilities: location?.siteAssessment?.facilities ?? "",
+      camera: location?.siteAssessment?.camera ?? "",
+      lodging: location?.siteAssessment?.lodging ?? "",
+    },
     isFavorite: userSave?.isFavorite ?? false,
     personalRating: userSave?.personalRating ?? 0,
     color: userSave?.color ?? TYPE_COLOR_MAP[location?.type ?? ""] ?? "",
@@ -179,6 +238,5 @@ export function editLocationFormDefaults(
   return {
     ...locationFormDefaults(location, userSave),
     id,
-    caption: userSave.caption ?? "",
   };
 }

@@ -6,7 +6,7 @@ import {
   rateLimitRetryMessage,
 } from "@/lib/photo-upload-client";
 import type { UploadedPhotoData } from "@/types/photo-cache";
-import type { LocationAdditionalFields } from "@/lib/location-form-fields";
+import type { LocationAdditionalFields, SiteAssessmentFormValues } from "@/lib/location-form-fields";
 
 interface SaveLocationData extends LocationAdditionalFields {
   placeId: string;
@@ -32,6 +32,7 @@ interface SaveLocationData extends LocationAdditionalFields {
   personalRating?: number;
   color?: string;
   photos?: UploadedPhotoData[];
+  siteAssessment?: SiteAssessmentFormValues;
 }
 
 export async function saveLocationRequest(data: SaveLocationData) {

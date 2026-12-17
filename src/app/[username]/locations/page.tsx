@@ -188,11 +188,6 @@ export default async function UserLocationsPage({
                         <h3 className="font-semibold text-lg mb-1 line-clamp-1">
                           {save.location.name}
                         </h3>
-                        {save.caption && (
-                          <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
-                            {save.caption}
-                          </p>
-                        )}
                         {save.location.address && (
                           <p className="text-xs text-muted-foreground line-clamp-1">
                             {save.location.address}
