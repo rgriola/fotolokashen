@@ -17,6 +17,7 @@ import {
   siteAssessmentInputSchema,
 } from "@/lib/location-input";
 import { writeSiteAssessment } from "@/lib/site-assessment-write";
+import { locationWriteMaintenanceResponse } from "@/lib/location-write-maintenance";
 import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { isLocationVisibility } from "@/lib/location-visibility";
@@ -134,6 +135,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const maintenance = locationWriteMaintenanceResponse();
+  if (maintenance) return maintenance;
+
   try {
     const authResult = await requireAuth(request);
 
