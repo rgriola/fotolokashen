@@ -1,14 +1,259 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 10:32 AM EST
+**Last updated:** December 17, 2026, 1:45 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
-Physical-device testing was reported passed by the user. Read-only preview
-preflight identified rollout blockers; environment isolation, writer cutover,
+Physical-device testing was reported passed by the user. Preview and
+Production are intentionally shared; writer cutover, backup verification,
 and deployment-specific scanner/runtime verification remain unresolved.
 
+### Shared-target backup and restore plan
+
+The user chose to retain a shared Preview/Production database and production
+photo storage. This section does not authorize creating a test environment,
+restoring data, reconciliation, or activation.
+
+**Local backup (December 17, 2026, 12:37 PM EST):** at the user's request,
+created `neondb-backup-20261217-1203.dump` in the project root from
+`merkel-vision-purple` main, `neondb`. The archive can be read by
+`pg_restore`, but has not been restored into a database; dump warnings were
+not retained. It is locally excluded from Git and excluded from Vercel CLI
+uploads by `.vercelignore`. It does not contain ImageKit images.
+
+**Restore test (December 17, 2026, 1:02 PM EST):** a fresh custom-format
+archive, `neondb-backup-20261217-1300.dump`, was created in the project root
+from the confirmed Neon main database with PostgreSQL 18.6 tools. `pg_dump`
+reported no warnings. Its SHA-256 is
+`ce9fb1e502841953d3b713b2ce5985148d3c716994d02bad8fce76a1f316611a`;
+the file is mode `600` and excluded from Git and Vercel CLI uploads.
+A baseline was captured from the same exported read-only snapshot as the dump.
+
+A direct restore into an isolated PostgreSQL 18.6 server stopped on an
+internal `pg_attver` column option emitted by the older dump tool. A
+diagnostic restore of a generated SQL script, omitting 39 `pg_attver`
+assignments, matched the baseline's public table inventory and counts for
+users (18), locations (69), user saves (67), photos (330), assessments (1),
+and migrations (9), as well as overlap counts (33 missing, zero mismatched).
+This diagnostic excluded owners and grants, and did not verify migration
+details, constraints, extensions, or representative application queries.
+The isolated server was stopped and its temporary data removed. The original
+archive was not modified.
+
+**New restore test (December 17, 2026, 1:14 PM EST):** PostgreSQL 18.7
+tools created `neondb-backup-20261217-1308.dump` from the confirmed main
+database, running PostgreSQL 17.12. This archive does not contain the
+problematic `pg_attver` assignments. It is mode `600`, excluded from Git
+and Vercel CLI uploads, and its SHA-256 is
+`9e9f52ada49c4a7ca6ad1a7f1121d26cf8165fc1f4902b9b5453bcd0a064613b`.
+The dump and final direct restore reported no warnings.
+
+The unmodified archive was restored with PostgreSQL 18.7 into an isolated
+local server over a private Unix socket, with no TCP listener. Compared with
+the same-snapshot source baseline, all 41 non-system table names and row
+counts matched, as did public logical columns, constraints and indexes,
+extension names and versions, migration records, and overlap counts
+(33 missing, zero mismatched). A representative user/location join succeeded.
+The comparison accounts for PostgreSQL 18's separate not-null constraint
+catalog entries and excludes physical positions of dropped columns. The
+temporary database was removed after testing; the existing shared PostgreSQL
+service was not changed.
+
+That test used `--no-owner --no-acl`. The subsequent test below addresses
+ownership and privileges separately.
+
+**Roles and privileges test (December 17, 2026, 1:27 PM EST):** exported
+the current source roles with `pg_dumpall --roles-only --no-role-passwords`
+to `neondb-roles-20261217-1319.sql` in the project root. The mode-`600`
+export is excluded from Git and Vercel CLI uploads; its SHA-256 is
+`2348defe85a9aebc5fc73e8a2a3639b509b6d57dcfe18c53539fc40e8930f6d6`.
+It does not contain role passwords. The role export and privilege baseline
+were captured after, not in the same snapshot as, the 1:08 PM database dump.
+
+An unmodified role replay failed on both local PostgreSQL 18.6 and 17.12:
+the managed grantor `cloud_admin` lacked the explicit administrator option
+required by the local server. In a separate local test, nine additional
+temporary grantor memberships allowed the role export to replay. Restoring
+the unmodified database archive with `pg_restore --create`, ownership and
+ACLs then succeeded without diagnostics. Database ownership and ACL, schema
+and relation ownership and ACLs, column ACLs, default privileges, routine
+ownership and ACLs, role attributes, and all original memberships matched the
+later source baseline. The target additionally contained the nine bootstrap
+memberships. Only one could be revoked without cascading; the other eight
+remained blocked. The local test database and temporary privileges were
+removed.
+
+A further isolated PostgreSQL 17.12 test initialized the local cluster with
+`cloud_admin` as its bootstrap superuser. The role export was replayed after
+omitting only its duplicate `CREATE ROLE cloud_admin` statement; the original
+export was not modified. The unmodified database archive then restored with
+`--create`, ownership and ACLs without diagnostics. Role attributes,
+memberships and grantors, database/schema/object ownership and ACLs, and
+the database data and schema baseline matched, with no extra memberships.
+The test database and isolated server were removed. This is a local test
+procedure, not an instruction to create or alter managed Neon roles.
+
+Role credentials, ImageKit media and deployed configuration are not in
+these files. The archive and role export were captured at different times,
+and are local, access-restricted copies rather than a separately verified
+encrypted backup. Full application recovery remains unverified.
+Reconciliation and activation remain on hold pending recovery decisions and
+the other rollout gates.
+
+**Read-only rollout recheck (December 17, 2026, 1:39 PM EST):**
+
+- `fotolokashen.com` serves ready production deployment
+  `dpl_HXRM76nyxnmysjLSjSTpGtjhNMBE`, source `daa1c53`. The bridge
+  (`abdadac`) is included, but the Maps (`b72f88d`) and live scanner
+  (`273ed6d`) follow-ups are not. `merkelvision.com` serves ready preview
+  deployment `dpl_BzaGpyUGVTFwWUqc5F1S9Nri4f27`, source `3838bc0`, which
+  includes all three. Deployed scanner behavior and the runtime flag remain
+  unverified.
+- Vercel reports `production` as the project's production branch, but its
+  current head `00c66cc` predates the bridge; GitHub's comparison reports it
+  396 commits behind `abdadac`. The live production deployment instead came
+  from `main`. A future deployment from that stale configured branch could
+  reintroduce an incompatible writer. Agree on a branch/deployment strategy
+  before changing settings, deploying or reconciling.
+- The GitHub migration workflow triggers on `main`, not Vercel's configured
+  production branch. Its latest run succeeded at `38cd506` and reported no
+  pending migrations, but the workflow secret's database target is still
+  unverified.
+- A read-only check of the confirmed Neon main database found 69 locations,
+  one assessment, 33 missing assessments and zero mismatches. All nine
+  migration names and checksums match the local migration files, with no
+  unresolved migration failures. These counts are point-in-time observations;
+  neither they nor the active deployment prove all older writers are drained.
+- The inspected application create/edit routes use the bridge; other examined
+  location updates only change media-deletion or group state. This limited
+  source inspection does not rule out other deployments, clients, scripts,
+  jobs or direct database writers.
+
+**Release and test-resource decision (December 17, 2026, 1:45 PM EST):**
+The user wants `main` as the source for both production and preview, and
+does not want to create separate ImageKit resources now. The shared database
+and ImageKit storage therefore remain real production resources: preview
+writes and uploads are not isolated.
+
+Vercel still lists `production` as the production branch. Its project domain
+settings associate `merkelvision.com` with `main`, while `fotolokashen.com`
+has no branch-specific association. Before changing the production branch
+to `main`, review how the preview domain and future preview deployments
+will be assigned, as well as deployment and migration ordering. The effect
+of that change on the existing preview-domain assignment has not been
+verified. Do not change settings or deploy without separate approval.
+
+**Future testing resources:** When the user is ready, plan isolated preview
+database and ImageKit storage resources, including separate credentials and
+verification that test writes and uploads cannot affect production. Do not
+create them as part of this rollout.
+
+#### Current evidence and boundaries
+
+- The user confirmed Neon project `merkel-vision-purple`
+  (`sweet-rice-75910400`), branch `main` (`br-restless-lake-a4ye1qic`), as
+  the shared Preview/Production target. Read-only checks inspected database
+  `neondb`. This is a user-confirmed deployment mapping, not a
+  credential-level comparison of the deployed URLs.
+- Prior read-only checks found the Site Assessment migration
+  completed, nine recorded migrations, 69 locations, one assessment, 33
+  locations with legacy overlap data but no assessment, and zero mismatched
+  assessments. These are point-in-time observations; repeat under the
+  approved maintenance window before acting.
+- The production web deployment observed after the earlier preflight used
+  `daa1c53` (PR #25), which includes the
+  compatibility bridge. It predates the Maps and scanner follow-ups. This
+  observation supersedes the older production deployment in the historical
+  preflight below, but does not prove that every writer has been drained.
+- The database archive passed the data, schema, ownership and ACL tests above;
+  role definitions were tested from a later export without passwords. No
+  complete application recovery test has been established.
+  Neon listed no snapshots during the later read-only check; this does not
+  establish whether an independent backup exists. Check current history limits
+  and restore points when planning execution. PITR, a same-project snapshot,
+  or an expiring Neon branch is not an independent backup.
+- Preview and Production are intentionally shared for this rollout. Do not
+  test writes or uploads as if they were isolated. A database backup does not
+  include ImageKit files, Vercel settings, other services, or PostgreSQL
+  cluster-wide roles; identify and protect separately any of those needed
+  for full application recovery.
+
+#### Proposed execution, requiring separate approval
+
+1. **Agree on recovery requirements.** Name an operator and approver, choose
+   an encrypted backup location outside the Neon project and repository,
+   access restrictions, retention and deletion date, acceptable data-loss
+   window, and an isolated restore target. Confirm its owner, cost, available
+   capacity, network isolation, and access controls before provisioning.
+   The requested local dump is a first copy, not a substitute for a verified
+   independent backup and restore test before reconciliation.
+   No credentials, connection strings, dump contents, or public download
+   links belong in this document, CI output, chat, or source control. The
+   archive contains sensitive application data; do not commit or log it.
+2. **Prepare the maintenance window.** Verify the current deployed code and
+   all web, mobile, scheduled-job, and other writers. Pause both Preview and
+   Production writes and drain in-flight requests. Verify target identities
+   by non-secret project, branch, and database identifiers before connecting.
+   Keep writes paused through capture and baseline measurements, so the
+   baseline and dump describe the same stable state. If writes cannot be
+   reliably paused, stop and agree on a consistent-snapshot method instead.
+3. **Capture an independent archive.** With explicit approval, use a direct
+   non-pooled connection to the confirmed source and `pg_dump` custom format
+   for the complete `neondb`, including schema and data. The available local
+   `pg_dump`/`pg_restore` are version 18.6; verify the source and restore
+   server versions and client compatibility at execution. Capture exit
+   status and warnings; verify archive integrity/readability and encrypted
+   storage. Record the
+   non-secret backup reference, timestamp, source identifiers, tool versions,
+   checksum, and operator. Do not claim that dump readability alone proves a
+   restore. Independently document roles, grants, extensions, managed schemas,
+   and external media/settings needed for recovery; do not silently omit
+   objects or privileges to make a test pass.
+4. **Capture a safe baseline and resume writes.** While writers remain paused,
+   record migration names/status and aggregate counts for all application
+   tables using a consistent read-only snapshot, plus the two overlap issue
+   counts below. Keep sensitive contents out of logs. Record any intentionally
+   excluded managed objects and why; unresolved exclusions block a complete
+   recovery claim. Resume writes only after the archive and baseline are
+   safely recorded. Do not assume the previous 33/0 counts are current.
+5. **Restore and verify in isolation.** Only after separate target and cost
+   approval, restore the archive into a new empty isolated PostgreSQL target,
+   never into `main`, the shared Preview database, or an existing branch.
+   Ensure no deployed app, cron job, or external side effect can reach it.
+   Use compatible tooling and stop on the first restore error; avoid
+   destructive `--clean` or `--create` against a shared database. Compare
+   archive inventory, application schema/constraints/extensions, migration
+   history, and per-table counts with the captured baseline, including the
+   Site Assessment overlap counts. Test representative safe read-only app
+   queries. Investigate every warning, privilege, role, or managed-schema
+   incompatibility; a partial restore is not a pass. Record the target
+   identifier, test time, results, unresolved items, and operator. Retain the
+   test target and backup for the approved period; cleanup requires approval.
+6. **Keep recovery and cutover decisions separate.** Agree on how to restore
+   data and application connectivity if needed, including handling writes and
+   ImageKit changes made after the backup. A database-wide restore can discard
+   later work; pause writers and preserve the current state before any
+   separately approved recovery. Never overwrite Production during a test.
+   Before reconciliation, verify that the tested backup is within the agreed
+   data-loss window and remains suitable; if not, capture and test a fresh
+   backup. Recheck all deployment, writer, scanner, privacy, and count gates
+   below. Reconciliation and feature activation each still require explicit
+   approval.
+
+Neon's [backup and restore guide](https://neon.com/docs/guides/backup-restore)
+describes same-provider snapshots and time-limited recovery; its
+[dump/restore guide](https://neon.com/docs/guides/neon-twin-full-pg-dump-restore)
+documents direct connections and custom archives. PostgreSQL's
+[`pg_dump`](https://www.postgresql.org/docs/17/app-pgdump.html) describes its
+single-database scope, and [`pg_restore`](https://www.postgresql.org/docs/17/app-pgrestore.html)
+documents stopping on errors. These references are guidance, not authorization
+to run their example commands.
+
 ### Read-only preview rollout preflight
+
+The following section records the earlier preflight as observed at that time;
+the shared-target decisions and newer production deployment above supersede
+its proposed isolation and older deployment assumptions.
 
 **Decision: HOLD reconciliation and activation.** The user selected
 `https://merkelvision.com/` as preview and `https://fotolokashen.com/` as
@@ -580,8 +825,9 @@ the feature flag.
    reload/edit/clear/discard of all nine descriptions, photo uploads/captions,
    and absent-assessment defaults. Record the deployment, flag state, and
    isolation scope covered by the user-reported physical-mobile-browser pass
-   above; complete any uncovered target checks using an isolated test database
-   and approved Maps/upload configuration. Verify a
+   above; plan any uncovered checks for the intentionally shared target with
+   explicit approval, or use a separately approved isolated test environment.
+   Verify a
    successful malware scan and repeat Maps/geocoding smoke checks on the target
    deployment. The local loader/geocoding fix is recorded above; do not treat
    fail-open uploads or coordinate fallback as evidence those services passed.
