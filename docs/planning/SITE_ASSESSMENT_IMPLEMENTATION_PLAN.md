@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 5:22 PM EST
+**Last updated:** December 18, 2026, 5:29 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -153,14 +153,30 @@ The email-development warning came from deliberately synthetic local build
 settings; it is not evidence about deployed email configuration. No shared
 database, deployed environment or feature flag was changed.
 
+**Completed-prefetch revocation check (December 18, 2026, 5:29 PM EST):**
+A separate headless Chrome session tested the production-mode app against a
+fresh disposable loopback PostgreSQL database with synthetic data. The
+creator's public profile caused two Next.js assessment-route prefetches to
+complete with HTTP 200; neither response contained the assessment value.
+After the creator's save was changed to private, clicking the existing link
+issued a fresh RSC request and rendered the 404 page without the assessment.
+The RSC navigation response itself had HTTP 200; the 404 is the rendered
+result, not that response's status. Restoring public visibility returned the
+assessment on a fresh direct request.
+
+This verifies the current default profile-link prefetch flow locally; it
+does not establish behavior for forced full prefetches, browser history or
+previously displayed content, CDN caches, or deployments. No app code,
+shared database, deployed environment or feature flag was changed.
+
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
 Previously issued bearer links intentionally retain their limited previews;
 ImageKit's unsigned access and previously issued URLs are separate exposure
 and rollout concerns. iOS wording and behavior must be updated and tested
 before changing the policy. The new separate public assessment page still
-requires deployed/browser verification and successful-prefetch cache testing.
-Mixed-version follow compatibility and cache invalidation also remain open.
+requires deployed/browser and broader cache verification. Mixed-version
+follow compatibility and cache invalidation also remain open.
 
 **Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
 `FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**
