@@ -9,6 +9,7 @@ import {
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
 
 interface RouteParams {
@@ -60,13 +61,16 @@ export const GET = withAuth(
     }
 
     const access = await locationReadAccess(group.locations, user);
+    const locations = approvedFollowerLocationAccessEnabled()
+      ? group.locations.filter((location) => access.assessmentIds.has(location.id))
+      : group.locations;
     const response = apiResponse({
       group: {
         ...group,
-        locations: group.locations.map((location) =>
+        locations: locations.map((location) =>
           redactLocationContacts(location, access.contactIds.has(location.id)),
         ),
-        locationCount: group._count.locations,
+        locationCount: locations.length,
         _count: undefined,
       },
     });

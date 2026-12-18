@@ -32,6 +32,9 @@ describe.skipIf(!databaseUrl)(
     let getProfileLocations: typeof import("@/app/api/v1/users/[username]/locations/route").GET;
     let getFriendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
     let getLocationPhotos: typeof import("@/app/api/locations/[id]/photos/route").GET;
+    let requestFollow: typeof import("@/app/api/v1/users/[username]/follow/route").POST;
+    let resolveFollowRequest: typeof import("@/app/api/v1/users/me/follow-requests/[id]/route").PATCH;
+    let removeFollower: typeof import("@/app/api/v1/users/me/followers/[username]/route").DELETE;
     let updateVisibility: typeof import("@/app/api/v1/locations/[id]/visibility/route").PATCH;
     let updateProfile: typeof import("@/app/api/v1/users/me/route").PATCH;
     let createShare: typeof import("@/app/api/locations/[id]/share/route").POST;
@@ -144,6 +147,8 @@ describe.skipIf(!databaseUrl)(
       }
 
       process.env.JWT_SECRET = testSecret;
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
       vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "phase4-test-only-key");
       vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "phase4-test-public-key");
       db = new PrismaClient({ datasourceUrl: databaseUrl });
@@ -170,6 +175,12 @@ describe.skipIf(!databaseUrl)(
         await import("@/app/api/v1/locations/friends/route"));
       ({ GET: getLocationPhotos } =
         await import("@/app/api/locations/[id]/photos/route"));
+      ({ POST: requestFollow } =
+        await import("@/app/api/v1/users/[username]/follow/route"));
+      ({ PATCH: resolveFollowRequest } =
+        await import("@/app/api/v1/users/me/follow-requests/[id]/route"));
+      ({ DELETE: removeFollower } =
+        await import("@/app/api/v1/users/me/followers/[username]/route"));
       ({ PATCH: updateVisibility } =
         await import("@/app/api/v1/locations/[id]/visibility/route"));
       ({ PATCH: updateProfile } = await import("@/app/api/v1/users/me/route"));
@@ -314,6 +325,102 @@ describe.skipIf(!databaseUrl)(
             "private, no-store",
           );
         }
+      }
+    });
+
+    it("applies approved-follower access to profile, friends, search, photos and shares", async () => {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      const { createShareToken, hashShareToken } = await import("@/lib/share-links");
+      const creatorSave = await db.userSave.findUniqueOrThrow({
+        where: { userId_locationId: { userId: owner.id, locationId: followingLocation.id } },
+      });
+      const token = createShareToken();
+      await db.shareLink.create({
+        data: {
+          tokenHash: hashShareToken(token),
+          userSaveId: creatorSave.id,
+          createdById: owner.id,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await db.siteAssessment.create({
+        data: { locationId: followingLocation.id, lighting: "Follower lighting" },
+      });
+
+      const assertAccess = async (sessionToken: string, userId: number, allowed: boolean) => {
+        const profile = await (await profileLocations(sessionToken)).json();
+        const names = profile.locations.map((save: { location: { name: string } }) => save.location.name);
+        expect(names.includes(followingLocation.name)).toBe(allowed);
+        const friends = await (
+          await getFriendsLocations(request("/api/v1/locations/friends", sessionToken))
+        ).json();
+        expect(friends.locations.some((location: { id: number }) => location.id === followingLocation.id)).toBe(allowed);
+        expect((await searchByLocation(followingLocation.id, userId)).some((user) => user.id === owner.id)).toBe(allowed);
+        const photos = await getLocationPhotos(
+          request(`/api/locations/${followingLocation.id}/photos`, sessionToken),
+          { params: Promise.resolve({ id: String(followingLocation.id) }) },
+        );
+        expect(photos.status).toBe(allowed ? 200 : 404);
+        const response = await resolveShare(request(`/api/share/${token}`, sessionToken), {
+          params: Promise.resolve({ token }),
+        });
+        expect(response.status).toBe(200);
+        const { share } = await response.json();
+        expect(share.view).toBe(allowed ? "full" : "preview");
+        if (allowed) {
+          expect(share.siteAssessment.lighting).toBe("Follower lighting");
+          expect(share.contactPerson).toBe("Private Contact");
+        } else {
+          expect(share).not.toHaveProperty("siteAssessment");
+          expect(share).not.toHaveProperty("contactPerson");
+        }
+      };
+
+      try {
+        await db.userFollow.deleteMany({
+          where: { followerId: reverseViewer.id, followingId: owner.id },
+        });
+        const followResponse = await requestFollow(
+          request(`/api/v1/users/${owner.username}/follow`, reverseViewerToken, { method: "POST" }),
+          { params: Promise.resolve({ username: owner.username }) },
+        );
+        expect(followResponse.status).toBe(201);
+        const pending = await db.followRequest.findUniqueOrThrow({
+          where: { requesterId_recipientId: { requesterId: reverseViewer.id, recipientId: owner.id } },
+        });
+        await assertAccess(reverseViewerToken, reverseViewer.id, false);
+        await assertAccess(viewerToken, viewer.id, false);
+        const approvalResponse = await resolveFollowRequest(
+          request(`/api/v1/users/me/follow-requests/${pending.id}`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "approve" }),
+          }),
+          { params: Promise.resolve({ id: String(pending.id) }) },
+        );
+        expect(approvalResponse.status).toBe(200);
+        await assertAccess(reverseViewerToken, reverseViewer.id, true);
+        const removalResponse = await removeFollower(
+          request(`/api/v1/users/me/followers/${reverseViewer.username}`, ownerToken, { method: "DELETE" }),
+          { params: Promise.resolve({ username: reverseViewer.username }) },
+        );
+        expect(removalResponse.status).toBe(200);
+        await assertAccess(reverseViewerToken, reverseViewer.id, false);
+      } finally {
+        await db.followRequest.deleteMany({
+          where: { requesterId: reverseViewer.id, recipientId: owner.id },
+        });
+        await db.userFollow.upsert({
+          where: { followerId_followingId: { followerId: reverseViewer.id, followingId: owner.id } },
+          create: { followerId: reverseViewer.id, followingId: owner.id },
+          update: {},
+        });
+        await db.siteAssessment.deleteMany({ where: { locationId: followingLocation.id } });
+        vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+        vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+        vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
       }
     });
 

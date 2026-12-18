@@ -7,6 +7,10 @@ export const LOCATION_VISIBILITIES = [
 ] as const;
 export type LocationVisibility = (typeof LOCATION_VISIBILITIES)[number];
 
+export function approvedFollowerLocationAccessEnabled(): boolean {
+  return process.env.FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS === "true";
+}
+
 export function isLocationVisibility(
   value: unknown,
 ): value is LocationVisibility {
@@ -54,7 +58,7 @@ export function getShareVisibilityWarning(
 }
 
 /**
- * "following" is visible to users followed by the owner of the save.
+ * The "following" direction changes only when the new policy is enabled.
  */
 export function visibleLocationSaves(
   viewerId: number | null,
@@ -67,7 +71,9 @@ export function visibleLocationSaves(
       { userId: viewerId },
       {
         visibility: "following",
-        user: { following: { some: { followingId: viewerId } } },
+        user: approvedFollowerLocationAccessEnabled()
+          ? { followers: { some: { followerId: viewerId } } }
+          : { following: { some: { followingId: viewerId } } },
       },
     ],
   };

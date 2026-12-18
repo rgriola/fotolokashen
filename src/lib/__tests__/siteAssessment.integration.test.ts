@@ -20,10 +20,12 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let friendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
   let publicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
   let getLocationGroup: typeof import("@/app/api/location-groups/[id]/route").GET;
+  let listLocationGroups: typeof import("@/app/api/location-groups/route").GET;
   let shareLinks: typeof import("@/lib/share-links");
 
   beforeAll(async () => {
     vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+    vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
     const url = new URL(databaseUrl!);
     if (
       url.hostname !== "127.0.0.1" ||
@@ -90,6 +92,8 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       await import("@/app/api/v1/locations/public/route"));
     ({ GET: getLocationGroup } =
       await import("@/app/api/location-groups/[id]/route"));
+    ({ GET: listLocationGroups } =
+      await import("@/app/api/location-groups/route"));
     shareLinks = await import("@/lib/share-links");
   });
 
@@ -168,6 +172,135 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     } finally {
       await db.user.deleteMany({
         where: { id: { in: [requester.id, recipient.id] } },
+      });
+    }
+  });
+
+  it("prepares approved-follower assessment and contact access without changing the legacy policy", async () => {
+    const owner = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+
+    try {
+      const makeLocation = (name: string) =>
+        db.location.create({
+          data: {
+            name,
+            placeId: randomUUID(),
+            lat: 1,
+            lng: 2,
+            createdBy: owner.id,
+          },
+        });
+      const [publicLocation, friendsLocation, privateLocation, missingSave] =
+        await Promise.all([
+          makeLocation("Policy public"),
+          makeLocation("Policy followers"),
+          makeLocation("Policy private"),
+          makeLocation("Policy missing save"),
+        ]);
+      await db.userSave.createMany({
+        data: [
+          {
+            userId: owner.id,
+            locationId: publicLocation.id,
+            visibility: "public",
+          },
+          {
+            userId: owner.id,
+            locationId: friendsLocation.id,
+            visibility: "following",
+          },
+          {
+            userId: owner.id,
+            locationId: privateLocation.id,
+            visibility: "private",
+          },
+          {
+            userId: viewer.id,
+            locationId: privateLocation.id,
+            visibility: "public",
+          },
+          {
+            userId: viewer.id,
+            locationId: missingSave.id,
+            visibility: "public",
+          },
+        ],
+      });
+      const locations = [
+        publicLocation,
+        friendsLocation,
+        privateLocation,
+        missingSave,
+      ];
+      const { locationReadAccess } = await import("@/lib/location-read-access");
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+      const actor = { id: viewer.id, isAdmin: false };
+      const assertAccess = async (
+        assessments: number[],
+        contacts: number[],
+      ) => {
+        const access = await locationReadAccess(locations, actor);
+        expect([...access.assessmentIds].sort()).toEqual(
+          [...assessments].sort(),
+        );
+        expect([...access.contactIds].sort()).toEqual([...contacts].sort());
+      };
+
+      await db.followRequest.create({
+        data: { requesterId: viewer.id, recipientId: owner.id },
+      });
+      await assertAccess([publicLocation.id], []);
+      await db.userFollow.create({
+        data: { followerId: owner.id, followingId: viewer.id },
+      });
+      await assertAccess([publicLocation.id], []);
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      const legacy = await locationReadAccess(locations, actor);
+      expect(legacy.assessmentIds.has(friendsLocation.id)).toBe(true);
+      expect(legacy.contactIds.has(publicLocation.id)).toBe(true);
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+
+      await db.followRequest.deleteMany({
+        where: { requesterId: viewer.id, recipientId: owner.id },
+      });
+      await db.userFollow.create({
+        data: { followerId: viewer.id, followingId: owner.id },
+      });
+      await assertAccess(
+        [publicLocation.id, friendsLocation.id],
+        [publicLocation.id, friendsLocation.id],
+      );
+      await db.userFollow.deleteMany({
+        where: { followerId: viewer.id, followingId: owner.id },
+      });
+      await assertAccess([publicLocation.id], []);
+
+      const allIds = locations.map((location) => location.id).sort();
+      for (const privileged of [
+        { id: owner.id, isAdmin: false },
+        { id: viewer.id, isAdmin: true },
+      ]) {
+        const access = await locationReadAccess(locations, privileged);
+        expect([...access.assessmentIds].sort()).toEqual(allIds);
+        expect([...access.contactIds].sort()).toEqual(allIds);
+      }
+    } finally {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      await db.user.deleteMany({
+        where: { id: { in: [owner.id, viewer.id] } },
       });
     }
   });
@@ -925,6 +1058,257 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     await db.userFollow.deleteMany({
       where: { followerId: userId!, followingId: viewerId! },
     });
+  });
+
+  it("uses approved followers for saved-location assessments and contacts when enabled", async () => {
+    const owner = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+    vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+    actorId = viewer.id;
+    try {
+      const group = await db.locationGroup.create({
+        data: { name: "Approved policy group", createdBy: viewer.id },
+      });
+      const location = await db.location.create({
+        data: {
+          name: "Approved policy location",
+          placeId: randomUUID(),
+          lat: 1,
+          lng: 2,
+          createdBy: owner.id,
+          groupId: group.id,
+          contactPerson: "Location manager",
+          contactPhone: "555-0100",
+          siteAssessment: { create: { lighting: "Follower lighting" } },
+          savedBy: {
+            create: [
+              { userId: owner.id, visibility: "following" },
+              { userId: viewer.id, visibility: "public" },
+            ],
+          },
+        },
+        include: { savedBy: true },
+      });
+      const viewerSave = location.savedBy.find((save) => save.userId === viewer.id)!;
+      const creatorSave = location.savedBy.find((save) => save.userId === owner.id)!;
+      const assertRead = async (assessment: boolean, contacts: boolean) => {
+        const detailResponse = await getLocation(
+          new NextRequest(`https://example.test/api/locations/${viewerSave.id}`),
+          { params: Promise.resolve({ id: String(viewerSave.id) }) },
+        );
+        const listResponse = await listLocations(
+          new NextRequest("https://example.test/api/locations"),
+          { params: Promise.resolve({}) },
+        );
+        const groupResponse = await getLocationGroup(
+          new NextRequest(`https://example.test/api/location-groups/${group.id}`),
+          { params: Promise.resolve({ id: String(group.id) }) },
+        );
+        const groupsResponse = await listLocationGroups(
+          new NextRequest("https://example.test/api/location-groups"),
+          { params: Promise.resolve({}) },
+        );
+        expect(detailResponse.status).toBe(assessment ? 200 : 404);
+        expect(listResponse.status).toBe(200);
+        expect(groupResponse.status).toBe(200);
+        expect(groupsResponse.status).toBe(200);
+        const listedSave = (await listResponse.json()).locations.find(
+          (save: { id: number }) => save.id === viewerSave.id,
+        );
+        const groupBody = (await groupResponse.json()).group;
+        const grouped = groupBody.locations.find(
+          (item: { id: number }) => item.id === location.id,
+        );
+        const groups = (await groupsResponse.json()).groups;
+        const groupSummary = groups.find((item: { id: number }) => item.id === group.id);
+        expect(groupBody.locationCount).toBe(assessment ? 1 : 0);
+        expect(groupSummary.locationCount).toBe(assessment ? 1 : 0);
+        expect(groupSummary.locations.some((item: { id: number }) => item.id === location.id)).toBe(assessment);
+        if (!assessment) {
+          expect(listedSave).toBeUndefined();
+          expect(grouped).toBeUndefined();
+          expect(await db.userSave.findUnique({ where: { id: viewerSave.id } })).not.toBeNull();
+          return;
+        }
+        const detail = (await detailResponse.json()).userSave.location;
+        const listed = listedSave.location;
+        for (const result of [detail, listed]) {
+          expect(result.siteAssessment.lighting).toBe("Follower lighting");
+        }
+        for (const result of [detail, listed, grouped]) {
+          expect(result.contactPerson).toBe(contacts ? "Location manager" : null);
+          expect(result.contactPhone).toBe(contacts ? "555-0100" : null);
+        }
+      };
+
+      await db.followRequest.create({
+        data: { requesterId: viewer.id, recipientId: owner.id },
+      });
+      await db.userFollow.create({
+        data: { followerId: owner.id, followingId: viewer.id },
+      });
+      await assertRead(false, false);
+      await db.followRequest.deleteMany({
+        where: { requesterId: viewer.id, recipientId: owner.id },
+      });
+      await db.userFollow.create({
+        data: { followerId: viewer.id, followingId: owner.id },
+      });
+      await assertRead(true, true);
+      await db.userFollow.deleteMany({
+        where: { followerId: viewer.id, followingId: owner.id },
+      });
+      await assertRead(false, false);
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+      await assertRead(false, false);
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      await db.userFollow.create({
+        data: { followerId: viewer.id, followingId: owner.id },
+      });
+      await assertRead(true, true);
+      await db.userFollow.deleteMany({
+        where: { followerId: viewer.id, followingId: owner.id },
+      });
+      actorIsAdmin = true;
+      await assertRead(true, true);
+      actorIsAdmin = false;
+      await db.userSave.update({
+        where: { id: creatorSave.id },
+        data: { visibility: "public" },
+      });
+      await assertRead(true, false);
+      await db.userSave.update({
+        where: { id: creatorSave.id },
+        data: { visibility: "private" },
+      });
+      await assertRead(false, false);
+      await db.userSave.delete({ where: { id: creatorSave.id } });
+      await assertRead(false, false);
+    } finally {
+      actorId = userId;
+      actorIsAdmin = false;
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      await db.user.deleteMany({ where: { id: { in: [owner.id, viewer.id] } } });
+    }
+  });
+
+  it("paginates visible saves without deleting inaccessible copies", async () => {
+    const owner = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const viewer = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    actorId = viewer.id;
+    vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+    try {
+      const create = (name: string, createdBy: number, visibility: string) =>
+        db.location.create({
+          data: {
+            name,
+            placeId: randomUUID(),
+            lat: 1,
+            lng: 2,
+            createdBy,
+            savedBy: {
+              create: [
+                { userId: createdBy, visibility },
+                ...(createdBy === viewer.id
+                  ? []
+                  : [{ userId: viewer.id, visibility: "public" }]),
+              ],
+            },
+          },
+        });
+      const firstLocation = await create("A visible", viewer.id, "private");
+      const hidden = await create("M hidden", owner.id, "private");
+      const lastLocation = await create("Z visible", viewer.id, "private");
+
+      const firstResponse = await listLocations(
+        new NextRequest("https://example.test/api/locations?sort=name&order=asc&limit=1"),
+        { params: Promise.resolve({}) },
+      );
+      const first = await firstResponse.json();
+      expect(first.locations.map((save: { location: { name: string } }) => save.location.name)).toEqual(["A visible"]);
+      expect(first.pagination.hasNextPage).toBe(true);
+      const secondResponse = await listLocations(
+        new NextRequest(`https://example.test/api/locations?sort=name&order=asc&limit=1&cursor=${first.pagination.nextCursor}`),
+        { params: Promise.resolve({}) },
+      );
+      const second = await secondResponse.json();
+      expect(second.locations.map((save: { location: { name: string } }) => save.location.name)).toEqual(["Z visible"]);
+      expect(second.pagination.hasNextPage).toBe(false);
+      expect(await db.userSave.count({ where: { userId: viewer.id, locationId: hidden.id } })).toBe(1);
+
+      await db.userSave.updateMany({
+        where: { userId: viewer.id },
+        data: { savedAt: new Date("2026-01-01T00:00:00Z") },
+      });
+      const tiedFirst = await (
+        await listLocations(
+          new NextRequest("https://example.test/api/locations?order=desc&limit=1"),
+          { params: Promise.resolve({}) },
+        )
+      ).json();
+      const tiedSecond = await (
+        await listLocations(
+          new NextRequest(`https://example.test/api/locations?order=desc&limit=1&cursor=${tiedFirst.pagination.nextCursor}`),
+          { params: Promise.resolve({}) },
+        )
+      ).json();
+      expect(tiedFirst.locations[0].location.id).toBe(lastLocation.id);
+      expect(tiedSecond.locations[0].location.id).toBe(firstLocation.id);
+      expect(tiedSecond.pagination.hasNextPage).toBe(false);
+
+      await db.location.update({
+        where: { id: firstLocation.id },
+        data: { type: "studio" },
+      });
+      await db.location.update({
+        where: { id: lastLocation.id },
+        data: { type: "studio", lat: 4, rating: 4 },
+      });
+      const filtered = await (
+        await listLocations(
+          new NextRequest("https://example.test/api/locations?type=studio&bounds=0,0,2,2"),
+          { params: Promise.resolve({}) },
+        )
+      ).json();
+      expect(filtered.locations.map((save: { location: { id: number } }) => save.location.id)).toEqual([firstLocation.id]);
+      const rated = await (
+        await listLocations(
+          new NextRequest("https://example.test/api/locations?sort=rating&order=asc"),
+          { params: Promise.resolve({}) },
+        )
+      ).json();
+      expect(rated.locations.map((save: { location: { id: number } }) => save.location.id)).toEqual([lastLocation.id, firstLocation.id]);
+    } finally {
+      actorId = userId;
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      await db.user.deleteMany({ where: { id: { in: [owner.id, viewer.id] } } });
+    }
   });
 
   it("reconciles old writers without overwriting new notes and is repeatable", async () => {

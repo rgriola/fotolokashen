@@ -9,6 +9,8 @@ import {
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { locationReadAccess } from "@/lib/location-read-access";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
 
 // Preset group types (available to all users)
@@ -32,6 +34,7 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
       locations: {
         select: {
           id: true,
+          createdBy: true,
           name: true,
           lat: true,
           lng: true,
@@ -50,13 +53,27 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
     orderBy: { createdAt: "desc" },
   });
 
-  return apiResponse({
-    groups: groups.map((g) => ({
-      ...g,
-      locationCount: g._count.locations,
-      _count: undefined,
-    })),
+  const access = approvedFollowerLocationAccessEnabled()
+    ? await locationReadAccess(
+        groups.flatMap((group) => group.locations),
+        user,
+      )
+    : null;
+  const response = apiResponse({
+    groups: groups.map((group) => {
+      const locations = group.locations
+        .filter((location) => !access || access.assessmentIds.has(location.id))
+        .map(({ createdBy, ...location }) => location);
+      return {
+        ...group,
+        locations,
+        locationCount: locations.length,
+        _count: undefined,
+      };
+    }),
   });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 });
 
 /**
