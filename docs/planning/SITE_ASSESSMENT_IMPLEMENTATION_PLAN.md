@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 5:29 PM EST
+**Last updated:** December 18, 2026, 5:34 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -168,6 +168,23 @@ This verifies the current default profile-link prefetch flow locally; it
 does not establish behavior for forced full prefetches, browser history or
 previously displayed content, CDN caches, or deployments. No app code,
 shared database, deployed environment or feature flag was changed.
+
+**Combined-edit policy precondition (December 18, 2026, 5:34 PM EST):**
+The location-ID PATCH now checks an explicitly supplied visibility policy
+before applying a combined visibility, metadata and assessment edit. Stale
+policies return 409 and invalid values return 400 without persisting any of
+the changes. The dedicated visibility endpoint and the combined endpoint
+share the same validation, and the web update type accepts the optional
+precondition when changing visibility. Requests that omit it retain their
+existing compatibility behavior.
+
+Three targeted suites passed 64 tests using disposable local PostgreSQL
+databases, including stale, invalid, matching and omitted policies, legacy
+field bridging and atomic no-write behavior. TypeScript passed; targeted lint
+reported 12 pre-existing warnings. Combined PATCH operations emit
+`location.combined_updates` and `location.combined_update_duration_ms`.
+This does not protect clients that omit the optional policy or requests served
+by old deployments. No shared database, deployment or feature flag changed.
 
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.

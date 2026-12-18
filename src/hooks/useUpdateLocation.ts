@@ -6,7 +6,7 @@ import {
   rateLimitRetryMessage,
 } from "@/lib/photo-upload-client";
 import type { Location } from "@/types/location";
-import type { LocationVisibility } from "@/lib/location-visibility";
+import type { LocationVisibility, LocationVisibilityPolicy } from "@/lib/location-visibility";
 import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
 interface UpdateLocationFields extends LocationAdditionalFields {
@@ -39,11 +39,13 @@ type UpdateLocationData = UpdateLocationFields &
         visibility?: never;
         expectedVisibilityVersion?: never;
         expectedUserSaveId?: never;
+        expectedVisibilityPolicy?: never;
       }
     | {
         visibility: LocationVisibility;
         expectedVisibilityVersion: number;
         expectedUserSaveId: number;
+        expectedVisibilityPolicy?: LocationVisibilityPolicy;
       }
   );
 

@@ -1,4 +1,24 @@
 import type { Prisma } from "@prisma/client";
+import { isLocationVisibilityPolicy, locationVisibilityPolicy } from "@/lib/location-visibility";
+
+export function visibilityPolicyError(value: unknown) {
+  if (value === undefined) return null;
+  if (!isLocationVisibilityPolicy(value)) {
+    return {
+      message: "Invalid visibility policy",
+      status: 400,
+      code: "INVALID_VISIBILITY_POLICY",
+    };
+  }
+  if (value !== locationVisibilityPolicy()) {
+    return {
+      message: "The visibility policy changed. Close and reopen this dialog before updating visibility.",
+      status: 409,
+      code: "VISIBILITY_POLICY_CHANGED",
+    };
+  }
+  return null;
+}
 
 export function visibilityVersionError(value: unknown) {
   if (value === undefined) {

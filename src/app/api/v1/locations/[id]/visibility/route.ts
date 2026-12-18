@@ -7,8 +7,9 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
-import { isLocationVisibility, isLocationVisibilityPolicy, locationVisibilityPolicy } from "@/lib/location-visibility";
+import { isLocationVisibility } from "@/lib/location-visibility";
 import {
+  visibilityPolicyError,
   visibilityVersionError,
   VisibilityConflictError,
   updateVersionedVisibility,
@@ -47,17 +48,9 @@ export async function PATCH(
         400,
       );
     }
-    if (body.expectedVisibilityPolicy !== undefined) {
-      if (!isLocationVisibilityPolicy(body.expectedVisibilityPolicy)) {
-        return apiError("Invalid visibility policy", 400, "INVALID_VISIBILITY_POLICY");
-      }
-      if (body.expectedVisibilityPolicy !== locationVisibilityPolicy()) {
-        return apiError(
-          "The visibility policy changed. Close and reopen this dialog before updating visibility.",
-          409,
-          "VISIBILITY_POLICY_CHANGED",
-        );
-      }
+    const policyError = visibilityPolicyError(body.expectedVisibilityPolicy);
+    if (policyError) {
+      return apiError(policyError.message, policyError.status, policyError.code);
     }
     const versionError = visibilityVersionError(body.expectedVisibilityVersion);
     if (versionError) {
