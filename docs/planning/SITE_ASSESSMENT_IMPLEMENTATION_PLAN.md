@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 5:13 PM EST
+**Last updated:** December 18, 2026, 5:22 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -122,11 +122,36 @@ remain limited, and the retired public detail routes remain retired.
 The local disposable PostgreSQL visibility, share-preview, policy wording
 and routing suites passed 49 tests, including access revocation and
 restoration. TypeScript and targeted lint passed; existing warnings remain.
-This does not verify actual Next.js route resolution, response headers, CDN
-caching, a complete browser flow, or deployed behavior. Public-page database
+Those tests alone did not verify actual routing, response headers, browser
+flow, CDN caching, or deployed behavior; see the later runtime check below.
+Public-page database
 reads emit `site_assessment.public_page_reads` and
 `site_assessment.public_page_read_duration_ms`. No shared database, deployment,
 or feature flag was changed.
+
+**Isolated public-page runtime verification (December 18, 2026, 5:22 PM
+EST):** An isolated copy of the committed app was built with Next.js
+Turbopack and served in production mode against a disposable loopback-only
+PostgreSQL database containing synthetic data. The build classified both
+`/s/[token]` and `/s/public/[id]` as dynamic routes. HTTP checks confirmed
+that a public creator save returned the assessment and a profile link,
+without the fixture's contact, private details or secondary caption. Both
+the public response and revoked 404 included no-store, no-referrer and
+noindex headers. Changing the creator save to private produced a 404 and
+removed the link from the secondary saver's profile; restoring it returned
+the assessment. With the assessment flag disabled, the page returned 404
+and the profile link was absent.
+
+An anonymous browser followed the profile link to the assessment. In another
+production-mode browser session, opening the profile while public, revoking
+access, then selecting the link showed the 404 page. However, the local
+browser reported aborted Next.js prefetch requests, so this does **not**
+establish that a successfully prefetched response is invalidated on
+revocation. The local-only server also produced expected fake-Maps-key,
+signed-out `/api/auth/me` 401 and unavailable Vercel Speed Insights errors.
+The email-development warning came from deliberately synthetic local build
+settings; it is not evidence about deployed email configuration. No shared
+database, deployed environment or feature flag was changed.
 
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
@@ -134,8 +159,8 @@ Previously issued bearer links intentionally retain their limited previews;
 ImageKit's unsigned access and previously issued URLs are separate exposure
 and rollout concerns. iOS wording and behavior must be updated and tested
 before changing the policy. The new separate public assessment page still
-requires actual routing, caching and deployed/browser verification. Mixed-version
-follow compatibility and cache invalidation also remain open.
+requires deployed/browser verification and successful-prefetch cache testing.
+Mixed-version follow compatibility and cache invalidation also remain open.
 
 **Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
 `FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**
