@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 17, 2026, 6:17 PM EST
+**Last updated:** December 18, 2026, 3:42 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,39 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### Approved-follower decision and implementation status
+
+**December 18, 2026:** The user clarified that friends are people whose follow
+requests the location creator approves. Eligible approved followers, the
+creator, and site-wide admins may see contacts when the location is available
+to them. The user chose to replace the existing "People I Follow" visibility
+with approved followers and grandfather existing follow relationships as
+approved. These decisions supersede conflicting follow-direction and contact
+rules below.
+
+The current follow endpoint creates relationships immediately, and existing
+`following` visibility means people the owner follows. Neither behavior has
+been changed yet. A new additive `follow_requests` table stores pending requests
+separately from existing approved `user_follows`; this foundation does not
+implement requests, approvals, or UI. No shared database migration has been
+run. The complete isolated PostgreSQL assessment suite passed (10 tests),
+including request uniqueness, self-request rejection, deletion cascades, and
+separation from existing follows. The full migration history applied cleanly
+to the disposable database, and Prisma reported no schema difference.
+Keep assessment reads disabled.
+
+Remaining implementation must provide request, cancellation, approval and
+rejection flows; apply the new direction consistently to all location,
+assessment, contact, profile and share read paths; update web labels; and
+test both directions, revoked approval, private and public visibility, and
+existing follows. Plan for older iOS clients and old deployments, whose follow
+endpoint still creates relationships without approval. Do not activate the new
+policy or deploy it as complete until those bypasses and the shared Preview /
+Production rollout have been addressed and verified. Anonymous public-page
+assessment display and browser verification remain open.
+The existing GitHub workflow runs production migrations on a push to `main`;
+review and approve that deployment path before merging this migration.
 
 ### Revised privacy and share-link decisions
 
