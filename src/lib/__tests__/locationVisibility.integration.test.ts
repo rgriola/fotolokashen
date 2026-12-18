@@ -50,6 +50,8 @@ describe.skipIf(!databaseUrl)(
     let sharedPage: typeof import("@/app/shared/[id]/page").default;
     let sharedMetadata: typeof import("@/app/shared/[id]/page").generateMetadata;
     let sharePage: typeof import("@/app/s/[token]/page").default;
+    let publicAssessmentPage: typeof import("@/app/s/public/[id]/page").default;
+    let publicAssessmentMetadata: typeof import("@/app/s/public/[id]/page").metadata;
     let searchByLocation: typeof import("@/lib/search-utils").searchByLocation;
     let userLocationsPage: typeof import("@/app/[username]/locations/page").default;
     const testSecret = "isolated-visibility-test-secret";
@@ -152,6 +154,7 @@ describe.skipIf(!databaseUrl)(
       process.env.JWT_SECRET = testSecret;
       vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
       vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
       vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "phase4-test-only-key");
       vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "phase4-test-public-key");
       db = new PrismaClient({ datasourceUrl: databaseUrl });
@@ -206,6 +209,8 @@ describe.skipIf(!databaseUrl)(
       ({ default: sharedPage, generateMetadata: sharedMetadata } =
         await import("@/app/shared/[id]/page"));
       ({ default: sharePage } = await import("@/app/s/[token]/page"));
+      ({ default: publicAssessmentPage, metadata: publicAssessmentMetadata } =
+        await import("@/app/s/public/[id]/page"));
       ({ searchByLocation } = await import("@/lib/search-utils"));
       ({ default: userLocationsPage } =
         await import("@/app/[username]/locations/page"));
@@ -583,6 +588,92 @@ describe.skipIf(!databaseUrl)(
         }),
       });
       expect(metadata.robots).toEqual({ index: false, follow: false });
+    });
+
+    it("shows a separate public assessment only while the creator's save is public", async () => {
+      const location = await saveLocation(owner, "Public assessment site", "public");
+      const creatorSave = await db.userSave.findUniqueOrThrow({
+        where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+      });
+      await db.userSave.create({
+        data: { userId: viewer.id, locationId: location.id, visibility: "public", caption: "Secondary private caption" },
+      });
+      await db.location.update({
+        where: { id: location.id },
+        data: {
+          address: "100 River Road",
+          details: "Private details",
+          siteAssessment: { create: { lighting: "Public daylight", lodging: "Nearby rooms" } },
+          contacts: { create: { name: "Restricted contact" } },
+          photos: {
+            create: [
+              { placeId: location.placeId, userId: owner.id, imagekitFileId: randomUUID(), imagekitFilePath: "/test/public-primary.jpg", isPrimary: true },
+              { placeId: location.placeId, userId: owner.id, imagekitFileId: randomUUID(), imagekitFilePath: "/test/private-extra.jpg", isPrimary: false },
+            ],
+          },
+        },
+      });
+      const page = (id = String(location.id)) =>
+        publicAssessmentPage({ params: Promise.resolve({ id }) });
+      try {
+        expect(publicAssessmentMetadata.robots).toEqual({ index: false, follow: false });
+        await expect(page()).rejects.toThrow("NOT_FOUND");
+        cookieToken = null;
+        const disabledProfile = renderToStaticMarkup(await userLocationsPage({
+          params: Promise.resolve({ username: owner.username }),
+        }));
+        expect(disabledProfile).not.toContain(`/s/public/${location.id}`);
+        vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+        for (const id of ["0", "-1", "1.0", "999999999999999999999", "invalid"]) {
+          await expect(page(id)).rejects.toThrow("NOT_FOUND");
+        }
+        const html = renderToStaticMarkup(await page());
+        expect(html).toContain("Public assessment site");
+        expect(html).toContain("100 River Road");
+        expect(html).toContain("Public daylight");
+        expect(html).toContain("Nearby rooms");
+        expect(html).toContain("public-primary.jpg");
+        for (const restricted of [
+          "Private Contact", "555-0100", "Restricted contact",
+          "Private details", "Secondary private caption", "private-extra.jpg",
+        ]) expect(html).not.toContain(restricted);
+
+        const publicProfile = renderToStaticMarkup(await userLocationsPage({
+          params: Promise.resolve({ username: owner.username }),
+        }));
+        expect(publicProfile).toContain(`/s/public/${location.id}`);
+        await db.siteAssessment.delete({ where: { locationId: location.id } });
+        expect(renderToStaticMarkup(await page())).toContain("No site assessment has been added");
+        await db.siteAssessment.create({ data: { locationId: location.id, lighting: "Public daylight" } });
+
+        for (const visibility of ["following", "private"]) {
+          await db.userSave.update({ where: { id: creatorSave.id }, data: { visibility } });
+          await expect(page()).rejects.toThrow("NOT_FOUND");
+          const secondaryProfile = renderToStaticMarkup(await userLocationsPage({
+            params: Promise.resolve({ username: viewer.username }),
+          }));
+          expect(secondaryProfile).not.toContain(`/s/public/${location.id}`);
+        }
+        await db.userSave.delete({ where: { id: creatorSave.id } });
+        await expect(page()).rejects.toThrow("NOT_FOUND");
+        await db.userSave.create({
+          data: { userId: owner.id, locationId: location.id, visibility: "public" },
+        });
+        expect(renderToStaticMarkup(await page())).toContain("Public daylight");
+        await db.user.update({ where: { id: owner.id }, data: { isActive: false } });
+        await expect(page()).rejects.toThrow("NOT_FOUND");
+        const inactiveProfile = renderToStaticMarkup(await userLocationsPage({
+          params: Promise.resolve({ username: viewer.username }),
+        }));
+        expect(inactiveProfile).not.toContain(`/s/public/${location.id}`);
+        await db.user.update({ where: { id: owner.id }, data: { isActive: true, deletedAt: new Date() } });
+        await expect(page()).rejects.toThrow("NOT_FOUND");
+      } finally {
+        cookieToken = null;
+        vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+        await db.user.update({ where: { id: owner.id }, data: { isActive: true, deletedAt: null } });
+        await db.location.delete({ where: { id: location.id } });
+      }
     });
 
     it("retires legacy share pages and requires an owner to mint a capability", async () => {
@@ -1020,6 +1111,57 @@ describe.skipIf(!databaseUrl)(
         (await db.userSave.findUniqueOrThrow({ where: { id: save.id } }))
           .visibility,
       ).toBe("following");
+    });
+
+    it("reports the active visibility policy and rejects stale policy updates", async () => {
+      const location = await saveLocation(owner, "Policy confirmation", "private");
+      const save = await db.userSave.findUniqueOrThrow({
+        where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+      });
+      const listPolicy = async () => {
+        const response = await listShares(
+          request(`/api/locations/${location.id}/share`, ownerToken),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        return (await response.json()).visibilityPolicy;
+      };
+      const changeVisibility = (expectedVisibilityPolicy?: string) =>
+        updateVisibility(
+          request(`/api/v1/locations/${save.id}/visibility`, ownerToken, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visibility: "following",
+              expectedVisibilityVersion: save.visibilityVersion,
+              ...(expectedVisibilityPolicy && { expectedVisibilityPolicy }),
+            }),
+          }),
+          { params: Promise.resolve({ id: String(save.id) }) },
+        );
+      try {
+        vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+        expect(await listPolicy()).toBe("people_i_follow");
+        vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+        expect(await listPolicy()).toBe("followers");
+        vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
+        expect(await listPolicy()).toBe("approved_followers");
+        const stale = await changeVisibility("people_i_follow");
+        expect(stale.status).toBe(409);
+        expect((await stale.json()).code).toBe("VISIBILITY_POLICY_CHANGED");
+        expect((await db.userSave.findUniqueOrThrow({ where: { id: save.id } })).visibility).toBe("private");
+        const invalid = await changeVisibility("invalid");
+        expect(invalid.status).toBe(400);
+        expect((await invalid.json()).code).toBe("INVALID_VISIBILITY_POLICY");
+        const updated = await changeVisibility("approved_followers");
+        expect(updated.status).toBe(200);
+        expect((await updated.json()).visibility).toBe("following");
+      } finally {
+        vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+        vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+        await db.location.delete({ where: { id: location.id } });
+      }
     });
 
     it("creates saves with the selected visibility and defaults to private", async () => {

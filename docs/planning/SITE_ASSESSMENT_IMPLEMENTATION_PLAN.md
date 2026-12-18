@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 4:47 PM EST
+**Last updated:** December 18, 2026, 5:13 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -86,14 +86,56 @@ and `location.profile_visibility_duration_ms`. No shared database migration or
 flag activation was performed for this milestone. A pushed branch may trigger
 a Preview build, which requires separate verification.
 
+**Policy-aware visibility wording (December 18, 2026, 4:57 PM EST):** The
+web share dialog reads the actual server policy when loading the owner's share
+links. It shows "People I Follow" under the legacy policy, "Followers" if
+follower access is enabled without follow approval, and "Approved Followers"
+when both are enabled. The last label assumes all active deployments enforce
+approval; old deployments can still bypass it. If the policy cannot be
+confirmed, visibility changes are disabled rather than guessing. New web
+visibility updates include the observed policy, and updated servers reject a
+stale policy with a conflict. Older clients may omit the field and old servers
+do not enforce it; this does not solve mixed-version rollout.
+
+The local visibility integration and warning suites passed 40 tests, including
+all policy modes and stale-write rejection. A mocked, unstyled browser harness
+at 390px verified the labels, warnings, disabled unknown-policy state, and
+conflict behavior; this was not a full-app or deployed test. TypeScript and
+targeted lint passed with one existing warning. New metrics are
+`location.share_management_reads`, `location.share_management_read_duration_ms`,
+`location.visibility_updates`, and `location.visibility_update_duration_ms`.
+No shared database, deployment, or feature flag was changed.
+
+**Separate public assessment page (December 18, 2026, 5:13 PM EST):**
+The user chose a separate public page for locations whose creator's save is
+public, without expanding existing bearer-link previews. With
+`FEATURE_SITE_ASSESSMENT_READS` on, `/s/public/[id]` displays the location
+name, address, primary photo and assessment. It does not expose contacts,
+secondary-saver captions, other photos or private location details. The
+creator must be active and not deleted; a missing creator save or a private
+or following creator save returns 404, even if another save is public.
+Public profile location lists link to eligible pages only while the flag is
+on. The page is dynamic, requests no indexing and inherits `/s/` no-store,
+no-referrer and rate-limit rules. Previously issued bearer-link previews
+remain limited, and the retired public detail routes remain retired.
+
+The local disposable PostgreSQL visibility, share-preview, policy wording
+and routing suites passed 49 tests, including access revocation and
+restoration. TypeScript and targeted lint passed; existing warnings remain.
+This does not verify actual Next.js route resolution, response headers, CDN
+caching, a complete browser flow, or deployed behavior. Public-page database
+reads emit `site_assessment.public_page_reads` and
+`site_assessment.public_page_read_duration_ms`. No shared database, deployment,
+or feature flag was changed.
+
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
 Previously issued bearer links intentionally retain their limited previews;
 ImageKit's unsigned access and previously issued URLs are separate exposure
-and rollout concerns. Web visibility labels still say "People I Follow"; they
-and iOS must be updated and tested before changing the policy. Anonymous
-public-page assessment display, mixed-version follow compatibility, cache
-invalidation, and deployed/browser verification also remain open.
+and rollout concerns. iOS wording and behavior must be updated and tested
+before changing the policy. The new separate public assessment page still
+requires actual routing, caching and deployed/browser verification. Mixed-version
+follow compatibility and cache invalidation also remain open.
 
 **Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
 `FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**
@@ -106,9 +148,8 @@ existing follows. Plan for older iOS clients and old deployments, whose follow
 endpoint still creates relationships without approval; older clients can also
 mistake a pending request for a successful follow. Do not activate the new
 policy or deploy it as complete until those bypasses and the shared Preview /
-Production rollout have been addressed and verified. Anonymous public-page
-assessment display, full-app and deployed browser checks, and iOS verification
-remain open. The existing GitHub workflow runs production migrations on a push
+Production rollout have been addressed and verified. Full-app and deployed
+browser checks and iOS verification remain open. The existing GitHub workflow runs production migrations on a push
 to `main`; review and approve that deployment path before merging changes.
 
 ### Revised privacy and share-link decisions

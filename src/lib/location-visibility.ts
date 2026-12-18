@@ -6,9 +6,51 @@ export const LOCATION_VISIBILITIES = [
   "following",
 ] as const;
 export type LocationVisibility = (typeof LOCATION_VISIBILITIES)[number];
+export type LocationVisibilityPolicy =
+  | "people_i_follow"
+  | "followers"
+  | "approved_followers";
 
 export function approvedFollowerLocationAccessEnabled(): boolean {
   return process.env.FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS === "true";
+}
+
+export function locationVisibilityPolicy(): LocationVisibilityPolicy {
+  if (!approvedFollowerLocationAccessEnabled()) return "people_i_follow";
+  return process.env.FEATURE_FOLLOW_APPROVAL === "true"
+    ? "approved_followers"
+    : "followers";
+}
+
+export function isLocationVisibilityPolicy(
+  value: unknown,
+): value is LocationVisibilityPolicy {
+  return value === "approved_followers" || value === "followers" || value === "people_i_follow";
+}
+
+export function followingVisibilityCopy(policy: LocationVisibilityPolicy | null) {
+  switch (policy) {
+    case "approved_followers":
+      return {
+        label: "Approved Followers",
+        description: "People you approved to follow you can see this when signed in, subject to the creator's visibility.",
+      };
+    case "followers":
+      return {
+        label: "Followers",
+        description: "People who follow you can see this when signed in, subject to the creator's visibility. Follow requests are not required.",
+      };
+    case "people_i_follow":
+      return {
+        label: "People I Follow",
+        description: "People you follow can see this when signed in.",
+      };
+    case null:
+      return {
+        label: "Restricted",
+        description: "The audience could not be confirmed.",
+      };
+  }
 }
 
 export function isLocationVisibility(
@@ -31,6 +73,7 @@ export interface ShareVisibilityWarning {
  */
 export function getShareVisibilityWarning(
   visibility: unknown,
+  policy: LocationVisibilityPolicy | null,
 ): ShareVisibilityWarning | null {
   if (!isLocationVisibility(visibility)) {
     return {
@@ -50,9 +93,16 @@ export function getShareVisibilityWarning(
       };
     case "following":
       return {
-        title: "People I Follow",
-        message:
-          "Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is limited to people you follow. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
+        title: policy === null ? "Visibility Unconfirmed" : followingVisibilityCopy(policy).label,
+        message: `Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is limited to ${
+          policy === "approved_followers"
+            ? "your approved followers"
+            : policy === "followers"
+              ? "your followers"
+            : policy === "people_i_follow"
+              ? "people you follow"
+              : "a restricted audience"
+        }. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.`,
       };
   }
 }

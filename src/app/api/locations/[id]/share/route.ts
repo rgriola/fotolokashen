@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   apiResponse,
   apiError,
@@ -12,7 +13,7 @@ import {
   SHARE_LINK_TTL_MS,
 } from "@/lib/share-links";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
-import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { approvedFollowerLocationAccessEnabled, locationVisibilityPolicy } from "@/lib/location-visibility";
 import { locationReadAccess } from "@/lib/location-read-access";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -34,6 +35,8 @@ function shareBaseUrl(): string {
  * List active share links for a location saved by the authenticated owner.
  */
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) return authErrorResponse(auth);
@@ -71,12 +74,18 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         createdAt: share.createdAt.toISOString(),
         expiresAt: share.expiresAt.toISOString(),
       })),
+      visibilityPolicy: locationVisibilityPolicy(),
     });
     response.headers.set("Cache-Control", "private, no-store");
+    outcome = "success";
     return response;
   } catch (error) {
+    outcome = "error";
     console.error("Error listing share links:", error);
     return apiError("Failed to load share links", 500, "SHARE_ERROR");
+  } finally {
+    metric("location.share_management_reads", 1, { outcome });
+    metric("location.share_management_read_duration_ms", performance.now() - startedAt, { outcome });
   }
 }
 
