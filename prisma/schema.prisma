@@ -93,6 +93,8 @@ model User {
   usernameChangeRequests       UsernameChangeRequest[]
   following                    UserFollow[]             @relation("Following")
   followers                    UserFollow[]             @relation("Followers")
+  sentFollowRequests           FollowRequest[]          @relation("FollowRequester")
+  receivedFollowRequests       FollowRequest[]          @relation("FollowRecipient")
   oauthAuthorizationCodes      OAuthAuthorizationCode[]
   oauthRefreshTokens           OAuthRefreshToken[]
   locationGroups               LocationGroup[]
@@ -512,6 +514,20 @@ model UserFollow {
   @@index([followerId])
   @@index([followingId])
   @@map("user_follows")
+}
+
+model FollowRequest {
+  id          Int      @id @default(autoincrement())
+  requesterId Int
+  recipientId Int
+  createdAt   DateTime @default(now())
+
+  requester User @relation("FollowRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  recipient User @relation("FollowRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, recipientId])
+  @@index([recipientId, createdAt])
+  @@map("follow_requests")
 }
 
 model OAuthClient {

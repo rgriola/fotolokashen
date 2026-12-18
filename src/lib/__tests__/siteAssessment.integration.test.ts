@@ -110,6 +110,68 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     }
   });
 
+  it("stores pending follow requests separately from approved follows", async () => {
+    const requester = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+    const recipient = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        username: randomUUID().slice(0, 30),
+        passwordHash: "test",
+      },
+    });
+
+    try {
+      const existingFollow = await db.userFollow.create({
+        data: { followerId: recipient.id, followingId: requester.id },
+      });
+      const pending = await db.followRequest.create({
+        data: { requesterId: requester.id, recipientId: recipient.id },
+      });
+      expect(pending.createdAt).toBeInstanceOf(Date);
+      expect(
+        await db.userFollow.findUnique({
+          where: {
+            followerId_followingId: {
+              followerId: requester.id,
+              followingId: recipient.id,
+            },
+          },
+        }),
+      ).toBeNull();
+      expect(
+        await db.userFollow.findUnique({ where: { id: existingFollow.id } }),
+      ).not.toBeNull();
+      await expect(
+        db.followRequest.create({
+          data: { requesterId: requester.id, recipientId: recipient.id },
+        }),
+      ).rejects.toMatchObject({ code: "P2002" });
+      await expect(
+        db.followRequest.create({
+          data: { requesterId: requester.id, recipientId: requester.id },
+        }),
+      ).rejects.toThrow(/follow_requests_distinct_users_check/);
+
+      const reversePending = await db.followRequest.create({
+        data: { requesterId: recipient.id, recipientId: requester.id },
+      });
+      await db.user.delete({ where: { id: requester.id } });
+      for (const id of [pending.id, reversePending.id]) {
+        expect(await db.followRequest.findUnique({ where: { id } })).toBeNull();
+      }
+    } finally {
+      await db.user.deleteMany({
+        where: { id: { in: [requester.id, recipient.id] } },
+      });
+    }
+  });
+
   it("supports an optional assessment without changing legacy fields", async () => {
     const location = await db.location.create({
       data: {
