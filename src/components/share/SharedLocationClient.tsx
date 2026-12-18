@@ -10,6 +10,7 @@ import type { ShareLinkPayload } from "@/lib/share-links";
 import { sharedLocationMapUrl } from "@/lib/shared-location-map";
 import { SHARE_RETURN_KEY } from "@/lib/share-return";
 import { hasAcceptedLegalDocuments } from "@/lib/legal";
+import { siteAssessmentFields } from "@/lib/site-assessment-fields";
 
 interface SharedLocationClientProps {
   location: ShareLinkPayload;
@@ -49,19 +50,7 @@ export default function SharedLocationClient({
         ["Hours", details.operatingHours],
       ].filter((field): field is [string, string] => Boolean(field[1]))
     : [];
-  const assessment: [string, string][] = details?.siteAssessment
-    ? [
-        ["Lighting", details.siteAssessment.lighting],
-        ["Power", details.siteAssessment.power],
-        ["Facilities", details.siteAssessment.facilities],
-        ["Camera", details.siteAssessment.camera],
-        ["Parking", details.siteAssessment.parking],
-        ["Lodging", details.siteAssessment.lodging],
-        ["Access", details.siteAssessment.access],
-        ["Entry point", details.siteAssessment.entryPoint],
-        ["Hours", details.siteAssessment.operatingHours],
-      ].filter((field): field is [string, string] => Boolean(field[1]))
-    : [];
+  const assessment = siteAssessmentFields(details?.siteAssessment);
   const productionDate = details?.productionDate
     ? new Intl.DateTimeFormat("en-US", {
         month: "long",

@@ -56,6 +56,7 @@ describe("capability link routing", () => {
     for (const url of [
       "/s/test-token",
       "/s/test-token/og-image",
+      "/s/public/123",
       "/api/share/test-token",
     ]) {
       expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);

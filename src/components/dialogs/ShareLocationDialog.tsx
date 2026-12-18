@@ -30,8 +30,11 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import {
   getShareVisibilityWarning,
+  followingVisibilityCopy,
   isLocationVisibility,
+  isLocationVisibilityPolicy,
   type LocationVisibility,
+  type LocationVisibilityPolicy,
 } from "@/lib/location-visibility";
 
 interface ShareLocationDialogProps {
@@ -79,10 +82,11 @@ function ShareLocationDialogContent({
   const [shareLinks, setShareLinks] = useState<ShareLinkSummary[]>([]);
   const [shareUrl, setShareUrl] = useState("");
   const [currentShareId, setCurrentShareId] = useState<number | null>(null);
-  const [isLoadingShares, setIsLoadingShares] = useState(false);
+  const [isLoadingShares, setIsLoadingShares] = useState(true);
   const [isCreatingShare, setIsCreatingShare] = useState(false);
   const [revokingShareId, setRevokingShareId] = useState<number | null>(null);
   const [shareLinksError, setShareLinksError] = useState<string | null>(null);
+  const [visibilityPolicy, setVisibilityPolicy] = useState<LocationVisibilityPolicy | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState({
     visibility: currentVisibility,
     version: location?.userSave?.visibilityVersion,
@@ -120,6 +124,7 @@ function ShareLocationDialogContent({
     async function loadShareLinks() {
       setIsLoadingShares(true);
       setShareLinksError(null);
+      setVisibilityPolicy(null);
       setShareUrl("");
       setCurrentShareId(null);
       try {
@@ -129,11 +134,19 @@ function ShareLocationDialogContent({
         const data = (await response.json()) as {
           shares?: ShareLinkSummary[];
           error?: string;
+          visibilityPolicy?: unknown;
         };
         if (!response.ok || !Array.isArray(data.shares)) {
           throw new Error(data.error || "Failed to load share links.");
         }
-        if (!cancelled) setShareLinks(data.shares);
+        if (!cancelled) {
+          setShareLinks(data.shares);
+          setVisibilityPolicy(
+            isLocationVisibilityPolicy(data.visibilityPolicy)
+              ? data.visibilityPolicy
+              : null,
+          );
+        }
       } catch (error) {
         if (!cancelled) {
           setShareLinksError(
@@ -160,7 +173,10 @@ function ShareLocationDialogContent({
     needsRefresh || !savedSnapshot.confirmed
       ? undefined
       : savedSnapshot.visibility,
+    visibilityPolicy,
   );
+
+  const followingCopy = followingVisibilityCopy(visibilityPolicy);
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
@@ -255,6 +271,7 @@ function ShareLocationDialogContent({
   };
 
   const handleUpdateVisibility = async () => {
+    if (!visibilityPolicy || !canManageShareLinks) return;
     setIsUpdating(true);
     try {
       const userSaveId = location.userSave?.id;
@@ -297,6 +314,7 @@ function ShareLocationDialogContent({
           body: JSON.stringify({
             visibility,
             expectedVisibilityVersion: savedSnapshot.version,
+            expectedVisibilityPolicy: visibilityPolicy,
           }),
         },
       );
@@ -304,7 +322,7 @@ function ShareLocationDialogContent({
       if (response.ok) {
         toast.success(
           TOAST.SHARING.VISIBILITY_UPDATED(
-            visibility === "following" ? "People I Follow" : visibility,
+            visibility === "following" ? followingCopy.label : visibility,
           ),
         );
         // Reload the page to reflect changes
@@ -312,6 +330,9 @@ function ShareLocationDialogContent({
         onOpenChange(false);
       } else {
         const errorData = await response.json();
+        if (errorData.code === "VISIBILITY_POLICY_CHANGED") {
+          setVisibilityPolicy(null);
+        }
         throw new Error(errorData.error || "Failed to update visibility");
       }
     } catch (error) {
@@ -334,19 +355,21 @@ function ShareLocationDialogContent({
       value: "public",
       icon: Globe,
       label: "Public",
-      description: "Everyone Can See This",
+      description: visibilityPolicy === "people_i_follow"
+        ? "Everyone Can See This"
+        : "Visible to everyone, subject to the creator's visibility",
     },
     {
       value: "following",
       icon: Users,
-      label: "People I Follow",
-      description: "People you follow can see this when signed in",
+      label: followingCopy.label,
+      description: followingCopy.description,
     },
     {
       value: "private",
       icon: Lock,
       label: "Private",
-      description: "Only You Can See This",
+      description: "Only you can see your saved copy",
     },
   ] as const;
 
@@ -385,6 +408,13 @@ function ShareLocationDialogContent({
               <p className="text-sm text-muted-foreground">
                 Who can see this location
               </p>
+              {canManageShareLinks && visibilityPolicy === null && (
+                <p role={isLoadingShares ? "status" : "alert"} className="text-sm text-muted-foreground">
+                  {isLoadingShares
+                    ? "Checking the visibility policy..."
+                    : "Could not confirm the visibility policy. Close and reopen this dialog before changing visibility."}
+                </p>
+              )}
               <div className="flex gap-2">
                 {visibilityOptions.map((option) => {
                   const Icon = option.icon;
@@ -393,6 +423,7 @@ function ShareLocationDialogContent({
                     <button
                       key={option.value}
                       onClick={() => setVisibility(option.value)}
+                      disabled={!canManageShareLinks || visibilityPolicy === null}
                       aria-pressed={isSelected}
                       className={cn(
                         "flex min-w-0 flex-col items-center justify-center gap-2 p-3 rounded-lg border-2 transition-colors text-center",
@@ -509,7 +540,7 @@ function ShareLocationDialogContent({
                       {shareLinksError}
                     </p>
                   )}
-                  {!isLoadingShares && shareLinks.length === 0 && (
+                  {!isLoadingShares && !shareLinksError && shareLinks.length === 0 && (
                     <p className="text-sm text-muted-foreground">
                       No active share links.
                     </p>
@@ -566,7 +597,7 @@ function ShareLocationDialogContent({
         </Tabs>
 
         <DialogFooter>
-          {needsRefresh && (
+          {needsRefresh && visibilityPolicy !== null && (
             <p role="status" className="text-sm text-muted-foreground">
               Refresh visibility and review the current setting before retrying.
             </p>
@@ -576,6 +607,8 @@ function ShareLocationDialogContent({
               onClick={handleUpdateVisibility}
               disabled={
                 isUpdating ||
+                !canManageShareLinks ||
+                visibilityPolicy === null ||
                 (!hasChanged &&
                   !needsRefresh &&
                   savedSnapshot.version !== undefined)

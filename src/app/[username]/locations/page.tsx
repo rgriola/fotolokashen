@@ -6,6 +6,7 @@ import { getSignedPhotoVariants } from "@/lib/storage";
 import { getPageViewer } from "@/lib/page-auth";
 import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "@/lib/location-visibility";
 import { visibleCreatorLocationIds } from "@/lib/location-read-access";
+import { siteAssessmentReadsEnabled } from "@/lib/site-assessment-read";
 import type { PublicUser } from "@/types/user";
 import Image from "next/image";
 import Link from "next/link";
@@ -48,6 +49,7 @@ async function getUserLocations(
         select: {
           id: true,
           createdBy: true,
+          creator: { select: { isActive: true, deletedAt: true } },
           name: true,
           address: true,
           lat: true,
@@ -108,6 +110,14 @@ export default async function UserLocationsPage({
   }
 
   const locations = await getUserLocations(user.id, await getPageViewer());
+  const publicLocationIds = siteAssessmentReadsEnabled()
+    ? await visibleCreatorLocationIds(
+        locations
+          .map((save) => save.location)
+          .filter((location) => location.creator.isActive && !location.creator.deletedAt),
+        null,
+      )
+    : null;
   const displayName =
     user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`
@@ -206,6 +216,14 @@ export default async function UserLocationsPage({
                           <span className="inline-block mt-2 px-2 py-1 text-xs rounded-full bg-primary/10 text-primary">
                             {save.location.type}
                           </span>
+                        )}
+                        {publicLocationIds?.has(save.location.id) && (
+                          <Link
+                            href={`/s/public/${save.location.id}`}
+                            className="mt-2 block text-sm font-medium text-primary underline"
+                          >
+                            View site assessment
+                          </Link>
                         )}
                       </div>
                     </div>

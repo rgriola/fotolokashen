@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   requireAuth,
   apiError,
@@ -6,7 +7,7 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
-import { isLocationVisibility } from "@/lib/location-visibility";
+import { isLocationVisibility, isLocationVisibilityPolicy, locationVisibilityPolicy } from "@/lib/location-visibility";
 import {
   visibilityVersionError,
   VisibilityConflictError,
@@ -18,6 +19,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(req);
 
@@ -43,6 +46,18 @@ export async function PATCH(
         "Invalid visibility value. Must be public, private, or following",
         400,
       );
+    }
+    if (body.expectedVisibilityPolicy !== undefined) {
+      if (!isLocationVisibilityPolicy(body.expectedVisibilityPolicy)) {
+        return apiError("Invalid visibility policy", 400, "INVALID_VISIBILITY_POLICY");
+      }
+      if (body.expectedVisibilityPolicy !== locationVisibilityPolicy()) {
+        return apiError(
+          "The visibility policy changed. Close and reopen this dialog before updating visibility.",
+          409,
+          "VISIBILITY_POLICY_CHANGED",
+        );
+      }
     }
     const versionError = visibilityVersionError(body.expectedVisibilityVersion);
     if (versionError) {
@@ -80,6 +95,7 @@ export async function PATCH(
       ),
     );
 
+    outcome = "success";
     return apiResponse({
       success: true,
       visibility: updatedSave.visibility,
@@ -89,7 +105,11 @@ export async function PATCH(
     if (error instanceof VisibilityConflictError) {
       return apiError(error.message, 409, "VISIBILITY_CONFLICT");
     }
+    outcome = "error";
     console.error("Error updating visibility:", error);
     return apiError("Failed to update visibility", 500);
+  } finally {
+    metric("location.visibility_updates", 1, { outcome });
+    metric("location.visibility_update_duration_ms", performance.now() - startedAt, { outcome });
   }
 }
