@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -22,11 +22,16 @@ export function FollowButton({
 }: FollowButtonProps) {
   const router = useRouter();
   const [isFollowing, setIsFollowing] = useState(initialFollowStatus);
+  const [requestPending, setRequestPending] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const requestVersion = useRef(0);
 
   // Check follow status on mount
   useEffect(() => {
+    let active = true;
+    const version = requestVersion.current;
     async function checkFollowStatus() {
       try {
         const response = await fetch(
@@ -35,24 +40,41 @@ export function FollowButton({
 
         if (response.ok) {
           const data = await response.json();
-          setIsFollowing(data.isFollowing);
+          if (active && requestVersion.current === version) {
+            setIsFollowing(data.isFollowing);
+            setRequestPending(data.requestPending === true);
+            setStatusUnavailable(false);
+          }
+        } else if (response.status === 401) {
+          if (active && requestVersion.current === version) {
+            setStatusUnavailable(false);
+          }
+        } else {
+          throw new Error(`Follow status returned ${response.status}`);
         }
       } catch (error) {
-        // Silently fail - user might not be logged in
         console.error("Error checking follow status:", error);
+        if (active && requestVersion.current === version) {
+          setStatusUnavailable(true);
+        }
       }
     }
 
     checkFollowStatus();
+    return () => {
+      active = false;
+    };
   }, [username]);
 
   const handleFollow = async () => {
+    requestVersion.current += 1;
     setIsLoading(true);
 
     try {
-      const endpoint = isFollowing
-        ? `/api/v1/users/${username}/unfollow`
-        : `/api/v1/users/${username}/follow`;
+      const endpoint =
+        isFollowing || requestPending
+          ? `/api/v1/users/${username}/unfollow`
+          : `/api/v1/users/${username}/follow`;
 
       const response = await fetch(endpoint, {
         method: "POST",
@@ -74,14 +96,20 @@ export function FollowButton({
         throw new Error(data.error || "Failed to update follow status");
       }
 
-      // Optimistic update
-      setIsFollowing(!isFollowing);
+      setIsFollowing(
+        !isFollowing && !requestPending && data.status !== "pending",
+      );
+      setRequestPending(data.status === "pending");
 
       // Show success message
       toast.success(
-        isFollowing
-          ? TOAST.SOCIAL.UNFOLLOWED(username)
-          : TOAST.SOCIAL.FOLLOWED(username),
+        requestPending
+          ? "Follow request cancelled"
+          : data.status === "pending"
+            ? `Follow request sent to @${username}`
+            : isFollowing
+              ? TOAST.SOCIAL.UNFOLLOWED(username)
+              : TOAST.SOCIAL.FOLLOWED(username),
       );
 
       // Refresh the page to update follower counts
@@ -101,16 +129,27 @@ export function FollowButton({
     return (
       <Button
         data-tour="people-follow"
+        aria-label={
+          requestPending ? `Cancel follow request to @${username}` : undefined
+        }
         onClick={handleFollow}
-        disabled={isLoading}
+        disabled={isLoading || statusUnavailable}
         size="sm"
-        variant={isFollowing ? "outline" : "default"}
+        variant={isFollowing || requestPending ? "outline" : "default"}
         className={className}
       >
         {isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
-          <span>{isFollowing ? "Following" : "Follow"}</span>
+          <span>
+            {statusUnavailable
+              ? "Status unavailable"
+              : requestPending
+                ? "Requested (cancel)"
+                : isFollowing
+                  ? "Following"
+                  : "Follow"}
+          </span>
         )}
       </Button>
     );
@@ -119,9 +158,12 @@ export function FollowButton({
   // Default variant for profile pages
   return (
     <Button
+      aria-label={
+        requestPending ? `Cancel follow request to @${username}` : undefined
+      }
       onClick={handleFollow}
-      disabled={isLoading}
-      variant={isFollowing ? "outline" : "default"}
+      disabled={isLoading || statusUnavailable}
+      variant={isFollowing || requestPending ? "outline" : "default"}
       className={className}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -133,7 +175,15 @@ export function FollowButton({
         </>
       ) : (
         <span>
-          {isFollowing ? (isHovered ? "Unfollow" : "Following") : "Follow"}
+          {statusUnavailable
+            ? "Status unavailable"
+            : requestPending
+              ? "Requested (cancel)"
+              : isFollowing
+                ? isHovered
+                  ? "Unfollow"
+                  : "Following"
+                : "Follow"}
         </span>
       )}
     </Button>

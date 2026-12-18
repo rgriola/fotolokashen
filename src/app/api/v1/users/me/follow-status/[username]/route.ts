@@ -7,6 +7,7 @@ import {
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { followApprovalEnabled } from "@/lib/follow-requests";
 
 export async function GET(
   request: NextRequest,
@@ -48,7 +49,8 @@ export async function GET(
     }
 
     // Check both directions of follow relationship
-    const [isFollowing, isFollowedBy] = await Promise.all([
+    const approvalEnabled = followApprovalEnabled();
+    const [isFollowing, isFollowedBy, pending] = await Promise.all([
       prisma.userFollow.findUnique({
         where: {
           followerId_followingId: {
@@ -65,13 +67,30 @@ export async function GET(
           },
         },
       }),
+      approvalEnabled
+        ? prisma.followRequest.findUnique({
+            where: {
+              requesterId_recipientId: {
+                requesterId: currentUser.id,
+                recipientId: targetUser.id,
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
     ]);
 
-    return apiResponse({
+    const response = apiResponse({
       isFollowing: !!isFollowing,
       isFollowedBy: !!isFollowedBy,
       followedAt: isFollowing?.createdAt.toISOString() || null,
+      ...(approvalEnabled && {
+        requestPending: !!pending,
+        approvalRequired: true,
+      }),
     });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) {
     console.error("Error checking follow status:", error);
     return apiError("Failed to check follow status", 500);

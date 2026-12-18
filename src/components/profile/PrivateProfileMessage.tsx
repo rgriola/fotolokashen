@@ -1,10 +1,11 @@
 "use client";
 
-import { Lock, UserPlus, Users } from "lucide-react";
+import { Lock, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import Link from "next/link";
+import { FollowButton } from "@/components/social/FollowButton";
 
 interface PrivateProfileMessageProps {
   user: {
@@ -81,10 +82,7 @@ export default function PrivateProfileMessage({
           {/* CTA Buttons */}
           {visibility === "followers" && isAuthenticated && (
             <div className="flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" className="gap-2">
-                <UserPlus className="h-4 w-4" />
-                Follow
-              </Button>
+              <FollowButton username={user.username} />
               <Button size="lg" variant="outline" className="gap-2" asChild>
                 <Link href="/search">
                   <Users className="h-4 w-4" />

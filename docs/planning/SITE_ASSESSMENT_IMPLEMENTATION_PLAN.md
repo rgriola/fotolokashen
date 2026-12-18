@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 3:42 PM EST
+**Last updated:** December 18, 2026, 3:55 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -22,28 +22,35 @@ with approved followers and grandfather existing follow relationships as
 approved. These decisions supersede conflicting follow-direction and contact
 rules below.
 
-The current follow endpoint creates relationships immediately, and existing
-`following` visibility means people the owner follows. Neither behavior has
-been changed yet. A new additive `follow_requests` table stores pending requests
-separately from existing approved `user_follows`; this foundation does not
-implement requests, approvals, or UI. No shared database migration has been
-run. The complete isolated PostgreSQL assessment suite passed (10 tests),
-including request uniqueness, self-request rejection, deletion cascades, and
-separation from existing follows. The full migration history applied cleanly
-to the disposable database, and Prisma reported no schema difference.
-Keep assessment reads disabled.
+The additive `follow_requests` table stores pending requests separately from
+existing approved `user_follows`, grandfathering existing follows. The local
+follow workflow now supports requesting, cancellation, approval, rejection,
+and follower removal, with web controls on the followers tab and profile pages.
+These changes are gated by `FEATURE_FOLLOW_APPROVAL`, which defaults off.
+With the flag off, the existing endpoint continues to create follows immediately.
 
-Remaining implementation must provide request, cancellation, approval and
-rejection flows; apply the new direction consistently to all location,
+The local disposable PostgreSQL follow and assessment integration suites passed
+15 tests. A mocked, isolated component harness was checked at 390px for request,
+cancellation, approval, rejection, keyboard use, and follower-removal
+confirmation; this was not a full-app or deployed test. Follow operations emit
+`follow_requests.operations` and `follow_requests.duration_ms` metrics.
+No shared database migration or flag activation was performed for this step.
+
+**Do not enable `FEATURE_FOLLOW_APPROVAL` or
+`FEATURE_SITE_ASSESSMENT_READS` yet.** Existing `following` visibility still
+means people the creator follows, not approved followers. Pending or removed
+followers are not yet guaranteed to lose access across all location read paths.
+Remaining implementation must apply the new direction consistently to all location,
 assessment, contact, profile and share read paths; update web labels; and
 test both directions, revoked approval, private and public visibility, and
 existing follows. Plan for older iOS clients and old deployments, whose follow
-endpoint still creates relationships without approval. Do not activate the new
+endpoint still creates relationships without approval; older clients can also
+mistake a pending request for a successful follow. Do not activate the new
 policy or deploy it as complete until those bypasses and the shared Preview /
 Production rollout have been addressed and verified. Anonymous public-page
-assessment display and browser verification remain open.
-The existing GitHub workflow runs production migrations on a push to `main`;
-review and approve that deployment path before merging this migration.
+assessment display, full-app and deployed browser checks, and iOS verification
+remain open. The existing GitHub workflow runs production migrations on a push
+to `main`; review and approve that deployment path before merging changes.
 
 ### Revised privacy and share-link decisions
 

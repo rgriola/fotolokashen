@@ -20,6 +20,8 @@ import { PeopleOnboardingProvider } from "@/components/onboarding/PeopleOnboardi
 import Image from "next/image";
 import Link from "next/link";
 import { FollowButton } from "@/components/social";
+import { FollowRequests } from "@/components/social/FollowRequests";
+import { RemoveFollowerButton } from "@/components/social/RemoveFollowerButton";
 
 interface SearchResult {
   id: number;
@@ -103,6 +105,7 @@ function SearchPageInner() {
   const [loadingFollowers, setLoadingFollowers] = useState(false);
   const [followingTotal, setFollowingTotal] = useState(0);
   const [followersTotal, setFollowersTotal] = useState(0);
+  const [approvalEnabled, setApprovalEnabled] = useState(false);
 
   // Onboarding state
   const [peopleOnboardingCompleted, setPeopleOnboardingCompleted] =
@@ -259,37 +262,47 @@ function SearchPageInner() {
   };
 
   const renderUserCard = (userData: UserData) => (
-    <Link
+    <div
       key={userData.id}
-      href={`/${userData.username}`}
       className="flex items-center gap-3 p-4 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
     >
-      {userData.avatar ? (
-        <Image
-          src={userData.avatar}
-          alt={userData.displayName}
-          width={48}
-          height={48}
-          className="rounded-full"
-        />
-      ) : (
-        <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-sm font-semibold">
-          {userData.username.charAt(0).toUpperCase()}
-        </div>
-      )}
-      <div className="flex-1 min-w-0">
-        <div className="font-medium truncate">{userData.displayName}</div>
-        <div className="text-sm text-muted-foreground truncate">
-          @{userData.username}
-        </div>
-        {userData.bio && (
-          <div className="text-xs text-muted-foreground truncate mt-1">
-            {userData.bio}
+      <Link
+        href={`/${userData.username}`}
+        className="flex min-w-0 flex-1 items-center gap-3"
+      >
+        {userData.avatar ? (
+          <Image
+            src={userData.avatar}
+            alt={userData.displayName}
+            width={48}
+            height={48}
+            className="rounded-full"
+          />
+        ) : (
+          <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-sm font-semibold">
+            {userData.username.charAt(0).toUpperCase()}
           </div>
         )}
-      </div>
+        <div className="flex-1 min-w-0">
+          <div className="font-medium truncate">{userData.displayName}</div>
+          <div className="text-sm text-muted-foreground truncate">
+            @{userData.username}
+          </div>
+          {userData.bio && (
+            <div className="text-xs text-muted-foreground truncate mt-1">
+              {userData.bio}
+            </div>
+          )}
+        </div>
+      </Link>
       <FollowButton username={userData.username} variant="compact" />
-    </Link>
+      {activeTab === "followers" && approvalEnabled && (
+        <RemoveFollowerButton
+          username={userData.username}
+          onRemoved={fetchFollowers}
+        />
+      )}
+    </div>
   );
 
   return (
@@ -493,6 +506,12 @@ function SearchPageInner() {
 
             {/* Followers Tab */}
             <TabsContent value="followers" className="space-y-4">
+              {user && (
+                <FollowRequests
+                  onChanged={fetchFollowers}
+                  onAvailabilityChange={setApprovalEnabled}
+                />
+              )}
               {!user ? (
                 <div className="rounded-lg border bg-muted/50 p-12 text-center">
                   <p className="text-lg text-muted-foreground">
