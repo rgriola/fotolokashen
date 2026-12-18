@@ -22,13 +22,17 @@ import {
   siteAssessmentReadsEnabled,
   siteAssessmentSelect,
 } from "@/lib/site-assessment-read";
-import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
+import {
+  locationReadAccess,
+  redactLocationContacts,
+  visibleUserSavePageIds,
+} from "@/lib/location-read-access";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
 import { associateStagedPhotos, PhotoUploadUnavailableError } from "@/lib/staged-photo-uploads";
-import { isLocationVisibility } from "@/lib/location-visibility";
+import { approvedFollowerLocationAccessEnabled, isLocationVisibility } from "@/lib/location-visibility";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import type { PublicUser } from "@/types/user";
 
@@ -62,6 +66,10 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   const where: any = {
     userId: user.id,
   };
+  const hideInaccessible = approvedFollowerLocationAccessEnabled();
+  if (hideInaccessible && order !== "asc" && order !== "desc") {
+    return apiError("Invalid sort order", 400, "INVALID_SORT_ORDER");
+  }
 
   // Add type filter if provided
   if (type) {
@@ -69,8 +77,9 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   }
 
   // Add bounds filter for viewport loading
+  let boundsFilter: ReturnType<typeof parseBoundsFilter> = null;
   try {
-    const boundsFilter = parseBoundsFilter(searchParams);
+    boundsFilter = parseBoundsFilter(searchParams);
     if (boundsFilter) {
       where.location = {
         ...where.location,
@@ -94,6 +103,19 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   const limit = Math.min(Math.max(1, isNaN(limitParam) ? 50 : limitParam), 100);
   const cursor = searchParams.get("cursor"); // userSave.id (string)
   const cursorId = cursor ? parseInt(cursor, 10) : undefined;
+  if (hideInaccessible && (order === "asc" || order === "desc")) {
+    where.id = {
+      in: await visibleUserSavePageIds(user, {
+        sort,
+        order,
+        type,
+        bounds: boundsFilter,
+        cursor: cursorId,
+        limit: limit + 1,
+      }),
+    };
+    orderBy = [orderBy, { id: order }];
+  }
 
   // Fetch user's saved locations (single query — photos joined via include to avoid N+1)
   const userSaves = await prisma.userSave.findMany({
@@ -117,13 +139,12 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
     },
     orderBy,
     take: limit + 1, // Fetch one extra to determine if there's a next page
-    ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+    ...(!hideInaccessible && cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
   });
 
   // Determine if there's a next page
   const hasNextPage = userSaves.length > limit;
   const page = hasNextPage ? userSaves.slice(0, limit) : userSaves;
-  const nextCursor = hasNextPage ? String(page[page.length - 1].id) : null;
 
   const assessmentReads = siteAssessmentReadsEnabled();
   const access = await locationReadAccess(
@@ -142,7 +163,14 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
   );
 
   // Attach ImageKit transform variants to each photo (no extra DB calls)
-  const locationsWithPhotos = page.map((userSave) => ({
+  const visiblePage = hideInaccessible
+    ? page.filter((save) => access.assessmentIds.has(save.location.id))
+    : page;
+  const nextCursor =
+    hasNextPage && visiblePage.length > 0
+      ? String(visiblePage[visiblePage.length - 1].id)
+      : null;
+  const locationsWithPhotos = visiblePage.map((userSave) => ({
     ...userSave,
     location: {
       ...redactLocationContacts(
@@ -162,7 +190,7 @@ export const GET = withAuth(async (request: NextRequest, user: PublicUser) => {
     pagination: {
       limit,
       nextCursor,
-      hasNextPage,
+      hasNextPage: hasNextPage && nextCursor !== null,
     },
   });
   response.headers.set("Cache-Control", "private, no-store");

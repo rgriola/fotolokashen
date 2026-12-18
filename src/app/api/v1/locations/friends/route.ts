@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import {
   apiResponse,
@@ -14,14 +15,16 @@ import {
   siteAssessmentReadsEnabled,
   visibleSiteAssessments,
 } from "@/lib/site-assessment-read";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
 
 /**
  * GET /api/v1/locations/friends
- * Get public locations from users the viewer follows, and "following"
- * locations whose owners follow the viewer.
+ * Get public and permitted follower-only locations from friends.
  * Requires authentication
  */
 export async function GET(request: NextRequest) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(request);
 
@@ -79,7 +82,6 @@ export async function GET(request: NextRequest) {
       return apiError(e as string, 400, "INVALID_BOUNDS");
     }
 
-    // Each branch checks the direction of the follow relationship explicitly.
     const friendsLocations = await prisma.userSave.findMany({
       where: {
         userId: { not: currentUserId },
@@ -90,7 +92,9 @@ export async function GET(request: NextRequest) {
           },
           {
             visibility: "following",
-            user: { following: { some: { followingId: currentUserId } } },
+            user: approvedFollowerLocationAccessEnabled()
+              ? { followers: { some: { followerId: currentUserId } } }
+              : { following: { some: { followingId: currentUserId } } },
           },
         ],
         ...(Object.keys(locationFilter).length > 0 && {
@@ -192,9 +196,16 @@ export async function GET(request: NextRequest) {
       nextCursor: nextCursor,
     });
     response.headers.set("Cache-Control", "private, no-store");
+    outcome = "success";
     return response;
   } catch (error: unknown) {
+    outcome = "error";
     console.error("Error fetching friends locations:", error);
     return apiError("Failed to fetch friends locations", 500, "FETCH_ERROR");
+  } finally {
+    metric("location.friends_reads", 1, { outcome });
+    metric("location.friends_read_duration_ms", performance.now() - startedAt, {
+      outcome,
+    });
   }
 }

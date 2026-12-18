@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 3:55 PM EST
+**Last updated:** December 18, 2026, 4:22 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -36,12 +36,45 @@ confirmation; this was not a full-app or deployed test. Follow operations emit
 `follow_requests.operations` and `follow_requests.duration_ms` metrics.
 No shared database migration or flag activation was performed for this step.
 
-**Do not enable `FEATURE_FOLLOW_APPROVAL` or
-`FEATURE_SITE_ASSESSMENT_READS` yet.** Existing `following` visibility still
-means people the creator follows, not approved followers. Pending or removed
-followers are not yet guaranteed to lose access across all location read paths.
-Remaining implementation must apply the new direction consistently to all location,
-assessment, contact, profile and share read paths; update web labels; and
+**Approved-follower access integration (December 18, 2026, 4:13 PM EST):**
+The default-off `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS` switches the
+shared assessment/contact check, profile location lists, search, photo access,
+friends feed, and share resolution to viewer-follows-owner direction. With the
+flag off, the existing owner-follows-viewer behavior remains. Approved
+relationships use existing `user_follows`; pending requests do not grant access.
+The isolated PostgreSQL assessment and visibility suites passed 39 tests,
+including request, approval, follower removal, both relationship directions,
+creator/admin access, contacts and assessments. The friends feed now emits
+`location.friends_reads` and `location.friends_read_duration_ms`. No shared
+database migration, deployment, or flag activation was performed.
+
+**Saved-copy visibility (December 18, 2026, 4:22 PM EST):** The user chose
+to hide an existing saved copy when its viewer loses access, rather than show
+a preview. With the new privacy flag on, inaccessible copies are excluded
+before saved-list pagination, return 404 from saved-location details, and are
+removed from location-group contents and counts. Their records are not deleted;
+they become visible again when access is restored. Creator and admin access is
+preserved. Tests cover pending requests, both follow directions, revocation,
+restoration, missing creator saves, the assessment flag, groups and pagination.
+Filtering and pagination happen in PostgreSQL without sending an unbounded
+list of hidden IDs to Prisma. Three local suites passed 60 tests.
+The filter emits `location.saved_visibility_checks` and
+`location.saved_visibility_duration_ms`. No shared database migration,
+deployment, or flag activation was performed.
+
+This is **not a complete privacy rollout**. Public feeds and secondary saves
+can still expose basic location data based on the saver's visibility. Audit
+and address those paths and other location read/write responses before
+activation. Web visibility labels still say "People I Follow"; they and iOS
+must be updated and tested before changing the policy. Anonymous public-page
+assessment display and deployed/browser verification also remain open.
+
+**Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
+`FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**
+With the new flag off, `following` visibility still means people the creator
+follows. Pending or removed followers are not yet guaranteed to lose access
+across all location read paths. Remaining implementation must audit and align
+all location, assessment, contact, profile and share read paths; update web labels; and
 test both directions, revoked approval, private and public visibility, and
 existing follows. Plan for older iOS clients and old deployments, whose follow
 endpoint still creates relationships without approval; older clients can also

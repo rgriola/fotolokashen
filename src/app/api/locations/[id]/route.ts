@@ -24,7 +24,7 @@ import {
 } from "@/lib/site-assessment-read";
 import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
 import { attachSignedPhotoUrls } from "@/lib/storage";
-import { isLocationVisibility } from "@/lib/location-visibility";
+import { approvedFollowerLocationAccessEnabled, isLocationVisibility } from "@/lib/location-visibility";
 import {
   visibilityVersionError,
   visibilitySaveIdError,
@@ -101,6 +101,14 @@ export async function GET(
     }
 
     const access = await locationReadAccess([userSave.location], user);
+    if (
+      approvedFollowerLocationAccessEnabled() &&
+      !access.assessmentIds.has(userSave.location.id)
+    ) {
+      const response = apiError("Location not found", 404, "NOT_FOUND");
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     const assessmentAllowed =
       siteAssessmentReadsEnabled() && access.assessmentIds.has(userSave.location.id);
     const siteAssessment = assessmentAllowed
