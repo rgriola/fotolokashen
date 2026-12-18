@@ -30,7 +30,9 @@ describe.skipIf(!databaseUrl)(
     let noFollowsToken: string;
     let cookieToken: string | null = null;
     let getProfileLocations: typeof import("@/app/api/v1/users/[username]/locations/route").GET;
+    let getPublicProfile: typeof import("@/app/api/v1/users/[username]/route").GET;
     let getFriendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
+    let getPublicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
     let getLocationPhotos: typeof import("@/app/api/locations/[id]/photos/route").GET;
     let requestFollow: typeof import("@/app/api/v1/users/[username]/follow/route").POST;
     let resolveFollowRequest: typeof import("@/app/api/v1/users/me/follow-requests/[id]/route").PATCH;
@@ -49,6 +51,7 @@ describe.skipIf(!databaseUrl)(
     let sharedMetadata: typeof import("@/app/shared/[id]/page").generateMetadata;
     let sharePage: typeof import("@/app/s/[token]/page").default;
     let searchByLocation: typeof import("@/lib/search-utils").searchByLocation;
+    let userLocationsPage: typeof import("@/app/[username]/locations/page").default;
     const testSecret = "isolated-visibility-test-secret";
     const createdUserIds: number[] = [];
 
@@ -171,8 +174,12 @@ describe.skipIf(!databaseUrl)(
       }));
       ({ GET: getProfileLocations } =
         await import("@/app/api/v1/users/[username]/locations/route"));
+      ({ GET: getPublicProfile } =
+        await import("@/app/api/v1/users/[username]/route"));
       ({ GET: getFriendsLocations } =
         await import("@/app/api/v1/locations/friends/route"));
+      ({ GET: getPublicLocations } =
+        await import("@/app/api/v1/locations/public/route"));
       ({ GET: getLocationPhotos } =
         await import("@/app/api/locations/[id]/photos/route"));
       ({ POST: requestFollow } =
@@ -200,6 +207,8 @@ describe.skipIf(!databaseUrl)(
         await import("@/app/shared/[id]/page"));
       ({ default: sharePage } = await import("@/app/s/[token]/page"));
       ({ searchByLocation } = await import("@/lib/search-utils"));
+      ({ default: userLocationsPage } =
+        await import("@/app/[username]/locations/page"));
 
       [owner, viewer, reverseViewer, noFollowsViewer, reverseOwner] =
         await Promise.all([
@@ -328,6 +337,137 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
+    it("prevents secondary saves from broadening creator visibility across feeds and profiles", async () => {
+        const fixtureIds: number[] = [];
+        const newFollow = { followerId: reverseViewer.id, followingId: reverseOwner.id };
+        const admin = await createUser("visibility_admin");
+        await db.user.update({ where: { id: admin.id }, data: { isAdmin: true } });
+        const adminToken = await sessionFor(admin);
+        const saverToken = await sessionFor(reverseOwner);
+        await db.userFollow.create({ data: newFollow });
+        await db.userFollow.create({ data: { followerId: admin.id, followingId: reverseOwner.id } });
+        try {
+          const fixture = [];
+          for (const [index, visibility] of ["public", "following", "private", "missing"].entries()) {
+            const location = await saveLocation(owner, `Secondary ${visibility}`, visibility === "missing" ? "private" : visibility);
+            fixtureIds.push(location.id);
+            await db.location.update({
+              where: { id: location.id },
+              data: { lat: 40, lng: -70, createdAt: new Date(2030, 0, index + 1) },
+            });
+            await db.userSave.create({
+              data: {
+                userId: reverseOwner.id,
+                locationId: location.id,
+                visibility: "public",
+                savedAt: new Date(2030, 0, index + 1),
+              },
+            });
+            if (visibility === "missing") {
+              await db.userSave.delete({
+                where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+              });
+            }
+            fixture.push(location);
+          }
+          const [publicSite, followingSite, privateSite, missingSite] = fixture;
+          const publicFeed = async (token: string, cursor?: string) => {
+            const response = await getPublicLocations(request(
+              `/api/v1/locations/public?bounds=39,-71,41,-69&limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+              token,
+            ));
+            expect(response.status).toBe(200);
+            return response.json();
+          };
+          const profile = async (token?: string, page = 1) => {
+            const response = await getProfileLocations(
+              request(`/api/v1/users/${reverseOwner.username}/locations?limit=1&page=${page}`, token),
+              { params: Promise.resolve({ username: reverseOwner.username }) },
+            );
+            expect(response.status).toBe(200);
+            return response.json();
+          };
+          const publicCount = async () => {
+            const response = await getPublicProfile(
+              request(`/api/v1/users/${reverseOwner.username}`),
+              { params: Promise.resolve({ username: reverseOwner.username }) },
+            );
+            expect(response.status).toBe(200);
+            return { count: (await response.json()).publicLocationCount, cache: response.headers.get("cache-control") };
+          };
+          const photoStatus = async (location: Location, token: string) =>
+            (await getLocationPhotos(request(`/api/locations/${location.id}/photos`, token), {
+              params: Promise.resolve({ id: String(location.id) }),
+            })).status;
+
+          vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+          expect((await publicCount()).count).toBe(5);
+          expect((await publicFeed(viewerToken)).locations[0].id).toBe(missingSite.id);
+          expect(await photoStatus(privateSite, viewerToken)).toBe(200);
+          expect((await searchByLocation(privateSite.id, viewer.id)).map((user) => user.id)).toContain(reverseOwner.id);
+
+          vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+          expect(await publicCount()).toEqual({ count: 2, cache: "private, no-store" });
+          const publicPage = await publicFeed(reverseViewerToken);
+          expect(publicPage.locations.map((location: { id: number }) => location.id)).toEqual([publicSite.id]);
+          expect(publicPage.hasMore).toBe(true);
+          const publicNext = await publicFeed(reverseViewerToken, publicPage.nextCursor);
+          expect(publicNext.locations.map((location: { id: number }) => location.id)).toEqual([publicSite.id]);
+          expect(publicNext.hasMore).toBe(false);
+          const friendsResponse = await getFriendsLocations(
+            request("/api/v1/locations/friends?bounds=39,-71,41,-69&limit=1", viewerToken),
+          );
+          const friends = await friendsResponse.json();
+          expect(friends.locations.map((location: { id: number }) => location.id)).toEqual([publicSite.id]);
+          expect(friends.hasMore).toBe(false);
+
+          const anonymousProfile = await profile();
+          expect(anonymousProfile.pagination.total).toBe(2);
+          expect(anonymousProfile.locations[0].location.id).toBe(publicSite.id);
+          const approvedProfile = await profile(reverseViewerToken);
+          expect(approvedProfile.pagination.total).toBe(4);
+          expect(approvedProfile.locations[0].location.id).toBe(followingSite.id);
+          expect((await profile(reverseViewerToken, 2)).locations[0].location.id).toBe(publicSite.id);
+          const adminProfile = await profile(adminToken);
+          expect(adminProfile.pagination.total).toBe(6);
+          expect(adminProfile.locations[0].location.id).toBe(missingSite.id);
+          expect(await photoStatus(privateSite, saverToken)).toBe(404);
+          expect(await photoStatus(followingSite, reverseViewerToken)).toBe(200);
+          expect(await searchByLocation(privateSite.id, viewer.id)).toEqual([]);
+          expect((await searchByLocation(publicSite.id, viewer.id)).map((user) => user.id)).toContain(reverseOwner.id);
+          expect((await createShare(
+            request(`/api/locations/${privateSite.id}/share`, saverToken, { method: "POST" }),
+            { params: Promise.resolve({ id: String(privateSite.id) }) },
+          )).status).toBe(404);
+
+          cookieToken = null;
+          const html = renderToStaticMarkup(await userLocationsPage({
+            params: Promise.resolve({ username: reverseOwner.username }),
+          }));
+          expect(html).toContain(publicSite.name);
+          expect(html).not.toContain(privateSite.name);
+          expect(html).not.toContain(followingSite.name);
+          expect(html).not.toContain(missingSite.name);
+
+          await db.userFollow.delete({ where: { followerId_followingId: { followerId: reverseViewer.id, followingId: owner.id } } });
+          expect((await profile(reverseViewerToken)).pagination.total).toBe(3);
+          expect(await photoStatus(followingSite, reverseViewerToken)).toBe(404);
+          await db.userFollow.create({ data: { followerId: reverseViewer.id, followingId: owner.id } });
+          expect((await profile(reverseViewerToken)).pagination.total).toBe(4);
+          expect(await photoStatus(followingSite, reverseViewerToken)).toBe(200);
+        } finally {
+          cookieToken = null;
+          await db.userFollow.upsert({
+            where: { followerId_followingId: { followerId: reverseViewer.id, followingId: owner.id } },
+            create: { followerId: reverseViewer.id, followingId: owner.id },
+            update: {},
+          });
+          await db.userFollow.deleteMany({ where: newFollow });
+          await db.location.deleteMany({ where: { id: { in: fixtureIds } } });
+          vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+        }
+    });
+
     it("applies approved-follower access to profile, friends, search, photos and shares", async () => {
       vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
       vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
@@ -348,7 +488,6 @@ describe.skipIf(!databaseUrl)(
       await db.siteAssessment.create({
         data: { locationId: followingLocation.id, lighting: "Follower lighting" },
       });
-
       const assertAccess = async (sessionToken: string, userId: number, allowed: boolean) => {
         const profile = await (await profileLocations(sessionToken)).json();
         const names = profile.locations.map((save: { location: { name: string } }) => save.location.name);

@@ -20,6 +20,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
   let friendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
   let publicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
   let getLocationGroup: typeof import("@/app/api/location-groups/[id]/route").GET;
+  let updateLocationGroup: typeof import("@/app/api/location-groups/[id]/route").PATCH;
   let listLocationGroups: typeof import("@/app/api/location-groups/route").GET;
   let shareLinks: typeof import("@/lib/share-links");
 
@@ -90,7 +91,7 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
       await import("@/app/api/v1/locations/friends/route"));
     ({ GET: publicLocations } =
       await import("@/app/api/v1/locations/public/route"));
-    ({ GET: getLocationGroup } =
+    ({ GET: getLocationGroup, PATCH: updateLocationGroup } =
       await import("@/app/api/location-groups/[id]/route"));
     ({ GET: listLocationGroups } =
       await import("@/app/api/location-groups/route"));
@@ -1121,10 +1122,20 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
           new NextRequest("https://example.test/api/location-groups"),
           { params: Promise.resolve({}) },
         );
+        const updateGroupResponse = await updateLocationGroup(
+          new NextRequest(`https://example.test/api/location-groups/${group.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Approved policy group" }),
+          }),
+          { params: Promise.resolve({ id: String(group.id) }) },
+        );
         expect(detailResponse.status).toBe(assessment ? 200 : 404);
         expect(listResponse.status).toBe(200);
         expect(groupResponse.status).toBe(200);
         expect(groupsResponse.status).toBe(200);
+        expect(updateGroupResponse.status).toBe(200);
+        expect((await updateGroupResponse.json()).group.locationCount).toBe(assessment ? 1 : 0);
         const listedSave = (await listResponse.json()).locations.find(
           (save: { id: number }) => save.id === viewerSave.id,
         );

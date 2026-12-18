@@ -3,8 +3,10 @@ import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/username-utils";
 import { getSignedPhotoVariants } from "@/lib/storage";
-import { getPageViewerId } from "@/lib/page-auth";
-import { visibleLocationSaves } from "@/lib/location-visibility";
+import { getPageViewer } from "@/lib/page-auth";
+import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "@/lib/location-visibility";
+import { visibleCreatorLocationIds } from "@/lib/location-read-access";
+import type { PublicUser } from "@/types/user";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -32,16 +34,20 @@ async function getUserByUsername(username: string) {
   });
 }
 
-async function getUserLocations(userId: number, viewerId: number | null) {
-  return await prisma.userSave.findMany({
+async function getUserLocations(
+  userId: number,
+  viewer: Pick<PublicUser, "id" | "isAdmin"> | null,
+) {
+  const saves = await prisma.userSave.findMany({
     where: {
       userId,
-      ...visibleLocationSaves(viewerId),
+      ...visibleLocationSaves(viewer?.id ?? null),
     },
     include: {
       location: {
         select: {
           id: true,
+          createdBy: true,
           name: true,
           address: true,
           lat: true,
@@ -63,6 +69,9 @@ async function getUserLocations(userId: number, viewerId: number | null) {
       savedAt: "desc",
     },
   });
+  if (!approvedFollowerLocationAccessEnabled()) return saves;
+  const ids = await visibleCreatorLocationIds(saves.map((save) => save.location), viewer);
+  return saves.filter(({ location }) => ids.has(location.id));
 }
 
 export async function generateMetadata({
@@ -98,7 +107,7 @@ export default async function UserLocationsPage({
     notFound();
   }
 
-  const locations = await getUserLocations(user.id, await getPageViewerId());
+  const locations = await getUserLocations(user.id, await getPageViewer());
   const displayName =
     user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`

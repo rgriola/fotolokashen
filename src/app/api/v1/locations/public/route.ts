@@ -14,6 +14,9 @@ import {
   siteAssessmentReadsEnabled,
   visibleSiteAssessments,
 } from "@/lib/site-assessment-read";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { visibleSocialFeedPageIds } from "@/lib/location-read-access";
+import type { BoundsFilter } from "@/lib/api-middleware";
 
 /**
  * GET /api/v1/locations/public
@@ -67,8 +70,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Add bounds filtering if provided
+    let boundsFilter: BoundsFilter | null;
     try {
-      const boundsFilter = parseBoundsFilter(searchParams);
+      boundsFilter = parseBoundsFilter(searchParams);
       if (boundsFilter) {
         locationFilter.lat = boundsFilter.lat;
         locationFilter.lng = boundsFilter.lng;
@@ -84,9 +88,16 @@ export async function GET(request: NextRequest) {
       },
     };
 
-    const publicLocations = await prisma.userSave.findMany({
-      where: whereClause,
-      take: limit + 1, // Fetch one extra to check if there are more
+    const newPolicy = approvedFollowerLocationAccessEnabled();
+    const visibleIds = newPolicy
+      ? await visibleSocialFeedPageIds(authResult.user, {
+          feed: "public", type: typeFilter, bounds: boundsFilter,
+          cursor: cursorId, limit: limit + 1,
+        })
+      : null;
+    const fetchedLocations = await prisma.userSave.findMany({
+      where: { ...whereClause, ...(visibleIds && { id: { in: visibleIds } }) },
+      take: limit + 1,
       select: {
         id: true,
         locationId: true,
@@ -126,8 +137,24 @@ export async function GET(request: NextRequest) {
       },
       // Stable ordering: savedAt desc with id desc tiebreaker for cursor stability
       orderBy: [{ savedAt: "desc" }, { id: "desc" }],
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      ...(!newPolicy && cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
     });
+
+    const creatorSaves = newPolicy && fetchedLocations.length
+      ? await prisma.userSave.findMany({
+          where: {
+            visibility: "public",
+            OR: fetchedLocations.map(({ location }) => ({
+              userId: location.createdBy, locationId: location.id,
+            })),
+          },
+          select: { locationId: true },
+        })
+      : [];
+    const publicCreatorIds = new Set(creatorSaves.map((save) => save.locationId));
+    const publicLocations = newPolicy
+      ? fetchedLocations.filter(({ location }) => publicCreatorIds.has(location.id))
+      : fetchedLocations;
 
     // Check if there are more results
     const hasMore = publicLocations.length > limit;

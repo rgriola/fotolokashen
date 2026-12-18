@@ -16,6 +16,8 @@ import {
   visibleSiteAssessments,
 } from "@/lib/site-assessment-read";
 import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { locationReadAccess, visibleSocialFeedPageIds } from "@/lib/location-read-access";
+import type { BoundsFilter } from "@/lib/api-middleware";
 
 /**
  * GET /api/v1/locations/friends
@@ -72,8 +74,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Add bounds filtering if provided
+    let boundsFilter: BoundsFilter | null;
     try {
-      const boundsFilter = parseBoundsFilter(searchParams);
+      boundsFilter = parseBoundsFilter(searchParams);
       if (boundsFilter) {
         locationFilter.lat = boundsFilter.lat;
         locationFilter.lng = boundsFilter.lng;
@@ -82,9 +85,17 @@ export async function GET(request: NextRequest) {
       return apiError(e as string, 400, "INVALID_BOUNDS");
     }
 
-    const friendsLocations = await prisma.userSave.findMany({
+    const newPolicy = approvedFollowerLocationAccessEnabled();
+    const visibleIds = newPolicy
+      ? await visibleSocialFeedPageIds(authResult.user, {
+          feed: "friends", type: typeFilter, bounds: boundsFilter,
+          cursor: cursorId, limit: limit + 1,
+        })
+      : null;
+    const fetchedLocations = await prisma.userSave.findMany({
       where: {
         userId: { not: currentUserId },
+        ...(visibleIds && { id: { in: visibleIds } }),
         OR: [
           {
             visibility: "public",
@@ -92,7 +103,7 @@ export async function GET(request: NextRequest) {
           },
           {
             visibility: "following",
-            user: approvedFollowerLocationAccessEnabled()
+            user: newPolicy
               ? { followers: { some: { followerId: currentUserId } } }
               : { following: { some: { followingId: currentUserId } } },
           },
@@ -143,8 +154,15 @@ export async function GET(request: NextRequest) {
       },
       // Stable ordering: savedAt desc with id desc tiebreaker for cursor stability
       orderBy: [{ savedAt: "desc" }, { id: "desc" }],
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      ...(!newPolicy && cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
     });
+
+    const access = newPolicy
+      ? await locationReadAccess(fetchedLocations.map((save) => save.location), authResult.user)
+      : null;
+    const friendsLocations = access
+      ? fetchedLocations.filter(({ location }) => access.assessmentIds.has(location.id))
+      : fetchedLocations;
 
     // Check if there are more results
     const hasMore = friendsLocations.length > limit;

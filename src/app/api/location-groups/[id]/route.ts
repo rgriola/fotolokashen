@@ -8,7 +8,7 @@ import {
   withAuth,
 } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
-import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-access";
+import { locationReadAccess, redactLocationContacts, visibleCreatorLocationIds } from "@/lib/location-read-access";
 import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
 import type { PublicUser } from "@/types/user";
 
@@ -152,10 +152,19 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       },
     });
 
+    let locationCount = group._count.locations;
+    if (approvedFollowerLocationAccessEnabled()) {
+      const locations = await prisma.location.findMany({
+        where: { groupId },
+        select: { id: true, createdBy: true },
+      });
+      locationCount = (await visibleCreatorLocationIds(locations, user)).size;
+    }
+
     return apiResponse({
       group: {
         ...group,
-        locationCount: group._count.locations,
+        locationCount,
         _count: undefined,
       },
     });

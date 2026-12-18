@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { apiError } from "@/lib/api-middleware";
 import { normalizeUsername } from "@/lib/username-utils";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { visiblePublicSaveCount } from "@/lib/location-read-access";
 
 /**
  * GET /api/v1/users/:username
@@ -57,6 +59,11 @@ export async function GET(
       return apiError("User not found", 404, "USER_NOT_FOUND");
     }
 
+    const newPolicy = approvedFollowerLocationAccessEnabled();
+    const publicLocationCount = newPolicy
+      ? await visiblePublicSaveCount(user.id)
+      : user._count.savedLocations;
+
     // Format response for mobile
     const responseData = {
       id: user.id,
@@ -70,7 +77,7 @@ export async function GET(
       avatar: user.avatar,
       bannerImage: user.bannerImage,
       bio: user.bio,
-      publicLocationCount: user._count.savedLocations,
+      publicLocationCount,
       joinedAt: user.createdAt.toISOString(),
       profileUrl: `/@${user.username}`,
     };
@@ -78,7 +85,7 @@ export async function GET(
     const response = NextResponse.json(responseData, { status: 200 });
     response.headers.set(
       "Cache-Control",
-      "public, s-maxage=60, stale-while-revalidate=120",
+      newPolicy ? "private, no-store" : "public, s-maxage=60, stale-while-revalidate=120",
     );
     response.headers.set("X-API-Version", "1.0");
     return response;

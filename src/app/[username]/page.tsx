@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { getPageViewerId } from "@/lib/page-auth";
 import prisma from "@/lib/prisma";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { visiblePublicSaveCount } from "@/lib/location-read-access";
 import { normalizeUsername } from "@/lib/username-utils";
 // import { getImageKitUrl } from '@/lib/storage';
 import Image from "next/image";
@@ -178,6 +180,10 @@ export default async function UserProfilePage({
       ? `${user.firstName} ${user.lastName}`
       : user.username;
 
+  const publicLocationCount = approvedFollowerLocationAccessEnabled()
+    ? await visiblePublicSaveCount(user.id)
+    : user._count.savedLocations;
+
   return (
     <div className="min-h-screen bg-background">
       {/* Banner Image */}
@@ -255,7 +261,7 @@ export default async function UserProfilePage({
             isOwnProfile={isOwnProfile}
             allowFollowRequests={user.allowFollowRequests}
             stats={{
-              publicLocations: user._count.savedLocations,
+              publicLocations: publicLocationCount,
               followers: user._count.followers,
               following: user._count.following,
             }}
