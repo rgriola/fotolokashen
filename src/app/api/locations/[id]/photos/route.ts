@@ -7,7 +7,8 @@ import {
   requireAuth,
 } from "@/lib/api-middleware";
 import { attachSignedPhotoUrls } from "@/lib/storage";
-import { visibleLocationSaves } from "@/lib/location-visibility";
+import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "@/lib/location-visibility";
+import { locationReadAccess } from "@/lib/location-read-access";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { photoExifFromRecord } from "@/lib/photo-exif";
 import { photoUploadsBelongToUser } from "@/lib/photo-upload-ownership";
@@ -56,6 +57,13 @@ export async function GET(
 
     if (!location) {
       return apiError("Location not found", 404);
+    }
+
+    if (approvedFollowerLocationAccessEnabled()) {
+      const access = await locationReadAccess([location], authResult.user);
+      if (!access.assessmentIds.has(location.id)) {
+        return apiError("Location not found", 404);
+      }
     }
 
     // Parse pagination parameters

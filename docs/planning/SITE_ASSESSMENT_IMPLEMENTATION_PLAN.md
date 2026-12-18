@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 4:22 PM EST
+**Last updated:** December 18, 2026, 4:47 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -62,12 +62,38 @@ The filter emits `location.saved_visibility_checks` and
 `location.saved_visibility_duration_ms`. No shared database migration,
 deployment, or flag activation was performed.
 
-This is **not a complete privacy rollout**. Public feeds and secondary saves
-can still expose basic location data based on the saver's visibility. Audit
-and address those paths and other location read/write responses before
-activation. Web visibility labels still say "People I Follow"; they and iOS
-must be updated and tested before changing the policy. Anonymous public-page
-assessment display and deployed/browser verification also remain open.
+**Creator visibility across discovery (December 18, 2026, 4:47 PM EST):**
+With the new privacy flag on, the public feed requires both the creator's and
+the saver's copies to be public. The friends feed, public profile location
+lists, location-based people search, and photo list additionally enforce the
+creator's visibility, including when a secondary saver has made a copy public.
+Profile public-location counts use the same public-only rule. Profile and
+social-feed pagination apply visibility in PostgreSQL before pagination; the
+results are rechecked before serialization. A saver who loses creator access
+cannot mint a new share link, but can still list and revoke existing links.
+Existing bearer links retain their previously approved limited-preview behavior.
+Group-update responses count only currently visible locations. All of these
+changes preserve legacy behavior when the flag is off.
+
+The two disposable local PostgreSQL integration suites passed 41 tests,
+including flag-off compatibility, secondary saves, missing creator copies,
+public/following/private visibility, pagination, admin access, revocation and
+restoration, photo access, share creation, profile counts and group updates.
+TypeScript and targeted lint passed; lint reported four pre-existing warnings.
+The new bounded metrics are `location.social_visibility_checks`,
+`location.social_visibility_duration_ms`, `location.profile_visibility_checks`
+and `location.profile_visibility_duration_ms`. No shared database migration or
+flag activation was performed for this milestone. A pushed branch may trigger
+a Preview build, which requires separate verification.
+
+This is **not a complete privacy rollout**. Further audit and end-to-end
+verification of all location read/write and sharing paths is still required.
+Previously issued bearer links intentionally retain their limited previews;
+ImageKit's unsigned access and previously issued URLs are separate exposure
+and rollout concerns. Web visibility labels still say "People I Follow"; they
+and iOS must be updated and tested before changing the policy. Anonymous
+public-page assessment display, mixed-version follow compatibility, cache
+invalidation, and deployed/browser verification also remain open.
 
 **Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
 `FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**

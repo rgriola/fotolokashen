@@ -12,6 +12,8 @@ import {
   SHARE_LINK_TTL_MS,
 } from "@/lib/share-links";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import { locationReadAccess } from "@/lib/location-read-access";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -100,9 +102,16 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     const save = await prisma.userSave.findFirst({
       where: { userId: auth.user.id, locationId },
-      select: { id: true },
+      select: { id: true, location: { select: { id: true, createdBy: true } } },
     });
     if (!save) return apiError("Location not found", 404, "NOT_FOUND");
+
+    if (approvedFollowerLocationAccessEnabled()) {
+      const access = await locationReadAccess([save.location], auth.user);
+      if (!access.assessmentIds.has(locationId)) {
+        return apiError("Location not found", 404, "NOT_FOUND");
+      }
+    }
 
     const shareOrigin = shareBaseUrl();
     const token = createShareToken();

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { apiError, authErrorResponse, requireAuth } from "@/lib/api-middleware";
 import { getSignedPhotoVariants } from "@/lib/storage";
-import { visibleLocationSaves } from "@/lib/location-visibility";
+import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "@/lib/location-visibility";
+import { visibleCreatorLocationIds, visibleProfileSavePage } from "@/lib/location-read-access";
 import { normalizeUsername } from "@/lib/username-utils";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
@@ -63,12 +64,15 @@ export async function GET(
       ...visibleLocationSaves(viewerId),
     };
 
-    const totalCount = await prisma.userSave.count({
-      where,
-    });
+    const viewer = authResult.authorized ? authResult.user ?? null : null;
+    const newPolicy = approvedFollowerLocationAccessEnabled();
+    const visiblePage = newPolicy
+      ? await visibleProfileSavePage(viewer, user.id, offset, limit)
+      : null;
+    const totalCount = visiblePage?.total ?? await prisma.userSave.count({ where });
 
-    const locations = await prisma.userSave.findMany({
-      where,
+    const fetchedLocations = await prisma.userSave.findMany({
+      where: { ...where, ...(visiblePage && { id: { in: visiblePage.ids } }) },
       include: {
         location: {
           include: {
@@ -81,10 +85,19 @@ export async function GET(
           },
         },
       },
-      orderBy: [{ location: { createdAt: "desc" } }],
+      orderBy: newPolicy
+        ? [{ location: { createdAt: "desc" } }, { id: "desc" }]
+        : [{ location: { createdAt: "desc" } }],
       take: limit,
-      skip: offset,
+      skip: newPolicy ? 0 : offset,
     });
+
+    const creatorIds = newPolicy
+      ? await visibleCreatorLocationIds(fetchedLocations.map((save) => save.location), viewer)
+      : null;
+    const locations = creatorIds
+      ? fetchedLocations.filter(({ location }) => creatorIds.has(location.id))
+      : fetchedLocations;
 
     // Format response for mobile
     const formattedLocations = locations.map((save) => ({

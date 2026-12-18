@@ -5,7 +5,8 @@
 
 import prisma from "./prisma";
 import { Prisma } from "@prisma/client";
-import { visibleLocationSaves } from "./location-visibility";
+import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "./location-visibility";
+import { locationReadAccess } from "./location-read-access";
 
 export interface SearchResult {
   id: number;
@@ -290,6 +291,16 @@ export async function searchByLocation(
   currentUserId: number,
   limit: number = 20,
 ): Promise<SearchResult[]> {
+  if (approvedFollowerLocationAccessEnabled()) {
+    const [location, viewer] = await Promise.all([
+      prisma.location.findUnique({ where: { id: locationId }, select: { id: true, createdBy: true } }),
+      prisma.user.findUnique({ where: { id: currentUserId }, select: { id: true, isAdmin: true } }),
+    ]);
+    if (!viewer) throw new Error("Search viewer not found");
+    if (!location) return [];
+    const access = await locationReadAccess([location], viewer);
+    if (!access.assessmentIds.has(locationId)) return [];
+  }
   const users = await prisma.user.findMany({
     where: {
       id: { not: currentUserId },
