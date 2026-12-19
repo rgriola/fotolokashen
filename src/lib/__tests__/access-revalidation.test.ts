@@ -69,4 +69,39 @@ describe("access revalidation", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(load).toHaveBeenCalledOnce();
   });
+
+  it("hides immediately on focus and reports a failed recheck", async () => {
+    const load = vi.fn()
+      .mockResolvedValueOnce("allowed")
+      .mockRejectedValueOnce(new Error("offline"));
+    const onChecking = vi.fn();
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    const watcher = watchAccess({ load, onChecking, onSuccess, onError });
+    await vi.advanceTimersByTimeAsync(0);
+
+    windowTarget.dispatchEvent(new Event("focus"));
+    expect(onChecking).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledOnce();
+    watcher.stop();
+  });
+
+  it("hides and rechecks when restored from the browser history cache", async () => {
+    const load = vi.fn().mockResolvedValue("allowed");
+    const onChecking = vi.fn();
+    const onSuccess = vi.fn();
+    const watcher = watchAccess({ load, onChecking, onSuccess, onError: vi.fn() });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const pageShow = new Event("pageshow");
+    Object.defineProperty(pageShow, "persisted", { value: true });
+    windowTarget.dispatchEvent(pageShow);
+    expect(onChecking).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(onSuccess).toHaveBeenCalledTimes(2);
+    watcher.stop();
+  });
 });

@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 12:02 AM EST
+**Last updated:** December 19, 2026, 12:14 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,28 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### Browser revocation verification (December 19, 2026, 12:14 AM EST)
+
+An isolated Turbopack development app, disposable PostgreSQL database and
+headless Chrome with synthetic accounts exercised the authenticated saved
+location panel and bearer-link page. Before follower removal, both displayed
+the assessment and contact. After removal, the open panel hid them on its
+periodic recheck; the share page returned to its limited preview after an
+actual background-to-foreground tab transition. Browser back navigation also
+returned to the limited share preview without the restricted fields. Blocking
+the share API caused the visible details to be replaced by the verification
+error. After a public assessment was made private, returning via browser
+history showed a 404 without assessment or contact details. Unit tests also
+cover focus failure and the persisted `pageshow` history-cache event; the
+browser test did not establish that the back-forward cache was used.
+
+The test app used local placeholder credentials and blocked external hostname
+resolution. Its initial webpack run could not compile `/locations` because
+the existing Joyride dependency imports React DOM exports removed in React 19;
+the browser checks above used the normal Turbopack development server instead.
+This is not a production-build, deployed-environment, or iOS UI verification.
+Follow approval and rollback coordination remain prerequisites for activation.
 
 ### Readiness branches: access revalidation and iOS compatibility
 
@@ -28,9 +50,8 @@ TypeScript passed. Targeted lint reported two pre-existing warnings. An isolated
 browser and database confirmed a public assessment loaded, disappeared after
 visibility revocation on the periodic check, and returned after access was
 restored. A simulated focus/visibility event and a stalled request exercised
-the hidden and timeout states. Actual cross-tab return, browser history,
-authenticated panel and bearer-link UI flows have not been independently
-verified end to end in this milestone.
+the hidden and timeout states. The later browser verification above covers
+cross-tab return, history, the authenticated panel, and the bearer-link UI.
 
 The iOS compatibility branch supports pending follow requests, cancellation,
 approval, rejection and follower removal; sends the pending-capability header;
