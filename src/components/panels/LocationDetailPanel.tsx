@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { z } from "zod";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,8 @@ import { PhotoGallery } from "../locations/PhotoGallery";
 import type { Location } from "@/types/location";
 import { getOptimizedAvatarUrl } from "@/lib/storage";
 import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
+import { watchAccess } from "@/lib/access-revalidation";
+import { siteAssessmentResponseSchema } from "@/lib/site-assessment-response";
 
 interface LocationDetailPanelProps {
   location: Location;
@@ -59,10 +62,89 @@ interface LocationDetailPanelProps {
   onViewOnMap?: (location: Location) => void;
   onClose?: () => void;
   source?: "user" | "friend" | "public";
+  saverId?: number;
+  verifyAssessment?: boolean;
   canEdit?: boolean;
 }
 
-export function LocationDetailPanel({
+const socialAccessSchema = z.object({ siteAssessment: siteAssessmentResponseSchema.nullable() });
+const savedAccessSchema = socialAccessSchema.extend({
+  contactPerson: z.string().nullable(),
+  contactPhone: z.string().nullable(),
+  entryPoint: z.string().nullable(),
+  parking: z.string().nullable(),
+  access: z.string().nullable(),
+  operatingHours: z.string().nullable(),
+});
+type AccessSnapshot = z.infer<typeof socialAccessSchema> | z.infer<typeof savedAccessSchema>;
+
+export function LocationDetailPanel(props: LocationDetailPanelProps) {
+  const source = props.source ?? "user";
+  const needsCheck = props.verifyAssessment !== false && props.location.siteAssessment !== undefined;
+  const saverId = props.saverId ?? props.location.userSave?.userId;
+  const url = needsCheck && (source === "user" || saverId)
+    ? `/api/locations/${props.location.id}/assessment-access?${new URLSearchParams({
+        source,
+        ...(source !== "user" && { saver: String(saverId) }),
+      })}`
+    : null;
+  const [snapshot, setSnapshot] = useState<{ url: string; value: AccessSnapshot } | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const retry = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!url) return;
+    const watcher = watchAccess({
+      load: async (signal) => {
+        const response = await fetch(url, { cache: "no-store", credentials: "include", signal });
+        if (!response.ok) throw new Error(`Assessment access check failed (${response.status})`);
+        return (source === "user" ? savedAccessSchema : socialAccessSchema).parse(await response.json());
+      },
+      onChecking: () => {
+        setSnapshot(null);
+        setFailedUrl(null);
+      },
+      onSuccess: (value) => {
+        setSnapshot({ url, value });
+        setFailedUrl(null);
+      },
+      onError: (error) => {
+        console.error("Could not verify assessment access:", error);
+        setSnapshot(null);
+        setFailedUrl(url);
+      },
+    });
+    retry.current = watcher.check;
+    return () => {
+      retry.current = null;
+      watcher.stop();
+    };
+  }, [url, source]);
+
+  if (needsCheck && (!url || snapshot?.url !== url)) {
+    const failed = !url || failedUrl === url;
+    return (
+      <div className="space-y-4 p-4">
+        <p role={failed ? "alert" : "status"}>
+          {failed ? "Unable to verify access to this location." : "Checking location access..."}
+        </p>
+        {failed && url && (
+          <Button variant="outline" onClick={() => retry.current?.()}>Retry</Button>
+        )}
+        {props.onClose && <Button variant="outline" onClick={props.onClose}>Close</Button>}
+      </div>
+    );
+  }
+
+  return (
+    <LocationDetailPanelContent
+      {...props}
+      location={needsCheck && snapshot ? { ...props.location, ...snapshot.value } : props.location}
+    />
+  );
+}
+
+function LocationDetailPanelContent({
   location,
   onEdit,
   onDelete,

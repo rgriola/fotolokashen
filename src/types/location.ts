@@ -77,6 +77,7 @@ export interface LocationWithCreator extends Location {
 // Location with source info (used when merging user/friends/public locations)
 export interface LocationWithSource extends Location {
   source: "user" | "friend" | "public";
+  sourceUserId?: number;
 }
 
 export interface UserSave {

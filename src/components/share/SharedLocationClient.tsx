@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ExternalLink, MapPin, Smartphone } from "lucide-react";
@@ -11,16 +11,91 @@ import { sharedLocationMapUrl } from "@/lib/shared-location-map";
 import { SHARE_RETURN_KEY } from "@/lib/share-return";
 import { hasAcceptedLegalDocuments } from "@/lib/legal";
 import { siteAssessmentFields } from "@/lib/site-assessment-fields";
+import { watchAccess } from "@/lib/access-revalidation";
 
 interface SharedLocationClientProps {
-  location: ShareLinkPayload;
   token: string;
 }
 
+export async function loadSharedLocation(token: string, signal: AbortSignal) {
+  const url = `/api/share/${encodeURIComponent(token)}`;
+  let response = await fetch(url, {
+    cache: "no-store",
+    credentials: "include",
+    signal,
+  });
+  if (response.status === 403) {
+    const error = await response.json() as { code?: string };
+    if (error.code === "TERMS_ACCEPTANCE_REQUIRED") {
+      response = await fetch(url, { cache: "no-store", credentials: "omit", signal });
+    }
+  }
+  if (!response.ok) throw new Error(`Share access check failed (${response.status})`);
+  const data = await response.json() as { share?: ShareLinkPayload };
+  if (
+    !data.share ||
+    (data.share.view !== "full" && data.share.view !== "preview") ||
+    !Array.isArray(data.share.photos)
+  ) {
+    throw new Error("Invalid share access response");
+  }
+  return data.share;
+}
+
 export default function SharedLocationClient({
-  location,
   token,
 }: SharedLocationClientProps) {
+  const [fresh, setFresh] = useState<{ token: string; share: ShareLinkPayload } | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const retry = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const watcher = watchAccess({
+      load: (signal) => loadSharedLocation(token, signal),
+      onChecking: () => {
+        setFresh(null);
+        setAccessError(null);
+      },
+      onSuccess: (share) => {
+        setFresh({ token, share });
+        setAccessError(null);
+      },
+      onError: (error) => {
+        console.error("Could not verify share access:", error);
+        setFresh(null);
+        setAccessError(token);
+      },
+    });
+    retry.current = watcher.check;
+    return () => {
+      retry.current = null;
+      watcher.stop();
+    };
+  }, [token]);
+
+  const failed = accessError === token;
+  if (!fresh || fresh.token !== token) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-6">
+        <p role={failed ? "alert" : "status"}>
+          {failed ? "Unable to verify access to this location." : "Checking location access..."}
+        </p>
+        {failed && (
+          <Button variant="outline" onClick={() => retry.current?.()}>
+            Retry
+          </Button>
+        )}
+      </main>
+    );
+  }
+
+  return <SharedLocationDetails location={fresh.share} token={token} />;
+}
+
+export function SharedLocationDetails({
+  location,
+  token,
+}: SharedLocationClientProps & { location: ShareLinkPayload }) {
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const [signInError, setSignInError] = useState<string | null>(null);
   const { user, isLoading, isError } = useAuth();
