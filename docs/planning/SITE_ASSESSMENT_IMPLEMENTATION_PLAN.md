@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 02:33 AM EST
+**Last updated:** December 19, 2026, 02:43 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,26 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS map handoff hardening (December 19, 2026, 02:43 AM EST)
+
+The iOS feature branch changes address-tap navigation to select the Map tab.
+Read-only handoffs no longer present the copied detail immediately: the app
+checks the owner's paginated visible saves for the shared location ID and
+constructs the detail from the authorized response. While the detail is open,
+access is rechecked every 30 seconds; failed, timed-out, or missing access
+hides it, and stale responses are rejected. This avoids confusing a profile
+save ID with the shared location ID and supports locations beyond the first
+profile page.
+
+Focused simulator tests cover matching the owner and shared ID across pages,
+revocation, page errors, missing identity and pagination, timeouts, and
+cancelled or stale checks. These are access-state tests, **not an end-to-end
+verification of Map tab switching, sheet presentation, or dismissal**. Those
+UI flows still need an isolated real-backend simulator test. Saved-location
+and deep-link paths remain a separate audit. Native assessment UI parity,
+configured-map/device tests, production builds, rollout and activation also
+remain open. No shared database, deployment, or shared flag was changed.
 
 ### iOS map revocation verification (December 19, 2026, 02:33 AM EST)
 
