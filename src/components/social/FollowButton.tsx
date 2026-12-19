@@ -6,6 +6,10 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { Loader2 } from "lucide-react";
+import {
+  FOLLOW_APPROVAL_HEADER,
+  FOLLOW_APPROVAL_VERSION,
+} from "@/lib/follow-approval-contract";
 
 interface FollowButtonProps {
   username: string;
@@ -80,6 +84,7 @@ export function FollowButton({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          [FOLLOW_APPROVAL_HEADER]: FOLLOW_APPROVAL_VERSION,
         },
       });
 

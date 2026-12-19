@@ -12,6 +12,10 @@ import {
   lockFollowPair,
   measureFollowRequest,
 } from "@/lib/follow-requests";
+import {
+  FOLLOW_APPROVAL_HEADER,
+  FOLLOW_APPROVAL_VERSION,
+} from "@/lib/follow-approval-contract";
 
 export async function POST(
   request: NextRequest,
@@ -59,6 +63,15 @@ export async function POST(
       }
 
       if (followApprovalEnabled()) {
+        if (
+          request.headers.get(FOLLOW_APPROVAL_HEADER) !== FOLLOW_APPROVAL_VERSION
+        ) {
+          return apiError(
+            "Update your app to send follow requests",
+            409,
+            "FOLLOW_APPROVAL_CLIENT_UPDATE_REQUIRED",
+          );
+        }
         if (!targetUser.allowFollowRequests) {
           return apiError(
             "This user is not accepting follow requests",
