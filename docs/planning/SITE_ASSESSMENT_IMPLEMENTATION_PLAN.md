@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 01:07 AM EST
+**Last updated:** December 19, 2026, 01:34 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,32 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS profile access revalidation (December 19, 2026, 01:34 AM EST)
+
+The iOS profile fix (`f46d5da9`) rechecks authenticated location access every 30 seconds and
+is intended to recheck when the app returns to the foreground. It hides
+locations after an error or 10-second verification timeout, rejects stale
+responses, and dismisses an open profile-location detail when the location
+is no longer available.
+Revalidation cannot recall information already seen, copied, or downloaded.
+
+Four focused Swift tests passed, including failure, timeout, and late-response
+cases. An isolated simulator and local real backend with synthetic accounts
+verified that removing a follower hides the location on the next periodic
+check and dismisses its already-open detail. This is a local development
+test, not a production build or deployment. A separate foreground-return
+attempt returned to the root screen rather than the open profile, so it did
+not verify revalidation of an already-open profile after resuming.
+
+**Remaining release blocker:** this change covers the profile and details
+opened from it only. The map and My Spots can retain friends/public results,
+and shared details opened from other entry points do not yet have equivalent
+access revalidation. Those paths, saved lists and deep links need a separate
+audit and real-backend revocation tests. Native Site Assessment UI parity
+also remains unverified. Keep all three privacy, follow-approval, and
+assessment flags off in shared environments pending these checks and the
+other rollout prerequisites.
 
 ### iOS real-backend and revocation verification (December 19, 2026, 01:07 AM EST)
 
@@ -28,13 +54,12 @@ removal. Fresh iOS navigation to the creator's profile also hid the site after
 removal. These checks do not establish native Site Assessment UI parity: the
 profile's mobile payload does not include assessment or contact details.
 
-**Open blocker:** an already-open iOS profile still showed the restricted
-location name 35 seconds after the owner removed the viewer, despite the
+**Previously observed blocker:** an already-open iOS profile still showed
+the restricted location name 35 seconds after the owner removed the viewer, despite the
 backend denying subsequent reads. The revocation UI test timed out while
 attempting a pull-to-refresh, so refresh behavior was not established. The
-next milestone must address native stale-data exposure across relevant open
-location surfaces and verify it against the real backend; the web's
-30-second watcher does not protect iOS.
+subsequent profile-specific fix and remaining native surface blockers are
+recorded above; the web's 30-second watcher does not protect iOS.
 
 This was a local simulator and disposable PostgreSQL test, not a production
 build, deployment, or activation. No shared database or shared feature flag was
