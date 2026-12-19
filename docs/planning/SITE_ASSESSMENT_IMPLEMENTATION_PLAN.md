@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 12:52 PM EST
+**Last updated:** December 19, 2026, 01:05 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -9,11 +9,46 @@ Production are intentionally shared. Reconciliation is complete and the
 maintenance guard has been disabled on the current deployments. The user
 reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Assessment
-reads are now active in Production at the user's direction, but Production
-still uses the legacy follow-direction policy. Approved-follower rollout
-and deployment-specific privacy verification remain outstanding.
+reads and approved-follower access are active in Production at the user's
+direction. Deployed multi-account privacy verification remains outstanding.
 
-### Production assessment and privacy readiness (December 19, 2026, 12:52 PM EST)
+### Isolated approved-follower verification (December 19, 2026, 01:05 PM EST)
+
+With the user's choice of isolated testing, all 51 tests in the follow-request,
+site-assessment and location-visibility PostgreSQL integration suites passed.
+The tests used synthetic accounts and three disposable loopback databases,
+each initialized with all ten repository migrations. They cover pending,
+approved, rejected, cancelled and removed follows; access to assessments,
+contacts, saved locations and shares; and legacy compatibility. The
+follow-request and visibility suites exercise route handlers with test sessions;
+the assessment suite mocks authentication. The temporary server and databases
+were removed after testing.
+
+This was not a deployed multi-account or browser test. No Production or Preview
+data, settings, or deployments were changed during this verification.
+
+### Production approved-follower activation (December 19, 2026, 12:58 PM EST)
+
+The user approved activation in Production and chose not to address older
+Preview deployments as part of this step. Both `FEATURE_FOLLOW_APPROVAL` and
+`FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS` were set to `true` for Production,
+and the existing Production source, commit `139585b6`, was redeployed.
+Production deployment `dpl_AefMYq9FtEfckngJq86QA8QZbkxv` is ready and serves
+`fotolokashen.com`.
+
+An authenticated Production check returned
+`visibilityPolicy: "approved_followers"`; the follow-request list returned
+HTTP 200. The location list returned HTTP 200 with
+`siteAssessmentEnabled: true` and a `siteAssessment` property. No follow
+request or assessment was created or modified during verification.
+
+Existing follows remain approved; new follows require a request and
+approval. These checks do not prove deployed approval, rejection, removal or
+cross-account privacy end to end. The isolated privacy coverage and the
+mixed-version limitations below remain relevant. Neither Preview flag
+configuration nor the legal privacy policy was changed.
+
+### Earlier production assessment and privacy readiness (December 19, 2026, 12:52 PM EST)
 
 The user enabled assessment reads and chose to leave Production unchanged
 while checks continue. An authenticated Production request to
