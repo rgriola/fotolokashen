@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 02:13 AM EST
+**Last updated:** December 19, 2026, 12:52 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -8,9 +8,77 @@ Physical-device testing was reported passed by the user. Preview and
 Production are intentionally shared. Reconciliation is complete and the
 maintenance guard has been disabled on the current deployments. The user
 reported that locations load on both sites. The user deferred deployed
-scanner work; it is not an assessment activation prerequisite. Revised
-privacy implementation and runtime verification remain outstanding. Feature
-activation requires separate approval.
+scanner work; it is not an assessment activation prerequisite. Assessment
+reads are now active in Production at the user's direction, but Production
+still uses the legacy follow-direction policy. Approved-follower rollout
+and deployment-specific privacy verification remain outstanding.
+
+### Production assessment and privacy readiness (December 19, 2026, 12:52 PM EST)
+
+The user enabled assessment reads and chose to leave Production unchanged
+while checks continue. An authenticated Production request to
+`GET /api/locations?limit=1` returned `siteAssessmentEnabled: true` and a
+location with the `siteAssessment` property. The edit form displayed the
+Lighting, Power, Facilities, Camera Department and Lodging inputs. No
+assessment was edited or saved during this check.
+
+The live share-management API returned `visibilityPolicy: "people_i_follow"`.
+This is the legacy policy, **not** the approved-follower policy: access to
+restricted assessments and contacts can depend on whom the creator follows.
+Public assessments follow the creator's public visibility. The user should not
+rely on approved-follower semantics until the coordinated rollout below has
+been completed and verified. Current Vercel settings list the assessment
+flag for Production, Preview and Development, but neither
+`FEATURE_FOLLOW_APPROVAL` nor
+`FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS` is listed. An environment
+setting alone does not establish an existing deployment's runtime value.
+The current Production deployment was built from commit `139585b6`; Preview
+runtime behavior was not verified.
+
+A read-only check of the previously reconciled Neon main database found 69
+locations, 34 assessments, zero missing assessments and zero overlap
+mismatches. All ten repository migration names were recorded as applied.
+This does not independently establish the live deployment's database target
+or prove future consistency while writes continue. The isolated assessment
+and visibility PostgreSQL suites passed 45 tests; focused form, share and
+location-input tests passed 145 tests. These are not deployed multi-account
+privacy or write tests.
+
+**Mixed-version blocker:** Vercel listed 42 ready deployments during this
+check, including Preview commits `3245db36` and `9c39b6fb` from before the
+follow-approval implementation. The older `3245db36` follow handler directly
+creates a follow. Three sampled older Preview URLs redirected anonymous
+requests to Vercel Authentication; that does not prove they are unreachable
+to authorized users or automation, nor identify their database targets. The
+current Production commit includes the newer client-compatibility check,
+but that cannot change old deployment code or configurations. A
+`vercel curl` inspection unexpectedly created an automation-bypass secret;
+with the user's approval it was revoked, and Vercel Authentication remained
+enabled. No application write was made.
+
+**Next coordinated rollout:**
+
+1. Identify every reachable Production, Preview, rollback, job and direct
+   database writer, its deployed revision, runtime flag values and database
+   target. Agree how to stop or protect old writers; a Preview login redirect
+   alone is not a complete writer inventory or drain.
+2. Verify a current backup and restore plan, arrange an approved maintenance
+   window and pause/drain follow writes across all identified writers.
+   The existing location-write maintenance guard does not pause follow writes.
+3. Coordinate deployment and flag settings so every serving follow writer
+   requires approval before switching location reads to approved followers.
+   Verify each active instance, the supported web and iOS clients, pending
+   requests and grandfathered follows. Do not rely on an older deployment
+   as a rollback target while it can create immediate follows.
+4. With authorized test accounts, verify creator, admin, approved, pending,
+   removed and unrelated viewers for public, follower-only and private
+   locations, assessments, contacts, saved copies and existing/new share
+   links. Check revocation in already-open web and iOS views. Use isolated
+   fixtures unless the user approves shared-environment test writes.
+5. Confirm the runtime policy is `approved_followers` and repeat consistency
+   and access checks before resuming writes. Shared-environment flag changes,
+   an intentional rollout deployment, reconciliation and rollback require
+   separate approval. Pushing a branch may trigger an automatic Preview build.
 
 ### iOS social feed real-backend verification (December 19, 2026, 02:13 AM EST)
 
