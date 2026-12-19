@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 10:54 PM EST
+**Last updated:** December 18, 2026, 11:33 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -230,6 +230,29 @@ expected Maps errors. An initial isolated webpack run failed to compile
 react-joyride against React DOM; the check above used the project's default
 Turbopack instead and does not establish webpack compatibility. Feature flags,
 shared databases and deployments were not changed.
+
+**Approved-follower assessment browser check (December 18, 2026, 11:33 PM
+EST):** An isolated copy of the merged app ran in Turbopack development mode
+against disposable loopback PostgreSQL, with synthetic creator, viewer,
+assessment, saved copies and bearer link. The three feature flags were enabled
+only in that local process. A separate headless Chrome session blocked external
+HTTPS requests and exercised the real web interfaces.
+
+While the viewer's request was pending, the share page and its current DOM
+contained neither the synthetic lighting value nor the contact, the share API
+returned a limited preview, and the viewer's saved-location list omitted the
+site. The creator approved the request through the Followers tab. On fresh
+navigation, the share API returned full details, the share UI displayed the
+assessment and contact, and the saved-location card and detail panel displayed
+the assessment. After the creator removed the follower through the confirmation
+dialog, fresh share and saved-location navigation returned to the limited
+preview and hidden-card state. The database still contained both saved copies
+and the assessment; no approved follow or pending request remained.
+
+This verifies the local fresh-navigation flow, not already-rendered content,
+browser history, caches, production builds, deployments, mixed versions or
+iOS. It does not replace the remaining privacy audit or authorize activation.
+No shared database, deployment or feature flag was changed.
 
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
