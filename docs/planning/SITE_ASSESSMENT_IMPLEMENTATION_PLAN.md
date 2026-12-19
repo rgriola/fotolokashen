@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 02:13 AM EST
+**Last updated:** December 19, 2026, 02:33 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,32 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS map revocation verification (December 19, 2026, 02:33 AM EST)
+
+Using synthetic accounts, a disposable local PostgreSQL database and the
+real local backend with the three privacy flags enabled only locally, two
+simulator UI tests passed against iOS `3fbbf7a8`. The app signed in via
+OAuth and displayed a follower-only friend marker. A coordinate tap opened
+its detail; the owner's follower-removal endpoint returned 200, the next
+periodic friends-feed request returned 200, and the open detail disappeared.
+Before-and-after screenshots showed the marker present and then absent.
+
+In the second test, the viewer opened the marker detail, backgrounded the
+app and was removed as a follower. Foreground return showed a fresh Map,
+not the previously open detail. After manually re-enabling Friends, a
+screenshot showed no marker and a separate viewer API check returned zero
+friends locations. This does not verify a detail preserved across foreground
+return, nor automatic revalidation of a still-enabled map feed: the root
+was recreated and the Friends toggle reset.
+
+The test-only Maps key allowed the synthetic marker to render but not map
+tiles. The marker was not exposed by the simulator accessibility lookup, so
+the test tapped its visually confirmed position; it did not establish the
+cause of that accessibility limitation. A configured map and device-level
+testing remain appropriate before release. No native assessment UI parity,
+production build, deployment, shared database change, or shared flag
+activation is established by these checks.
 
 ### iOS social feed real-backend verification (December 19, 2026, 02:13 AM EST)
 
@@ -36,12 +62,10 @@ The profile foreground limitation below remains unchanged.
 
 A separate map test enabled Friends and the server received a successful
 friends-feed request, but the marker could not be located in the simulator
-accessibility tree. The isolated app used a test-only Maps key. Marker
-rendering, marker-detail dismissal and map foreground behavior therefore
-remain unverified; this result does not establish a marker or privacy defect.
-Next, verify these with an appropriately configured test map and a usable
-marker interaction method. The native social payload still does not display
-Site Assessment or contact details, so this is not native assessment UI parity.
+accessibility tree. Subsequent coordinate-based map verification and its
+limitations are recorded above. The native social payload still does not
+display Site Assessment or contact details, so this is not native assessment
+UI parity.
 
 These are local development checks, not a production build or deployment.
 No shared database, deployment, or shared feature flag was changed. Keep the
