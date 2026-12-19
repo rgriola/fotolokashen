@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 11:33 PM EST
+**Last updated:** December 19, 2026, 12:02 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,38 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### Readiness branches: access revalidation and iOS compatibility
+
+The web rechecks open assessment and share views every 30 seconds and on
+return to a visible tab. It hides details when verification fails or times out
+after 10 seconds. Public assessment and share pages initially render a checking
+state rather than embedding the full payload in server-rendered client props.
+The anonymous share preview remains available when legal acceptance is pending.
+Revalidation cannot recall information already seen, copied, or downloaded.
+Access checks emit `site_assessment.access_checks` and
+`site_assessment.access_check_duration_ms`.
+
+The isolated PostgreSQL visibility, share, and watcher suites passed 41 tests;
+TypeScript passed. Targeted lint reported two pre-existing warnings. An isolated
+browser and database confirmed a public assessment loaded, disappeared after
+visibility revocation on the periodic check, and returned after access was
+restored. A simulated focus/visibility event and a stalled request exercised
+the hidden and timeout states. Actual cross-tab return, browser history,
+authenticated panel and bearer-link UI flows have not been independently
+verified end to end in this milestone.
+
+The iOS compatibility branch supports pending follow requests, cancellation,
+approval, rejection and follower removal; sends the pending-capability header;
+and authenticates profile-location reads. Four focused simulator networking
+tests passed. The new iOS UI flows and live access revocation have not been
+verified end to end, and the 30-second web watcher is not an iOS guarantee.
+
+Do not treat these results as release approval. All active writers and rollback
+paths must enforce follow approval before enabling the three privacy, approval,
+and assessment flags. Old servers can still create immediate follows. Preview
+and Production share resources; no shared migration, deployment, or flag
+activation was performed. These operations require separate approval.
 
 ### Approved-follower decision and implementation status
 

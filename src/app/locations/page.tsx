@@ -128,6 +128,7 @@ function LocationsPageInner() {
           const loc = {
             ...(flatLoc as unknown as Location),
             source: "friend" as const,
+            sourceUserId: flatLoc.user.id,
           };
           locationMap.set(flatLoc.id, loc);
         }
@@ -141,6 +142,7 @@ function LocationsPageInner() {
           const loc = {
             ...(flatLoc as unknown as Location),
             source: "public" as const,
+            sourceUserId: flatLoc.user.id,
           };
           locationMap.set(flatLoc.id, loc);
         }
@@ -581,6 +583,7 @@ function LocationsPageInner() {
             {selectedLocation && (
               <LocationDetailPanel
                 location={selectedLocation}
+                saverId={(selectedLocation as LocationWithSource).sourceUserId}
                 source={
                   (selectedLocation as LocationWithSource).source || "user"
                 }

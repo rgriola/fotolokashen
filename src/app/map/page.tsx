@@ -759,6 +759,7 @@ function MapPageInner() {
                   },
                 }}
                 source="public"
+                saverId={selectedPublicLocation.user.id}
                 canEdit={false}
                 onClose={() => setShowPublicDetailsSheet(false)}
                 onViewOnMap={() => setShowPublicDetailsSheet(false)}

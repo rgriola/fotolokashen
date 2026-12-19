@@ -406,6 +406,7 @@ export default function PreviewPage() {
               <div className="flex-1 min-h-0 overflow-hidden">
                 <LocationDetailPanel
                   location={selectedLocation}
+                  verifyAssessment={false}
                   source="user"
                   canEdit={true}
                   onEdit={(loc) => {

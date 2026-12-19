@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShareLinkDetails, ShareLinkPreview } from "@/lib/share-links";
-import SharedLocationClient from "./SharedLocationClient";
+import { loadSharedLocation, SharedLocationDetails } from "./SharedLocationClient";
 
 const auth = vi.hoisted(() => ({
   user: null as object | null,
@@ -56,7 +56,7 @@ const full: ShareLinkDetails = {
 
 function renderShare(location: ShareLinkPreview | ShareLinkDetails) {
   return renderToStaticMarkup(
-    createElement(SharedLocationClient, { location, token: "test-token" }),
+    createElement(SharedLocationDetails, { location, token: "test-token" }),
   );
 }
 
@@ -64,9 +64,28 @@ afterEach(() => {
   auth.user = null;
   auth.isLoading = false;
   auth.isError = false;
+  vi.unstubAllGlobals();
 });
 
 describe("shared location", () => {
+  it("uses an anonymous preview only when legal acceptance is required", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: "TERMS_ACCEPTANCE_REQUIRED" }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ share: preview }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadSharedLocation("token", new AbortController().signal)).resolves.toEqual(preview);
+    expect(fetchMock.mock.calls[1][1].credentials).toBe("omit");
+  });
+
+  it("does not bypass other access failures", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({ code: "FORBIDDEN" }, { status: 403 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadSharedLocation("token", new AbortController().signal)).rejects.toThrow("403");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("shows a limited preview without maps, logistics, or a photo fallback", () => {
     const markup = renderShare(preview);
     expect(markup).toContain("Riverside Stage");

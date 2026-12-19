@@ -59,5 +59,5 @@ export default async function SharePage({ params }: SharePageProps) {
   const share = await resolveShareLink(token, new Date(), viewer);
   if (!share) return <UnavailableShareLink />;
 
-  return <SharedLocationClient location={share} token={token} />;
+  return <SharedLocationClient token={token} />;
 }

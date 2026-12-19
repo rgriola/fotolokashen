@@ -34,6 +34,8 @@ describe.skipIf(!databaseUrl)(
     let getFriendsLocations: typeof import("@/app/api/v1/locations/friends/route").GET;
     let getPublicLocations: typeof import("@/app/api/v1/locations/public/route").GET;
     let getLocationPhotos: typeof import("@/app/api/locations/[id]/photos/route").GET;
+    let getAssessmentAccess: typeof import("@/app/api/locations/[id]/assessment-access/route").GET;
+    let getPublicAssessment: typeof import("@/app/api/site-assessment/public/[id]/route").GET;
     let requestFollow: typeof import("@/app/api/v1/users/[username]/follow/route").POST;
     let resolveFollowRequest: typeof import("@/app/api/v1/users/me/follow-requests/[id]/route").PATCH;
     let removeFollower: typeof import("@/app/api/v1/users/me/followers/[username]/route").DELETE;
@@ -185,6 +187,10 @@ describe.skipIf(!databaseUrl)(
         await import("@/app/api/v1/locations/public/route"));
       ({ GET: getLocationPhotos } =
         await import("@/app/api/locations/[id]/photos/route"));
+      ({ GET: getAssessmentAccess } =
+        await import("@/app/api/locations/[id]/assessment-access/route"));
+      ({ GET: getPublicAssessment } =
+        await import("@/app/api/site-assessment/public/[id]/route"));
       ({ POST: requestFollow } =
         await import("@/app/api/v1/users/[username]/follow/route"));
       ({ PATCH: resolveFollowRequest } =
@@ -493,6 +499,9 @@ describe.skipIf(!databaseUrl)(
       await db.siteAssessment.create({
         data: { locationId: followingLocation.id, lighting: "Follower lighting" },
       });
+      await db.userSave.create({
+        data: { userId: reverseViewer.id, locationId: followingLocation.id, visibility: "private" },
+      });
       const assertAccess = async (sessionToken: string, userId: number, allowed: boolean) => {
         const profile = await (await profileLocations(sessionToken)).json();
         const names = profile.locations.map((save: { location: { name: string } }) => save.location.name);
@@ -507,6 +516,25 @@ describe.skipIf(!databaseUrl)(
           { params: Promise.resolve({ id: String(followingLocation.id) }) },
         );
         expect(photos.status).toBe(allowed ? 200 : 404);
+        const access = await getAssessmentAccess(
+          request(`/api/locations/${followingLocation.id}/assessment-access?source=friend&saver=${owner.id}`, sessionToken),
+          { params: Promise.resolve({ id: String(followingLocation.id) }) },
+        );
+        expect(access.status).toBe(allowed ? 200 : 404);
+        expect(access.headers.get("cache-control")).toBe("private, no-store");
+        if (allowed) {
+          const value = await access.json();
+          expect(value.siteAssessment.lighting).toBe("Follower lighting");
+          expect(value).not.toHaveProperty("contactPerson");
+        }
+        if (userId === reverseViewer.id) {
+          const savedAccess = await getAssessmentAccess(
+            request(`/api/locations/${followingLocation.id}/assessment-access?source=user`, sessionToken),
+            { params: Promise.resolve({ id: String(followingLocation.id) }) },
+          );
+          expect(savedAccess.status).toBe(allowed ? 200 : 404);
+          if (allowed) expect((await savedAccess.json()).contactPerson).toBe("Private Contact");
+        }
         const response = await resolveShare(request(`/api/share/${token}`, sessionToken), {
           params: Promise.resolve({ token }),
         });
@@ -565,8 +593,56 @@ describe.skipIf(!databaseUrl)(
           update: {},
         });
         await db.siteAssessment.deleteMany({ where: { locationId: followingLocation.id } });
+        await db.userSave.deleteMany({ where: { userId: reverseViewer.id, locationId: followingLocation.id } });
         vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
         vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+        vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+      }
+    });
+
+    it("rechecks saved and social assessment access and redacts contacts", async () => {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      const location = await saveLocation(owner, "Revalidation site", "public");
+      await db.userSave.create({
+        data: { userId: viewer.id, locationId: location.id, visibility: "private" },
+      });
+      await db.siteAssessment.create({
+        data: { locationId: location.id, lighting: "Rechecked lighting" },
+      });
+      const access = (source: string, saver?: number) =>
+        getAssessmentAccess(
+          request(`/api/locations/${location.id}/assessment-access?source=${source}${saver ? `&saver=${saver}` : ""}`, viewerToken),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+      const follow = { followerId: viewer.id, followingId: owner.id };
+      try {
+        const saved = await access("user");
+        expect(saved.status).toBe(200);
+        const initial = await saved.json();
+        expect(initial.siteAssessment.lighting).toBe("Rechecked lighting");
+        expect(initial.contactPerson).toBeNull();
+        expect((await access("public", owner.id)).status).toBe(200);
+        expect((await access("public", viewer.id)).status).toBe(404);
+        expect((await access("friend", owner.id)).status).toBe(404);
+        expect((await access("unknown")).status).toBe(400);
+
+        await db.userFollow.create({ data: follow });
+        expect((await (await access("user")).json()).contactPerson).toBe("Private Contact");
+        expect((await access("friend", owner.id)).status).toBe(200);
+        await db.userFollow.deleteMany({ where: follow });
+        expect((await (await access("user")).json()).contactPerson).toBeNull();
+        expect((await access("friend", owner.id)).status).toBe(404);
+        await db.userSave.update({
+          where: { userId_locationId: { userId: owner.id, locationId: location.id } },
+          data: { visibility: "following" },
+        });
+        expect((await access("public", owner.id)).status).toBe(404);
+        expect((await access("user")).status).toBe(404);
+      } finally {
+        await db.userFollow.deleteMany({ where: follow });
+        await db.location.delete({ where: { id: location.id } });
+        vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
         vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
       }
     });
@@ -630,7 +706,15 @@ describe.skipIf(!databaseUrl)(
         for (const id of ["0", "-1", "1.0", "999999999999999999999", "invalid"]) {
           await expect(page(id)).rejects.toThrow("NOT_FOUND");
         }
-        const html = renderToStaticMarkup(await page());
+        expect(renderToStaticMarkup(await page())).toContain("Checking location access");
+        const publicRead = async () => getPublicAssessment(
+          request(`/api/site-assessment/public/${location.id}`),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+        const publicResponse = await publicRead();
+        expect(publicResponse.status).toBe(200);
+        expect(publicResponse.headers.get("cache-control")).toBe("private, no-store");
+        const html = JSON.stringify(await publicResponse.json());
         expect(html).toContain("Public assessment site");
         expect(html).toContain("100 River Road");
         expect(html).toContain("Public daylight");
@@ -646,12 +730,13 @@ describe.skipIf(!databaseUrl)(
         }));
         expect(publicProfile).toContain(`/s/public/${location.id}`);
         await db.siteAssessment.delete({ where: { locationId: location.id } });
-        expect(renderToStaticMarkup(await page())).toContain("No site assessment has been added");
+        expect((await (await publicRead()).json()).siteAssessment).toBeNull();
         await db.siteAssessment.create({ data: { locationId: location.id, lighting: "Public daylight" } });
 
         for (const visibility of ["following", "private"]) {
           await db.userSave.update({ where: { id: creatorSave.id }, data: { visibility } });
           await expect(page()).rejects.toThrow("NOT_FOUND");
+          expect((await publicRead()).status).toBe(404);
           const secondaryProfile = renderToStaticMarkup(await userLocationsPage({
             params: Promise.resolve({ username: viewer.username }),
           }));
@@ -662,7 +747,7 @@ describe.skipIf(!databaseUrl)(
         await db.userSave.create({
           data: { userId: owner.id, locationId: location.id, visibility: "public" },
         });
-        expect(renderToStaticMarkup(await page())).toContain("Public daylight");
+        expect((await (await publicRead()).json()).siteAssessment.lighting).toBe("Public daylight");
         await db.user.update({ where: { id: owner.id }, data: { isActive: false } });
         await expect(page()).rejects.toThrow("NOT_FOUND");
         const inactiveProfile = renderToStaticMarkup(await userLocationsPage({
@@ -970,15 +1055,16 @@ describe.skipIf(!databaseUrl)(
         }
         cookieToken = null;
         const anonymousPage = await sharePage({ params: Promise.resolve({ token }) });
-        expect(isValidElement<{ location: { view: string } }>(anonymousPage)).toBe(true);
-        if (!isValidElement<{ location: { view: string } }>(anonymousPage)) throw new Error("Missing share page");
-        expect(anonymousPage.props.location.view).toBe("preview");
-        expect(JSON.stringify(anonymousPage.props.location)).not.toContain("Restricted");
+        expect(isValidElement<{ token: string }>(anonymousPage)).toBe(true);
+        if (!isValidElement<{ token: string }>(anonymousPage)) throw new Error("Missing share page");
+        expect(anonymousPage.props.token).toBe(token);
+        expect(anonymousPage.props).not.toHaveProperty("location");
         cookieToken = viewerToken;
         const trustedPage = await sharePage({ params: Promise.resolve({ token }) });
-        expect(isValidElement<{ location: { view: string } }>(trustedPage)).toBe(true);
-        if (!isValidElement<{ location: { view: string } }>(trustedPage)) throw new Error("Missing share page");
-        expect(trustedPage.props.location.view).toBe("full");
+        expect(isValidElement<{ token: string }>(trustedPage)).toBe(true);
+        if (!isValidElement<{ token: string }>(trustedPage)) throw new Error("Missing share page");
+        expect(trustedPage.props.token).toBe(token);
+        expect(trustedPage.props).not.toHaveProperty("location");
 
         await db.userSave.update({
           where: { userId_locationId: { userId: owner.id, locationId: location.id } },
@@ -1012,8 +1098,8 @@ describe.skipIf(!databaseUrl)(
         expect(termsResponse.status).toBe(403);
         cookieToken = adminToken;
         const termsPage = await sharePage({ params: Promise.resolve({ token }) });
-        if (!isValidElement<{ location: { view: string } }>(termsPage)) throw new Error("Missing share page");
-        expect(termsPage.props.location.view).toBe("preview");
+        if (!isValidElement<{ token: string }>(termsPage)) throw new Error("Missing share page");
+        expect(termsPage.props).not.toHaveProperty("location");
       } finally {
         cookieToken = null;
         if (previousFlag === undefined) delete process.env.FEATURE_SITE_ASSESSMENT_READS;
