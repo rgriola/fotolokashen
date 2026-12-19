@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 01:34 AM EST
+**Last updated:** December 19, 2026, 01:52 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,28 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS social feed revalidation (December 19, 2026, 01:52 AM EST)
+
+The iOS fix (`afd0e253`) makes the friends map and My Spots friends/public
+feeds use the same fail-closed access state as profiles. Enabled feeds are rechecked every
+30 seconds and on foreground return, and hidden on verification errors,
+timeouts, or view disappearance. A map detail opened from a friend marker is
+dismissed when that friend's entry disappears; a My Spots social detail is
+guarded by its source feed. Matching requires both the location and the
+member who saved it, so a different member's entry cannot retain the old
+detail. Each feed still displays only the first page returned by the
+existing API.
+
+Seventeen focused simulator tests passed, including access-state failures,
+timeouts, stale responses, source isolation, and matching a location to its
+owner. These are state and build checks; the map, My Spots, open details and
+foreground transitions have **not** yet been verified end to end against the real
+backend. The profile foreground test described below also remains unresolved.
+Details reached from map handoffs, saved locations or deep links require a
+separate access audit. Native Site Assessment UI parity, production builds,
+rollout and flag activation remain unverified and require separate approval.
+No shared database, deployment or feature flag was changed.
 
 ### iOS profile access revalidation (December 19, 2026, 01:34 AM EST)
 
@@ -29,14 +51,11 @@ test, not a production build or deployment. A separate foreground-return
 attempt returned to the root screen rather than the open profile, so it did
 not verify revalidation of an already-open profile after resuming.
 
-**Remaining release blocker:** this change covers the profile and details
-opened from it only. The map and My Spots can retain friends/public results,
-and shared details opened from other entry points do not yet have equivalent
-access revalidation. Those paths, saved lists and deep links need a separate
-audit and real-backend revocation tests. Native Site Assessment UI parity
-also remains unverified. Keep all three privacy, follow-approval, and
-assessment flags off in shared environments pending these checks and the
-other rollout prerequisites.
+**Remaining release blocker:** this earlier change covered the profile and
+details opened from it only. The subsequent feed changes and outstanding
+native verification are recorded above. Keep all three privacy,
+follow-approval, and assessment flags off in shared environments pending
+these checks and the other rollout prerequisites.
 
 ### iOS real-backend and revocation verification (December 19, 2026, 01:07 AM EST)
 
