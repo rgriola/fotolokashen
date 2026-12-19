@@ -1,5 +1,7 @@
 # Location Visibility
 
+**Last updated:** December 18, 2026, 5:34 PM EST
+
 Location visibility is set on each saved location:
 
 | Value | Audience |
@@ -39,6 +41,18 @@ delayed request from a deleted save against a replacement save starting at versi
 path and does not require this additional body field. The web share dialog uses
 that dedicated endpoint; the general web update type requires both preconditions
 for explicit visibility changes.
+
+Both PATCH endpoints also accept an optional `expectedVisibilityPolicy`:
+`people_i_follow`, `followers`, or `approved_followers`. An invalid value
+returns **400 `INVALID_VISIBILITY_POLICY`**; a value different from the
+serving deployment's current policy returns **409
+`VISIBILITY_POLICY_CHANGED`** without writing visibility, assessment, or
+other location changes. The owner's `GET /api/locations/{locationId}/share`
+response reports the current `visibilityPolicy` and is private/no-store.
+Clients must refresh and ask for confirmation after a policy conflict.
+Omitting the policy remains supported for older clients, and older deployments
+do not enforce it. This precondition alone does not make a mixed-version
+rollout safe.
 
 The version must be a nonnegative JSON safe integer (not a string or `null`).
 Missing versions return **428 `VISIBILITY_VERSION_REQUIRED`**; malformed versions

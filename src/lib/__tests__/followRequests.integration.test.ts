@@ -28,12 +28,14 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
     token?: string,
     method = "GET",
     body?: unknown,
+    headers?: Record<string, string>,
   ) =>
     new NextRequest(`http://localhost${path}`, {
       method,
       headers: {
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(body !== undefined && { "Content-Type": "application/json" }),
+        ...headers,
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
@@ -122,7 +124,12 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
     params: Promise.resolve({ username: recipient.username }),
   });
   const send = () =>
-    follow(request("/follow", requesterToken, "POST"), target());
+    follow(
+      request("/follow", requesterToken, "POST", undefined, {
+        "X-Follow-Approval": "pending-v1",
+      }),
+      target(),
+    );
   const cancel = () =>
     unfollow(request("/unfollow", requesterToken, "POST"), target());
   const decide = (id: number, token: string, action: string) =>
@@ -130,12 +137,49 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
       params: Promise.resolve({ id: String(id) }),
     });
 
+  it("blocks unsupported clients without creating or changing requests", async () => {
+    for (const version of [undefined, "unknown"]) {
+      const response = await follow(
+        request(
+          "/follow",
+          requesterToken,
+          "POST",
+          undefined,
+          version ? { "X-Follow-Approval": version } : undefined,
+        ),
+        target(),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "FOLLOW_APPROVAL_CLIENT_UPDATE_REQUIRED",
+      });
+    }
+    expect(await db.followRequest.count()).toBe(0);
+    expect(await db.userFollow.count()).toBe(0);
+
+    expect((await send()).status).toBe(201);
+    const response = await follow(
+      request("/follow", requesterToken, "POST"),
+      target(),
+    );
+    expect(response.status).toBe(409);
+    expect(await db.followRequest.count()).toBe(1);
+    expect(await db.userFollow.count()).toBe(0);
+    expect((await cancel()).status).toBe(200);
+  });
+
   it("keeps requests pending until the recipient approves them", async () => {
     expect(
       (await follow(request("/follow", undefined, "POST"), target())).status,
     ).toBe(401);
     const sent = await Promise.all([send(), send()]);
     expect(sent.map((response) => response.status).sort()).toEqual([200, 201]);
+    for (const response of sent) {
+      expect(await response.json()).toEqual({
+        success: true,
+        status: "pending",
+      });
+    }
     expect(
       await db.userFollow.count({
         where: { followerId: requester.id, followingId: recipient.id },
@@ -287,7 +331,10 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
       expect((await list(request("/requests", recipientToken))).status).toBe(
         404,
       );
-      expect((await send()).status).toBe(200);
+      expect(
+        (await follow(request("/follow", requesterToken, "POST"), target()))
+          .status,
+      ).toBe(200);
       expect(
         await db.userFollow.count({
           where: { followerId: requester.id, followingId: recipient.id },

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   assertLocationPhotoCapacity,
   LocationPhotoLimitError,
@@ -26,6 +27,7 @@ import { locationReadAccess, redactLocationContacts } from "@/lib/location-read-
 import { attachSignedPhotoUrls } from "@/lib/storage";
 import { approvedFollowerLocationAccessEnabled, isLocationVisibility } from "@/lib/location-visibility";
 import {
+  visibilityPolicyError,
   visibilityVersionError,
   visibilitySaveIdError,
   VisibilityConflictError,
@@ -161,6 +163,8 @@ export async function PATCH(
   const maintenance = locationWriteMaintenanceResponse();
   if (maintenance) return maintenance;
 
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(request);
 
@@ -200,6 +204,10 @@ export async function PATCH(
       return apiError("Invalid visibility value", 400, "INVALID_VISIBILITY");
     }
     if (body.visibility !== undefined) {
+      const policyError = visibilityPolicyError(body.expectedVisibilityPolicy);
+      if (policyError) {
+        return apiError(policyError.message, policyError.status, policyError.code);
+      }
       const versionError = visibilityVersionError(
         body.expectedVisibilityVersion,
       );
@@ -565,6 +573,7 @@ export async function PATCH(
     });
     const response = apiResponse(result);
     response.headers.set("Cache-Control", "private, no-store");
+    outcome = "success";
     return response;
   } catch (error: any) {
     if (error instanceof LocationDeletionPendingError) {
@@ -582,8 +591,12 @@ export async function PATCH(
     if (error.message === "UNAUTHORIZED") {
       return apiError("Authentication required", 401, "UNAUTHORIZED");
     }
+    outcome = "error";
     console.error("Error updating location:", error);
     return apiError("Failed to update location", 500, "UPDATE_ERROR");
+  } finally {
+    metric("location.combined_updates", 1, { outcome });
+    metric("location.combined_update_duration_ms", performance.now() - startedAt, { outcome });
   }
 }
 

@@ -1,5 +1,7 @@
 # Follow System API Documentation
 
+**Last updated:** December 18, 2026, 10:38 PM EST
+
 **Phase 2A Day 2 - Backend APIs**  
 **Version:** 1.0  
 **Base URL:** `/api/v1`
@@ -32,7 +34,16 @@ All endpoints except the public list endpoints (`/followers` and `/following`) r
 
 **Endpoint:** `POST /api/v1/users/:username/follow`
 
-**Description:** Create a follow relationship with another user.
+**Description:** Create a follow relationship, or request approval when
+`FEATURE_FOLLOW_APPROVAL` is enabled.
+
+With approval enabled, clients must send `X-Follow-Approval: pending-v1` and
+handle `status: "pending"` without displaying an approved follow. A new
+request returns 201; an existing pending request returns 200. Both return
+`{"success": true, "status": "pending"}`. Unsupported clients receive 409
+`FOLLOW_APPROVAL_CLIENT_UPDATE_REQUIRED` without creating a request or follow.
+With approval disabled, the legacy immediate-follow behavior below is unchanged.
+Old servers can still create immediate follows, even with the header present.
 
 **Authentication:** Required ✅
 

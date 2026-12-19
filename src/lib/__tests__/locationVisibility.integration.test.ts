@@ -527,7 +527,10 @@ describe.skipIf(!databaseUrl)(
           where: { followerId: reverseViewer.id, followingId: owner.id },
         });
         const followResponse = await requestFollow(
-          request(`/api/v1/users/${owner.username}/follow`, reverseViewerToken, { method: "POST" }),
+          request(`/api/v1/users/${owner.username}/follow`, reverseViewerToken, {
+            method: "POST",
+            headers: { "X-Follow-Approval": "pending-v1" },
+          }),
           { params: Promise.resolve({ username: owner.username }) },
         );
         expect(followResponse.status).toBe(201);

@@ -8,13 +8,38 @@ from the returned `userSave.id` (positive safe integer): missing 428, invalid 40
 mismatch 409. This prevents a deleted/recreated version-0 save from accepting an
 old request. The dedicated save-ID visibility PATCH needs no extra identity field.
 An exhausted Int version returns 409 instead of overflowing.
+Both endpoints also accept optional `expectedVisibilityPolicy`; a stale
+value returns 409 `VISIBILITY_POLICY_CHANGED`, and an invalid value returns
+400 `INVALID_VISIBILITY_POLICY`. Older clients may omit it, so it is not a
+substitute for a coordinated mixed-version rollout.
 Never automatically replay privacy changes after
 a timeout/conflict: explicitly refresh, show the current setting and let the
 user confirm again. New saves start at version 0 without a precondition.
 See [Visibility API](VISIBILITY_API_VERIFICATION.md).
 
-**Last Updated**: December 17, 2026, 6:17 PM EST
+**Last Updated**: December 18, 2026, 10:38 PM EST
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
+
+---
+
+## Follow requests and client compatibility
+
+When `FEATURE_FOLLOW_APPROVAL` is enabled, clients must send
+`X-Follow-Approval: pending-v1` with `POST /api/v1/users/{username}/follow`.
+This declares that the client understands pending requests and must not show
+them as approved follows. A newly created request returns HTTP 201 and an
+existing pending request returns HTTP 200, both with
+`{"success": true, "status": "pending"}`. Pending requests do not grant
+follower access. A missing or unrecognized header returns HTTP 409 with code
+`FOLLOW_APPROVAL_CLIENT_UPDATE_REQUIRED` and creates no request or follow.
+Existing pending requests remain unchanged. Clients should display the error
+and offer an update; do not retry automatically.
+
+When the flag is off, the header is optional and the endpoint retains its
+immediate-follow response. Older deployments ignore the header and can still
+create immediate follows, so the header alone is not a rollout safety guarantee.
+Existing iOS versions do not support this contract and must be updated and
+tested before the approval flag is enabled.
 
 ---
 

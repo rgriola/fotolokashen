@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 5:29 PM EST
+**Last updated:** December 18, 2026, 10:38 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -169,6 +169,44 @@ does not establish behavior for forced full prefetches, browser history or
 previously displayed content, CDN caches, or deployments. No app code,
 shared database, deployed environment or feature flag was changed.
 
+**Combined-edit policy precondition (December 18, 2026, 5:34 PM EST):**
+The location-ID PATCH now checks an explicitly supplied visibility policy
+before applying a combined visibility, metadata and assessment edit. Stale
+policies return 409 and invalid values return 400 without persisting any of
+the changes. The dedicated visibility endpoint and the combined endpoint
+share the same validation, and the web update type accepts the optional
+precondition when changing visibility. Requests that omit it retain their
+existing compatibility behavior.
+
+Three targeted suites passed 64 tests using disposable local PostgreSQL
+databases, including stale, invalid, matching and omitted policies, legacy
+field bridging and atomic no-write behavior. TypeScript passed; targeted lint
+reported 12 pre-existing warnings. Combined PATCH operations emit
+`location.combined_updates` and `location.combined_update_duration_ms`.
+This does not protect clients that omit the optional policy or requests served
+by old deployments. No shared database, deployment or feature flag changed.
+
+**Follow client compatibility (December 18, 2026, 10:38 PM EST):** The user
+chose to block unsupported clients rather than let them mistake a pending
+request for an approved follow. With follow approval enabled, new servers
+require `X-Follow-Approval: pending-v1` on follow requests; unsupported
+clients receive a 409 and no request or follow is created. Existing pending
+requests are not changed. The web follow button supplies the header; legacy
+behavior is unchanged with approval disabled. The current iOS app does not
+understand pending status and silently handles follow errors, so it must be
+updated and tested before enabling the flag. This capability header is not
+authentication and does not protect against old servers, which can still
+create immediate follows. All active writers and rollback paths need a
+coordinated rollout before approval can safely be enabled.
+
+The isolated follow and visibility integration suites passed 36 tests,
+including unsupported and recognized headers, pending-request preservation,
+approval, revocation and flag-off immediate follows. TypeScript and targeted
+lint passed. The web button's browser interaction and deployed metrics were
+not verified in this milestone. Existing `follow_requests.operations` and
+`follow_requests.duration_ms` metrics include rejected compatibility checks.
+No shared database, deployment or feature flag was changed.
+
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
 Previously issued bearer links intentionally retain their limited previews;
@@ -176,7 +214,7 @@ ImageKit's unsigned access and previously issued URLs are separate exposure
 and rollout concerns. iOS wording and behavior must be updated and tested
 before changing the policy. The new separate public assessment page still
 requires deployed/browser and broader cache verification. Mixed-version
-follow compatibility and cache invalidation also remain open.
+follow deployment compatibility and cache invalidation also remain open.
 
 **Do not enable `FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS`,
 `FEATURE_FOLLOW_APPROVAL`, or `FEATURE_SITE_ASSESSMENT_READS` yet.**

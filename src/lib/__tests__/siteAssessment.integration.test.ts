@@ -382,6 +382,81 @@ describe.skipIf(!databaseUrl)("site assessment (isolated PostgreSQL)", () => {
     ).resolves.toBeNull();
   });
 
+  it("rejects stale or invalid visibility policies before writing combined assessment edits", async () => {
+    const location = await db.location.create({
+      data: {
+        name: "Policy guarded assessment",
+        placeId: randomUUID(),
+        lat: 1,
+        lng: 2,
+        createdBy: userId!,
+        parking: "Original parking",
+        siteAssessment: { create: { lighting: "Original lighting", parking: "Original parking" } },
+        savedBy: { create: { userId: userId!, visibility: "private" } },
+      },
+      include: { savedBy: true },
+    });
+    const save = location.savedBy[0];
+    const update = (policy: unknown, version = 0) =>
+      updateLocation(
+        new NextRequest(`https://example.test/api/locations/${location.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            visibility: "public",
+            expectedUserSaveId: save.id,
+            expectedVisibilityVersion: version,
+            ...(policy !== undefined ? { expectedVisibilityPolicy: policy } : {}),
+            parking: "Updated parking",
+            siteAssessment: { lighting: "Updated lighting" },
+          }),
+        }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+    try {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+      const stale = await update("approved_followers");
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ code: "VISIBILITY_POLICY_CHANGED" });
+      for (const invalid of ["unknown", null]) {
+        const response = await update(invalid);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: "INVALID_VISIBILITY_POLICY" });
+      }
+      const unchanged = await db.location.findUniqueOrThrow({
+        where: { id: location.id },
+        include: { siteAssessment: true, savedBy: true },
+      });
+      expect(unchanged).toMatchObject({
+        parking: "Original parking",
+        siteAssessment: { lighting: "Original lighting", parking: "Original parking" },
+        savedBy: [{ visibility: "private", visibilityVersion: 0 }],
+      });
+      expect((await update("people_i_follow")).status).toBe(200);
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+      expect((await update("people_i_follow", 1)).status).toBe(409);
+      expect((await update("followers", 1)).status).toBe(200);
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
+      expect((await update("followers", 2)).status).toBe(409);
+      expect((await update("approved_followers", 2)).status).toBe(200);
+      expect((await update(undefined, 3)).status).toBe(200);
+      const updated = await db.location.findUniqueOrThrow({
+        where: { id: location.id },
+        include: { siteAssessment: true, savedBy: true },
+      });
+      expect(updated).toMatchObject({
+        parking: "Updated parking",
+        siteAssessment: { lighting: "Updated lighting", parking: "Updated parking" },
+        savedBy: [{ visibility: "public", visibilityVersion: 4 }],
+      });
+    } finally {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+      await db.location.delete({ where: { id: location.id } });
+    }
+  });
+
   it("bridges legacy and assessment writes atomically, including clears and conflicts", async () => {
     const request = (method: string, body: object) =>
       new NextRequest("https://example.test/api/locations/1", {
