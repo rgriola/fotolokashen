@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 18, 2026, 10:38 PM EST
+**Last updated:** December 18, 2026, 10:54 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -206,6 +206,30 @@ lint passed. The web button's browser interaction and deployed metrics were
 not verified in this milestone. Existing `follow_requests.operations` and
 `follow_requests.duration_ms` metrics include rejected compatibility checks.
 No shared database, deployment or feature flag was changed.
+
+**Isolated follow web-flow verification (December 18, 2026, 10:54 PM EST):**
+A separate copy of the merged app ran with Next.js Turbopack in development
+mode, a disposable loopback PostgreSQL database and synthetic users. The
+three assessment, approved-follower and follow-approval flags were enabled
+only in that local process.
+
+The requester signed in and followed the creator from their profile. The
+browser sent `X-Follow-Approval: pending-v1`, received 201 with pending
+status and displayed "Requested (cancel)"; a reload retained that state and
+the status API reported `isFollowing: false`. On the creator's Friends
+followers tab, approving the request returned 200, removed it from the
+pending list and displayed one follower. The test database contained one
+approved follow and no pending request. After signing in again, the requester
+saw "Following". Unfollowing returned the button to "Follow"; an unsupported
+headerless request returned 409 and left both tables empty. A new request
+could also be cancelled, and a reload showed no pending or approved follow.
+
+This was a local development-mode browser and database check, not an iOS,
+production-build, deployed or cross-deployment test. A fake Maps key produced
+expected Maps errors. An initial isolated webpack run failed to compile
+react-joyride against React DOM; the check above used the project's default
+Turbopack instead and does not establish webpack compatibility. Feature flags,
+shared databases and deployments were not changed.
 
 This is **not a complete privacy rollout**. Further audit and end-to-end
 verification of all location read/write and sharing paths is still required.
