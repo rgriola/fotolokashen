@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 12:35 AM EST
+**Last updated:** December 19, 2026, 01:07 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,34 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS real-backend and revocation verification (December 19, 2026, 01:07 AM EST)
+
+Using web `6cd8167` and iOS `a20786e9`, an isolated simulator signed in
+through the real local web login and OAuth PKCE endpoints. With synthetic
+accounts and the three privacy flags enabled only on the local backend, native
+controls rejected one request, approved another, removed an existing follower,
+and later created and cancelled a request. Separate checks against the local
+database confirmed the resulting follow and request records.
+
+The real backend excluded the creator-restricted site while the viewer's
+request was pending, returned its assessment and contact after approval, and
+excluded it and returned 404 for the viewer's saved-detail request after
+removal. Fresh iOS navigation to the creator's profile also hid the site after
+removal. These checks do not establish native Site Assessment UI parity: the
+profile's mobile payload does not include assessment or contact details.
+
+**Open blocker:** an already-open iOS profile still showed the restricted
+location name 35 seconds after the owner removed the viewer, despite the
+backend denying subsequent reads. The revocation UI test timed out while
+attempting a pull-to-refresh, so refresh behavior was not established. The
+next milestone must address native stale-data exposure across relevant open
+location surfaces and verify it against the real backend; the web's
+30-second watcher does not protect iOS.
+
+This was a local simulator and disposable PostgreSQL test, not a production
+build, deployment, or activation. No shared database or shared feature flag was
+changed. Old writers and rollback paths still need coordinated follow approval.
 
 ### iOS follow controls verification (December 19, 2026, 12:35 AM EST)
 
@@ -23,11 +51,10 @@ visible error after a simulated follow failure. The mock also checked the
 approve, reject and removal calls. The app source matched the feature branch;
 the local backend configuration and UI test were temporary test fixtures.
 
-This validates the native controls against mocked responses, not an
-end-to-end iOS-to-web-backend flow. Live follower-access revocation, actual
-backend compatibility, production builds and deployment remain unverified.
-The web's 30-second revalidation is not an iOS guarantee. No shared database,
-deployment, feature flag or original iOS worktree was changed.
+This earlier test validated the native controls against mocked responses, not
+an end-to-end iOS-to-web-backend flow. The subsequent local real-backend
+verification and its open revocation blocker are recorded above. No shared
+database, deployment, feature flag or original iOS worktree was changed.
 
 ### Browser revocation verification (December 19, 2026, 12:14 AM EST)
 
@@ -73,8 +100,9 @@ cross-tab return, history, the authenticated panel, and the bearer-link UI.
 The iOS compatibility branch supports pending follow requests, cancellation,
 approval, rejection and follower removal; sends the pending-capability header;
 and authenticates profile-location reads. Four focused simulator networking
-tests passed. The later simulator verification above covers the native UI
-against a mock; real-backend and live-revocation verification remain open.
+tests passed. The simulator verifications above cover the native UI against
+both a mock and the local real backend; open native revocation remains a
+blocker.
 
 Do not treat these results as release approval. All active writers and rollback
 paths must enforce follow approval before enabling the three privacy, approval,
