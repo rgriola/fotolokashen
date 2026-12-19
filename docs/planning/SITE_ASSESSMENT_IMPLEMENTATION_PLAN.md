@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 01:52 AM EST
+**Last updated:** December 19, 2026, 02:13 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,42 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS social feed real-backend verification (December 19, 2026, 02:13 AM EST)
+
+With synthetic accounts, a disposable local PostgreSQL database and all three
+privacy flags enabled only on the local backend, an iOS simulator signed in
+through the real OAuth flow. The Friends API returned the follower-only
+location and its assessment before removal; after the owner removed the
+viewer, a direct API check no longer returned that location. The Public API
+initially returned the public location.
+
+Two simulator UI tests opened My Spots social details. After follower removal
+and, separately, after the owner changed a public save to private, the real
+endpoints returned 200 and the next periodic check replaced the open detail
+with "Location unavailable". The tests verified that "Saved by" disappeared.
+They did not separately verify the underlying list after navigating back.
+
+For a foreground test, the viewer opened the Friends detail, backgrounded the
+app, and was removed as a follower. Returning to the app showed the Map root
+instead of the previously open detail, with "Saved by" absent. This confirms
+the observed screen did not retain the detail, but does **not** establish
+revalidation of a detail that remains open across foreground return.
+The profile foreground limitation below remains unchanged.
+
+A separate map test enabled Friends and the server received a successful
+friends-feed request, but the marker could not be located in the simulator
+accessibility tree. The isolated app used a test-only Maps key. Marker
+rendering, marker-detail dismissal and map foreground behavior therefore
+remain unverified; this result does not establish a marker or privacy defect.
+Next, verify these with an appropriately configured test map and a usable
+marker interaction method. The native social payload still does not display
+Site Assessment or contact details, so this is not native assessment UI parity.
+
+These are local development checks, not a production build or deployment.
+No shared database, deployment, or shared feature flag was changed. Keep the
+three shared feature flags off pending the remaining verification and rollout
+prerequisites.
 
 ### iOS social feed revalidation (December 19, 2026, 01:52 AM EST)
 
@@ -26,9 +62,8 @@ existing API.
 
 Seventeen focused simulator tests passed, including access-state failures,
 timeouts, stale responses, source isolation, and matching a location to its
-owner. These are state and build checks; the map, My Spots, open details and
-foreground transitions have **not** yet been verified end to end against the real
-backend. The profile foreground test described below also remains unresolved.
+owner. These are state and build checks; the later real-backend results and
+remaining map and foreground limitations are recorded above.
 Details reached from map handoffs, saved locations or deep links require a
 separate access audit. Native Site Assessment UI parity, production builds,
 rollout and flag activation remain unverified and require separate approval.
