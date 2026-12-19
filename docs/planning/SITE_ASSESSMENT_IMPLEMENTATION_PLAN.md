@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 12:14 AM EST
+**Last updated:** December 19, 2026, 12:35 AM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -11,6 +11,23 @@ reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Revised
 privacy implementation and runtime verification remain outstanding. Feature
 activation requires separate approval.
+
+### iOS follow controls verification (December 19, 2026, 12:35 AM EST)
+
+An XCUITest passed on a dedicated iOS simulator using the iOS compatibility
+branch at `a20786e9`, an isolated app copy and a loopback mock backend. The
+test signed in through a synthetic OAuth flow, approved and rejected requests,
+removed a follower, created and cancelled a pending request, and verified a
+visible error after a simulated follow failure. The mock also checked the
+`X-Follow-Approval: pending-v1` request header and recorded the corresponding
+approve, reject and removal calls. The app source matched the feature branch;
+the local backend configuration and UI test were temporary test fixtures.
+
+This validates the native controls against mocked responses, not an
+end-to-end iOS-to-web-backend flow. Live follower-access revocation, actual
+backend compatibility, production builds and deployment remain unverified.
+The web's 30-second revalidation is not an iOS guarantee. No shared database,
+deployment, feature flag or original iOS worktree was changed.
 
 ### Browser revocation verification (December 19, 2026, 12:14 AM EST)
 
@@ -56,8 +73,8 @@ cross-tab return, history, the authenticated panel, and the bearer-link UI.
 The iOS compatibility branch supports pending follow requests, cancellation,
 approval, rejection and follower removal; sends the pending-capability header;
 and authenticates profile-location reads. Four focused simulator networking
-tests passed. The new iOS UI flows and live access revocation have not been
-verified end to end, and the 30-second web watcher is not an iOS guarantee.
+tests passed. The later simulator verification above covers the native UI
+against a mock; real-backend and live-revocation verification remain open.
 
 Do not treat these results as release approval. All active writers and rollback
 paths must enforce follow approval before enabling the three privacy, approval,
