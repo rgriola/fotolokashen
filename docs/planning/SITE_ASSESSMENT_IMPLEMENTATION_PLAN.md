@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 20, 2026, 08:30 PM EST
+**Last updated:** December 20, 2026, 08:43 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -42,7 +42,8 @@ without contacts or assessment to signed-out and unrelated viewers, and full
 details with a panel to the approved follower and owner.
 
 The owner-view fix loads the creator's own saved record before enabling
-owner actions, including when a link was created from another member's save.
+owner actions. At the time of this test, it also supported links created from
+another member's save; the creator-only policy below supersedes that behavior.
 In the isolated browser, the owner opened the share-management dialog, edited
 and saved a synthetic assessment, and deleted the synthetic location; the
 edit and deletion were confirmed in the disposable database. An approved
@@ -55,14 +56,34 @@ does not load.
 Complete read-path coverage and deployed multi-account and iOS verification
 remain open. Do not enable this flag or change Production on this basis.
 
+The subsequent legacy secondary-save audit found that a saver's account
+privacy was not consistently applied to profile and feed results or to that
+saver's share links. With the flag enabled, those reads now apply both the
+creator's and the saver's account ceilings. A Private saver cannot create or
+resolve a link, and their Private transition permanently revokes links for
+their saves without revoking the creator's separate link. The reconciliation
+script also covers private or invalid saver accounts. An isolated regression
+exercised flag-off behavior, link revocation, a concurrent create/transition,
+and repeat reconciliation; four focused suites passed (57 tests), along with
+TypeScript and targeted lint (one existing warning).
+
+The user subsequently chose creator-only sharing for legacy records. With the
+flag enabled, secondary savers cannot create links, and existing secondary-save
+links cannot resolve or expose metadata or preview images. The reconciliation
+script permanently revokes those links, as well as links whose recorded sharer
+is not the creator. A member can still share an independently created location
+at the same map place. These changes do not delete legacy saves or alter the
+flag-off behavior.
+
 Before any activation, establish a maintenance window covering **all**
 deployments and background writers that share the database. Drain old
 instances and block old clients or writers that could create links or change
 visibility without the new transaction rules. With those writes still blocked,
 review and run `scripts/reconcile-private-location-shares.sql` against the
 intended database; it permanently revokes links for private or invalid
-visibility and missing creator saves. A synthetic isolated test confirmed its
-expected output and idempotence; it has not been run on a shared database.
+visibility, missing creator saves, secondary saves, and non-creator sharers.
+A synthetic isolated test confirmed its expected output and idempotence; it has
+not been run on a shared database.
 Verify that no such active links remain, then activate only after all serving
 instances use the new code and enforce the flag. Keep the write guard in place
 until that is confirmed. Older or flag-off writers after reconciliation can

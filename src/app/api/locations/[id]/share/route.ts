@@ -61,6 +61,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       select: {
         id: true,
         visibility: true,
+        user: { select: { profileVisibility: true } },
         location: {
           select: {
             createdBy: true,
@@ -80,7 +81,10 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         select: { visibility: true },
       });
       canCreateShare =
+        save.location.createdBy === auth.user.id &&
         (save.visibility === "public" || save.visibility === "following") &&
+        (save.user.profileVisibility === "public" ||
+          save.user.profileVisibility === "followers") &&
         creatorSave !== null &&
         (creatorSave.visibility === "public" || creatorSave.visibility === "following") &&
         (save.location.creator.profileVisibility === "public" ||
@@ -147,6 +151,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     });
     if (!save) return apiError("Location not found", 404, "NOT_FOUND");
 
+    if (locationPrivacyCeilingsEnabled() && save.location.createdBy !== auth.user.id) {
+      return apiError("Only the location creator can share it", 403, "NOT_LOCATION_CREATOR");
+    }
+
     if (approvedFollowerLocationAccessEnabled()) {
       const access = await locationReadAccess([save.location], auth.user);
       if (!access.assessmentIds.has(locationId)) {
@@ -166,11 +174,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     };
     const share = locationPrivacyCeilingsEnabled()
       ? await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${save.location.createdBy} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
         const [currentSave, creatorSave, creator] = await Promise.all([
           tx.userSave.findFirst({
             where: { id: save.id, userId, locationId },
-            select: { visibility: true },
+            select: { visibility: true, user: { select: { profileVisibility: true } } },
           }),
           tx.userSave.findUnique({
             where: {
@@ -185,6 +193,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         ]);
         if (
           !currentSave || !["public", "following"].includes(currentSave.visibility) ||
+          !["public", "followers"].includes(currentSave.user.profileVisibility) ||
           !creatorSave || !["public", "following"].includes(creatorSave.visibility) ||
           !creator || !["public", "followers"].includes(creator.profileVisibility)
         ) return null;

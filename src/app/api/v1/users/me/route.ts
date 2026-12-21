@@ -226,7 +226,10 @@ export async function PATCH(request: NextRequest) {
           const updated = await tx.user.update(updateArgs);
           await tx.shareLink.updateMany({
             where: {
-              userSave: { location: { createdBy: userId } },
+              OR: [
+                { userSave: { location: { createdBy: userId } } },
+                { userSave: { userId } },
+              ],
               revokedAt: null,
             },
             data: { revokedAt: new Date() },

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import jwt from "jsonwebtoken";
 import { PrismaClient, type Location, type User } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -335,6 +337,68 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
+    it("applies the saver account ceiling to legacy secondary saves without hiding the creator's location", async () => {
+      vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
+      const creator = await createUser("ceiling_maker");
+      const saver = await createUser("ceiling_saver");
+      const follower = await createUser("ceiling_reader");
+      const stranger = await createUser("ceiling_other");
+      const saverToken = await sessionFor(saver);
+      const followerToken = await sessionFor(follower);
+      const strangerToken = await sessionFor(stranger);
+      const location = await saveLocation(creator, "Secondary ceiling site", "public");
+      await db.location.update({ where: { id: location.id }, data: { lat: 43.21, lng: -76.54 } });
+      await db.userSave.create({
+        data: { userId: saver.id, locationId: location.id, visibility: "public" },
+      });
+      await db.userFollow.create({ data: { followerId: follower.id, followingId: saver.id } });
+      const profile = async (token?: string) => {
+        const response = await getProfileLocations(
+          request(`/api/v1/users/${saver.username}/locations`, token),
+          { params: Promise.resolve({ username: saver.username }) },
+        );
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      const publicFeed = async () => (await (await getPublicLocations(request(
+        "/api/v1/locations/public?bounds=43,-77,44,-76", strangerToken,
+      ))).json()).locations as { id: number; user: { id: number } }[];
+      const friendsFeed = async () => (await (await getFriendsLocations(request(
+        "/api/v1/locations/friends?bounds=43,-77,44,-76", followerToken,
+      ))).json()).locations as { id: number; user: { id: number } }[];
+      const publicCount = async () => (await (await getPublicProfile(
+        request(`/api/v1/users/${saver.username}`),
+        { params: Promise.resolve({ username: saver.username }) },
+      )).json()).publicLocationCount as number;
+      try {
+        for (const [visibility, publicVisible, followerVisible] of [
+          ["public", true, true],
+          ["followers", false, true],
+          ["private", false, false],
+        ] as const) {
+          await db.user.update({ where: { id: saver.id }, data: { profileVisibility: visibility } });
+          expect((await profile()).pagination.total).toBe(publicVisible ? 1 : 0);
+          expect((await profile(strangerToken)).pagination.total).toBe(publicVisible ? 1 : 0);
+          expect((await profile(followerToken)).pagination.total).toBe(followerVisible ? 1 : 0);
+          expect((await profile(saverToken)).pagination.total).toBe(1);
+          expect(await publicCount()).toBe(publicVisible ? 1 : 0);
+          const feed = await publicFeed();
+          expect(feed.some((item) => item.id === location.id && item.user.id === creator.id)).toBe(true);
+          expect(feed.some((item) => item.id === location.id && item.user.id === saver.id)).toBe(publicVisible);
+          expect((await friendsFeed()).some((item) => item.id === location.id && item.user.id === saver.id))
+            .toBe(followerVisible);
+          expect((await searchByLocation(location.id, stranger.id)).some((user) => user.id === saver.id))
+            .toBe(publicVisible);
+          const html = renderToStaticMarkup(await userLocationsPage({
+            params: Promise.resolve({ username: saver.username }),
+          }));
+          expect(html.includes(location.name)).toBe(publicVisible);
+        }
+      } finally {
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+      }
+    });
+
     it("blocks private shares and permanently revokes links on privacy changes", async () => {
       vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
       vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
@@ -395,6 +459,110 @@ describe.skipIf(!databaseUrl)(
       } finally {
         vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
         vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      }
+    });
+
+    it("allows only creators to share and reconciles legacy secondary-save links", async () => {
+      vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+      const creator = await createUser("link_maker");
+      const saver = await createUser("link_saver");
+      const creatorToken = await sessionFor(creator);
+      const saverToken = await sessionFor(saver);
+      const location = await saveLocation(creator, "Secondary shared site", "public");
+      const secondarySave = await db.userSave.create({
+        data: { userId: saver.id, locationId: location.id, visibility: "public" },
+      });
+      await db.photo.create({
+        data: {
+          locationId: location.id, placeId: location.placeId, userId: creator.id,
+          imagekitFileId: randomUUID(), imagekitFilePath: "/test/share.jpg", isPrimary: true,
+        },
+      });
+      const makeShare = (token: string, locationId = location.id) => createShare(
+        request(`/api/locations/${locationId}/share`, token, { method: "POST" }),
+        { params: Promise.resolve({ id: String(locationId) }) },
+      );
+      const changeProfile = (profileVisibility: string) => updateProfile(
+        request("/api/v1/users/me", saverToken, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profileVisibility }),
+        }),
+      );
+      const resolve = (token: string) => resolveShare(request(`/api/share/${token}`), {
+        params: Promise.resolve({ token }),
+      });
+      try {
+        const creatorLink = await makeShare(creatorToken);
+        const saverLink = await makeShare(saverToken);
+        expect(creatorLink.status).toBe(201);
+        expect(saverLink.status).toBe(201);
+        const creatorShareToken = new URL((await creatorLink.json()).shareUrl).pathname.split("/").at(-1)!;
+        const saverShareToken = new URL((await saverLink.json()).shareUrl).pathname.split("/").at(-1)!;
+        const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("@/lib/share-links");
+        expect(await resolveShareLinkMetadata(saverShareToken)).not.toBeNull();
+        expect(await resolveShareOpenGraphImageUrl(saverShareToken)).not.toBeNull();
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
+        expect((await resolve(saverShareToken)).status).toBe(404);
+        expect(await resolveShareLinkMetadata(saverShareToken)).toBeNull();
+        expect(await resolveShareOpenGraphImageUrl(saverShareToken)).toBeNull();
+        const settings = await listShares(
+          request(`/api/locations/${location.id}/share`, saverToken),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+        expect((await settings.json()).canCreateShare).toBe(false);
+        expect((await makeShare(saverToken)).status).toBe(403);
+        expect((await resolve(creatorShareToken)).status).toBe(200);
+        const independent = await saveLocation(saver, "Independent same place", "public");
+        await db.location.update({
+          where: { id: independent.id },
+          data: { placeId: location.placeId },
+        });
+        expect((await makeShare(saverToken, independent.id)).status).toBe(201);
+        expect((await changeProfile("private")).status).toBe(200);
+        expect((await changeProfile("public")).status).toBe(200);
+        expect((await resolve(saverShareToken)).status).toBe(404);
+
+        const { createShareToken, hashShareToken } = await import("@/lib/share-links");
+        const legacyToken = createShareToken();
+        const legacyLink = await db.shareLink.create({
+          data: {
+            userSaveId: secondarySave.id,
+            createdById: saver.id,
+            tokenHash: hashShareToken(legacyToken),
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+        const creatorSave = await db.userSave.findUniqueOrThrow({
+          where: { userId_locationId: { userId: creator.id, locationId: location.id } },
+        });
+        const mismatchedToken = createShareToken();
+        const mismatchedLink = await db.shareLink.create({
+          data: {
+            userSaveId: creatorSave.id, createdById: saver.id,
+            tokenHash: hashShareToken(mismatchedToken),
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+        expect((await resolve(legacyToken)).status).toBe(200);
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
+        expect((await resolve(legacyToken)).status).toBe(404);
+        expect((await resolve(mismatchedToken)).status).toBe(404);
+        expect(await resolveShareLinkMetadata(mismatchedToken)).toBeNull();
+        expect(await resolveShareOpenGraphImageUrl(mismatchedToken)).toBeNull();
+        const reconcile = () => execFileSync("psql", [
+          databaseUrl!, "-v", "ON_ERROR_STOP=1", "-f",
+          path.resolve("scripts/reconcile-private-location-shares.sql"),
+        ], { encoding: "utf8" });
+        reconcile();
+        expect((await db.shareLink.findUniqueOrThrow({ where: { id: legacyLink.id } })).revokedAt).not.toBeNull();
+        expect((await db.shareLink.findUniqueOrThrow({ where: { id: mismatchedLink.id } })).revokedAt).not.toBeNull();
+        expect(reconcile()).toMatch(/links_revoked\s*\n[-+\s]*\n\s*0/);
+        expect((await resolve(legacyToken)).status).toBe(404);
+        expect((await resolve(creatorShareToken)).status).toBe(200);
+      } finally {
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
       }
     });
 
@@ -486,12 +654,12 @@ describe.skipIf(!databaseUrl)(
           request(`/api/share/${followerShareToken}`, followerToken),
           { params: Promise.resolve({ token: followerShareToken }) },
         );
-        expect((await followerShare.json()).share.panel).toMatchObject({ id: location.id });
+        expect(followerShare.status).toBe(404);
         const ownerOnFollowerLink = await resolveShare(
           request(`/api/share/${followerShareToken}`, creatorToken),
           { params: Promise.resolve({ token: followerShareToken }) },
         );
-        expect((await ownerOnFollowerLink.json()).share.ownerSaveId).toBe(creatorSave.id);
+        expect(ownerOnFollowerLink.status).toBe(404);
         await db.userFollow.delete({
           where: { followerId_followingId: { followerId: follower.id, followingId: creator.id } },
         });
