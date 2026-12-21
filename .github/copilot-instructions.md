@@ -629,104 +629,24 @@ export async function POST(request: Request) {
 - Limits are keyed by IP (extracted from `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip`).
 - For audit trails, also write to `SecurityLog` — but do NOT use `prisma.securityLog.count()` as the rate-limit mechanism.
 
-## OpenGraph & Rich Link Previews
+## Public Profile Locations & Sharing
 
-### Web App Implementation
+**Updated**: 2026-12-20 21:39 EST
 
-Public location pages (`/[username]/locations/[id]`) automatically generate OpenGraph metadata for rich link previews when shared via iOS, social media, or messaging apps.
+### Public Profile Location Navigation
 
-**Metadata Generation** (Next.js `generateMetadata`):
+- The public profile route (`/[username]`) renders `UserLocationsGrid`.
+- The grid loads locations from `GET /api/v1/users/{username}/locations`.
+- Public saves with valid coordinates link to `/map?lat={lat}&lng={lng}&zoom=17&locationId={locationId}`. The map selects the requested public marker and opens its detail sheet.
+- Cards without valid coordinates or whose save is not public are not links.
+- The web pages `/{username}/locations` and `/{username}/locations/{locationId}` are retired. Do not generate links to these paths or restore their page implementations. The profile-locations API remains in use.
 
-```typescript
-export async function generateMetadata({
-  params,
-}: PublicLocationPageProps): Promise<Metadata> {
-  const ogImage = save.location.photos[0]?.imagekitFilePath
-    ? getImageKitUrl(
-        save.location.photos[0].imagekitFilePath,
-        "w-1200,h-630,c-at_max",
-      )
-    : undefined;
+### Share Links and Rich Previews
 
-  return {
-    title: `${save.location.name} - ${displayName}'s Location`,
-    description:
-      save.caption || save.location.address || `View ${save.location.name}`,
-    openGraph: {
-      title: save.location.name,
-      description: save.caption || save.location.address,
-      images: ogImage ? [ogImage] : [],
-    },
-  };
-}
-```
-
-**Generated HTML meta tags**:
-
-```html
-<meta property="og:title" content="Location Name" />
-<meta property="og:description" content="Location address or caption" />
-<meta
-  property="og:image"
-  content="https://ik.imagekit.io/rgriola/...?tr=w-1200,h-630,c-at_max"
-/>
-<meta
-  property="og:url"
-  content="https://fotolokashen.com/username/locations/123"
-/>
-```
-
-### iOS Integration
-
-iOS app shares location URLs (not plain text) to enable automatic OpenGraph fetching:
-
-**Correct Sharing Pattern**:
-
-```swift
-// ✅ Share URL object - triggers OpenGraph preview
-if let username = location.creator?.username,
-   let url = URL(string: "https://fotolokashen.com/\(username)/locations/\(location.id)") {
-    ShareLink(
-        item: url,
-        subject: Text(location.name),
-        message: Text(location.address ?? "")
-    )
-}
-
-// ❌ WRONG - Plain text string, no preview
-ShareLink(item: "Location Name\nAddress\nhttps://...", ...)
-```
-
-### How It Works
-
-1. **User shares location** from iOS app via ShareLink
-2. **iOS/iMessage receives URL**: `https://fotolokashen.com/rodczaro/locations/107`
-3. **Platform fetches page** and parses OpenGraph meta tags
-4. **Rich preview displayed** with:
-   - 📷 Primary photo (1200x630, optimized via ImageKit)
-   - 📍 Location name (og:title)
-   - 📝 Caption or address (og:description)
-
-### URL Format
-
-- **Public location pages**: `/{username}/locations/{locationId}`
-- **No @ symbol**: URLs are `/rodczaro/locations/107`, not `/@rodczaro/...`
-- **Always use creator username**: Ensures correct public profile routing
-
-### Image Optimization
-
-ImageKit transformations for OpenGraph images:
-
-- **Size**: `w-1200,h-630` (og:image standard dimensions)
-- **Fit**: `c-at_max` (maintain aspect ratio, fit within bounds)
-- **Format**: Auto (`fo-auto` - WebP/AVIF where supported)
-
-### Debugging Tips
-
-- **Test URL in browser**: View page source to verify meta tags
-- **iMessage cache**: Previews cached - append `?v=2` to test changes
-- **Fallback behavior**: If no photo, only title/description shown
-- **Private locations**: Only public locations (`visibility: "public"`) are accessible via shared URLs
+- Create share links through `POST /api/locations/{locationId}/share`; the generated URL is `/s/{token}`.
+- Share links expire after seven days and can be revoked by their owner.
+- The `/s/{token}` page validates the share capability and provides Open Graph metadata and an image for link previews. It is marked `noindex`; it is not a public profile-location URL.
+- For future iOS sharing integration, use the generated share URL rather than the retired `/{username}/locations/{locationId}` URL. Keep iOS implementation work separate until the web flow is settled.
 
 ## Important Notes
 

@@ -2,8 +2,11 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { PhotoSizes } from "@/lib/storage";
+import { profileLocationMapHref } from "@/lib/profile-location-navigation";
+import type { LocationVisibility } from "@/lib/location-visibility";
 
 interface LocationPhoto {
   id: number;
@@ -17,8 +20,8 @@ interface Location {
   id: number;
   name: string;
   address?: string;
-  latitude: number;
-  longitude: number;
+  lat: number;
+  lng: number;
   type?: string;
   photos: LocationPhoto[];
 }
@@ -27,6 +30,7 @@ interface UserSave {
   id: number;
   caption?: string;
   savedAt: string;
+  visibility: LocationVisibility;
   location: Location;
 }
 
@@ -149,19 +153,15 @@ export function UserLocationsGrid({
         {locations.map((save) => {
           // Validate coordinates before creating map URL
           const hasValidCoords =
-            save.location.latitude && save.location.longitude;
+            Number.isFinite(save.location.lat) &&
+            Number.isFinite(save.location.lng);
           const mapImageUrl = hasValidCoords
-            ? `https://maps.googleapis.com/maps/api/staticmap?center=${save.location.latitude},${save.location.longitude}&zoom=16&size=600x400&scale=2&maptype=roadmap&markers=color:red%7C${save.location.latitude},${save.location.longitude}&key=${googleMapsApiKey}`
+            ? `https://maps.googleapis.com/maps/api/staticmap?center=${save.location.lat},${save.location.lng}&zoom=16&size=600x400&scale=2&maptype=roadmap&markers=color:red%7C${save.location.lat},${save.location.lng}&key=${googleMapsApiKey}`
             : "";
           const photoSizes = save.location.photos[0]?.sizes;
           const photoUrl = photoSizes?.card;
-
-          return (
-            <div
-              key={save.id}
-              className="block bg-card rounded-lg border overflow-hidden"
-            >
-              {/* Location Image */}
+          const cardContent = (
+            <>
               {photoUrl ? (
                 <div className="relative w-full h-48 bg-muted">
                   <Image
@@ -189,7 +189,6 @@ export function UserLocationsGrid({
                   <div className="text-muted-foreground text-sm">No image</div>
                 </div>
               )}
-              {/* Location Info */}
               <div className="p-4">
                 <h3 className="font-semibold text-lg mb-1 line-clamp-1">
                   {save.location.name}
@@ -205,7 +204,34 @@ export function UserLocationsGrid({
                   </p>
                 )}
               </div>
-            </div>
+            </>
+          );
+          const cardClassName =
+            "block bg-card rounded-lg border overflow-hidden";
+          const linkClassName = `${cardClassName} transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`;
+
+          if (!hasValidCoords || save.visibility !== "public") {
+            return (
+              <div key={save.id} className={cardClassName}>
+                {cardContent}
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={save.id}
+              href={profileLocationMapHref({
+                id: save.location.id,
+                lat: save.location.lat,
+                lng: save.location.lng,
+              })}
+              prefetch={false}
+              aria-label={`View ${save.location.name} on the map`}
+              className={linkClassName}
+            >
+              {cardContent}
+            </Link>
           );
         })}
       </div>

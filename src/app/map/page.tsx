@@ -15,7 +15,7 @@
 
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { GoogleMap } from "@/components/maps/GoogleMap";
 import { CustomMapControls } from "@/components/maps/CustomMapControls";
 import { CustomMarker } from "@/components/maps/CustomMarker";
@@ -72,6 +72,14 @@ function MapPageInner() {
     () => sharedLocationMapPin(searchParams),
     [searchParams],
   );
+  const locationIdParam = searchParams.get("locationId");
+  const parsedLocationId = Number(locationIdParam);
+  const targetPublicLocationId =
+    locationIdParam &&
+    Number.isSafeInteger(parsedLocationId) &&
+    parsedLocationId > 0
+      ? parsedLocationId
+      : null;
 
   // --- Panel & Sheet State ---
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -94,6 +102,7 @@ function MapPageInner() {
     useState<PublicLocation | null>(null);
   const [publicLocationPhotos, setPublicLocationPhotos] = useState<Photo[]>([]);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const handledProfileLocationId = useRef<number | null>(null);
 
   // --- Custom Hooks ---
   const {
@@ -106,7 +115,11 @@ function MapPageInner() {
     removeTemporaryMarkers,
     handleInfoWindowClose: hookInfoWindowClose,
     expandBounds,
-  } = useMapMarkers({ showPublicLocations, mapBounds });
+  } = useMapMarkers({
+    showPublicLocations,
+    mapBounds,
+    targetPublicLocationId,
+  });
 
   const { map, handleMapLoad, panToWithOffset } = useMapNavigation({
     markers,
@@ -217,27 +230,50 @@ function MapPageInner() {
   }, [hookInfoWindowClose, isSidebarOpen]);
 
   // --- InfoWindow Button Handlers ---
-  const handleViewPublicDetails = useCallback(async () => {
-    if (!selectedMarker?.publicLocationRaw) return;
-    const loc = selectedMarker.publicLocationRaw;
-    setSelectedPublicLocation(loc);
-    setPublicLocationPhotos([]);
-    setShowPublicDetailsSheet(true);
+  const handleViewPublicDetails = useCallback(
+    async (markerOverride?: MarkerData) => {
+      const marker = markerOverride ?? selectedMarker;
+      if (!marker?.publicLocationRaw) return;
+      const loc = marker.publicLocationRaw;
+      setSelectedPublicLocation(loc);
+      setPublicLocationPhotos([]);
+      setShowPublicDetailsSheet(true);
 
-    try {
-      const res = await fetch(`/api/locations/${loc.id}/photos?limit=100`, {
-        credentials: "include",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPublicLocationPhotos(data.photos || []);
+      try {
+        const res = await fetch(`/api/locations/${loc.id}/photos?limit=100`, {
+          credentials: "include",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setPublicLocationPhotos(data.photos || []);
+        }
+      } catch {
+        // Fall back to single primary photo already on the marker
       }
-    } catch {
-      // Fall back to single primary photo already on the marker
+
+      panToWithOffset(marker.position, 18);
+    },
+    [selectedMarker, panToWithOffset],
+  );
+
+  useEffect(() => {
+    if (
+      targetPublicLocationId === null ||
+      handledProfileLocationId.current === targetPublicLocationId
+    ) {
+      return;
     }
 
-    panToWithOffset(selectedMarker.position, 18);
-  }, [selectedMarker, panToWithOffset]);
+    const marker = markers.find(
+      (candidate) =>
+        candidate.isPublic &&
+        candidate.publicLocationRaw?.id === targetPublicLocationId,
+    );
+    if (!marker) return;
+
+    handledProfileLocationId.current = targetPublicLocationId;
+    void handleViewPublicDetails(marker);
+  }, [targetPublicLocationId, markers, handleViewPublicDetails]);
 
   const handleViewSavedDetails = useCallback(() => {
     if (!selectedMarker) return;

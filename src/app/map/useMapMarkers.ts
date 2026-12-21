@@ -7,10 +7,12 @@ import { LocationData } from "@/lib/maps-utils";
 import { parseAddressComponents } from "@/lib/address-utils";
 import { getColorForType, PUBLIC_LOCATION_COLOR } from "@/lib/map-icon-colors";
 import type { MarkerData, MapBounds } from "./types";
+import { mergeMapMarkers } from "./map-marker-utils";
 
 interface UseMapMarkersOptions {
   showPublicLocations: boolean;
   mapBounds: MapBounds | null;
+  targetPublicLocationId: number | null;
 }
 
 interface UseMapMarkersReturn {
@@ -32,6 +34,7 @@ interface UseMapMarkersReturn {
 export function useMapMarkers({
   showPublicLocations,
   mapBounds,
+  targetPublicLocationId,
 }: UseMapMarkersOptions): UseMapMarkersReturn {
   const [markers, setMarkers] = useState<MarkerData[]>([]);
   const [selectedMarker, setSelectedMarker] = useState<MarkerData | null>(null);
@@ -121,25 +124,23 @@ export function useMapMarkers({
             }))
           : [];
 
-      // Deduplicate by placeId: prefer savedMarkers over publicMarkers
-      const markerMap = new Map<string, MarkerData>();
-      for (const marker of publicMarkers) {
-        if (marker.data?.placeId) {
-          markerMap.set(marker.data.placeId, marker);
-        }
-      }
-      for (const marker of savedMarkers) {
-        if (marker.data?.placeId) {
-          markerMap.set(marker.data.placeId, marker);
-        }
-      }
       // Add any temporary markers
       setMarkers((prev) => {
         const tempMarkers = prev.filter((m) => m.isTemporary);
-        return [...Array.from(markerMap.values()), ...tempMarkers];
+        return mergeMapMarkers(
+          publicMarkers,
+          savedMarkers,
+          tempMarkers,
+          targetPublicLocationId,
+        );
       });
     }
-  }, [locationsData, publicLocationsData, showPublicLocations]);
+  }, [
+    locationsData,
+    publicLocationsData,
+    showPublicLocations,
+    targetPublicLocationId,
+  ]);
 
   const removeTemporaryMarkers = useCallback(() => {
     setMarkers((prev) => prev.filter((m) => !m.isTemporary));

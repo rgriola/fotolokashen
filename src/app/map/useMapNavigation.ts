@@ -31,7 +31,10 @@ export function useMapNavigation({
 }: UseMapNavigationOptions): UseMapNavigationReturn {
   const searchParams = useSearchParams();
   const [map, setMap] = useState<google.maps.Map | null>(null);
-  const [hasInitialFit, setHasInitialFit] = useState(false);
+  const [hasFittedMarkers, setHasFittedMarkers] = useState(false);
+  const hasInitialFit =
+    hasFittedMarkers ||
+    Boolean(searchParams.get("lat") && searchParams.get("lng"));
 
   // Shared utility: pan to position with optional panel offset for desktop
   const panToWithOffset = useCallback(
@@ -56,33 +59,22 @@ export function useMapNavigation({
     [map],
   );
 
-  const handleMapLoad = useCallback(
-    (mapInstance: google.maps.Map) => {
-      setMap(mapInstance);
+  const handleMapLoad = useCallback((mapInstance: google.maps.Map) => {
+    setMap(mapInstance);
+  }, []);
 
-      mapInstance.addListener("idle", () => {
-        if (showPublicLocations && hasInitialFit) {
-          const bounds = mapInstance.getBounds();
-          if (bounds) {
-            setMapBounds(expandBounds(bounds));
-          }
-        }
-      });
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    },
-    [showPublicLocations, hasInitialFit],
-  );
-
-  // Update bounds when public locations toggle is turned on
   useEffect(() => {
-    if (showPublicLocations && map && hasInitialFit) {
+    if (!showPublicLocations || !map || !hasInitialFit) return;
+
+    const updateBounds = () => {
       const bounds = map.getBounds();
-      if (bounds) {
-        setMapBounds(expandBounds(bounds));
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPublicLocations, map, hasInitialFit]);
+      if (bounds) setMapBounds(expandBounds(bounds));
+    };
+    const listener = map.addListener("idle", updateBounds);
+    updateBounds();
+
+    return () => listener.remove();
+  }, [showPublicLocations, map, hasInitialFit, expandBounds, setMapBounds]);
 
   // Fit map bounds to show all markers on initial load
   useEffect(() => {
@@ -106,7 +98,7 @@ export function useMapNavigation({
           if (map.getZoom()! > 16) {
             map.setZoom(16);
           }
-          setHasInitialFit(true);
+          setHasFittedMarkers(true);
         }, 100);
       }
     }

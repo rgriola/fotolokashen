@@ -50,15 +50,12 @@ describe.skipIf(!databaseUrl)(
     let createLocation: typeof import("@/app/api/locations/route").POST;
     let getLocations: typeof import("@/app/api/locations/route").GET;
     let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
-    let locationPage: typeof import("@/app/[username]/locations/[id]/page").default;
-    let locationMetadata: typeof import("@/app/[username]/locations/[id]/page").generateMetadata;
     let sharedPage: typeof import("@/app/shared/[id]/page").default;
     let sharedMetadata: typeof import("@/app/shared/[id]/page").generateMetadata;
     let sharePage: typeof import("@/app/s/[token]/page").default;
     let publicAssessmentPage: typeof import("@/app/s/public/[id]/page").default;
     let publicAssessmentMetadata: typeof import("@/app/s/public/[id]/page").metadata;
     let searchByLocation: typeof import("@/lib/search-utils").searchByLocation;
-    let userLocationsPage: typeof import("@/app/[username]/locations/page").default;
     const testSecret = "isolated-visibility-test-secret";
     const createdUserIds: number[] = [];
 
@@ -133,18 +130,6 @@ describe.skipIf(!databaseUrl)(
       );
     }
 
-    async function renderLocation(location: Location, token: string | null) {
-      cookieToken = token;
-      return renderToStaticMarkup(
-        await locationPage({
-          params: Promise.resolve({
-            username: owner.username,
-            id: String(location.id),
-          }),
-        }),
-      );
-    }
-
     beforeAll(async () => {
       const url = new URL(databaseUrl!);
       if (
@@ -214,16 +199,12 @@ describe.skipIf(!databaseUrl)(
       ({ GET: getLocations } = await import("@/app/api/locations/route"));
       ({ PATCH: updateLocation } =
         await import("@/app/api/locations/[id]/route"));
-      ({ default: locationPage, generateMetadata: locationMetadata } =
-        await import("@/app/[username]/locations/[id]/page"));
       ({ default: sharedPage, generateMetadata: sharedMetadata } =
         await import("@/app/shared/[id]/page"));
       ({ default: sharePage } = await import("@/app/s/[token]/page"));
       ({ default: publicAssessmentPage, metadata: publicAssessmentMetadata } =
         await import("@/app/s/public/[id]/page"));
       ({ searchByLocation } = await import("@/lib/search-utils"));
-      ({ default: userLocationsPage } =
-        await import("@/app/[username]/locations/page"));
 
       [owner, viewer, reverseViewer, noFollowsViewer, reverseOwner] =
         await Promise.all([
@@ -447,10 +428,6 @@ describe.skipIf(!databaseUrl)(
             .toBe(followerVisible);
           expect((await searchByLocation(location.id, stranger.id)).some((user) => user.id === saver.id))
             .toBe(publicVisible);
-          const html = renderToStaticMarkup(await userLocationsPage({
-            params: Promise.resolve({ username: saver.username }),
-          }));
-          expect(html.includes(location.name)).toBe(publicVisible);
         }
       } finally {
         vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
@@ -1006,15 +983,6 @@ describe.skipIf(!databaseUrl)(
             { params: Promise.resolve({ id: String(privateSite.id) }) },
           )).status).toBe(404);
 
-          cookieToken = null;
-          const html = renderToStaticMarkup(await userLocationsPage({
-            params: Promise.resolve({ username: reverseOwner.username }),
-          }));
-          expect(html).toContain(publicSite.name);
-          expect(html).not.toContain(privateSite.name);
-          expect(html).not.toContain(followingSite.name);
-          expect(html).not.toContain(missingSite.name);
-
           await db.userFollow.delete({ where: { followerId_followingId: { followerId: reverseViewer.id, followingId: owner.id } } });
           expect((await profile(reverseViewerToken)).pagination.total).toBe(3);
           expect(await photoStatus(followingSite, reverseViewerToken)).toBe(404);
@@ -1202,28 +1170,6 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
-    it("does not expose location data through retired username/location URLs", async () => {
-      for (const [location, token] of [
-        [publicLocation, null],
-        [followingLocation, viewerToken],
-        [privateLocation, ownerToken],
-      ] as const) {
-        const page = await renderLocation(location, token);
-        expect(page).toContain("Share link unavailable");
-        expect(page).not.toContain(location.name);
-        expect(page).not.toContain("Private Contact");
-        expect(page).not.toContain("Private Entrance");
-      }
-
-      const metadata = await locationMetadata({
-        params: Promise.resolve({
-          username: owner.username,
-          id: String(publicLocation.id),
-        }),
-      });
-      expect(metadata.robots).toEqual({ index: false, follow: false });
-    });
-
     it("shows a separate public assessment only while the creator's save is public", async () => {
       const location = await saveLocation(owner, "Public assessment site", "public");
       const creatorSave = await db.userSave.findUniqueOrThrow({
@@ -1253,10 +1199,6 @@ describe.skipIf(!databaseUrl)(
         expect(publicAssessmentMetadata.robots).toEqual({ index: false, follow: false });
         await expect(page()).rejects.toThrow("NOT_FOUND");
         cookieToken = null;
-        const disabledProfile = renderToStaticMarkup(await userLocationsPage({
-          params: Promise.resolve({ username: owner.username }),
-        }));
-        expect(disabledProfile).not.toContain(`/s/public/${location.id}`);
         vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
         for (const id of ["0", "-1", "1.0", "999999999999999999999", "invalid"]) {
           await expect(page(id)).rejects.toThrow("NOT_FOUND");
@@ -1280,10 +1222,6 @@ describe.skipIf(!databaseUrl)(
           "Private details", "Secondary private caption", "private-extra.jpg",
         ]) expect(html).not.toContain(restricted);
 
-        const publicProfile = renderToStaticMarkup(await userLocationsPage({
-          params: Promise.resolve({ username: owner.username }),
-        }));
-        expect(publicProfile).toContain(`/s/public/${location.id}`);
         await db.siteAssessment.delete({ where: { locationId: location.id } });
         expect((await (await publicRead()).json()).siteAssessment).toBeNull();
         await db.siteAssessment.create({ data: { locationId: location.id, lighting: "Public daylight" } });
@@ -1292,10 +1230,6 @@ describe.skipIf(!databaseUrl)(
           await db.userSave.update({ where: { id: creatorSave.id }, data: { visibility } });
           await expect(page()).rejects.toThrow("NOT_FOUND");
           expect((await publicRead()).status).toBe(404);
-          const secondaryProfile = renderToStaticMarkup(await userLocationsPage({
-            params: Promise.resolve({ username: viewer.username }),
-          }));
-          expect(secondaryProfile).not.toContain(`/s/public/${location.id}`);
         }
         await db.userSave.delete({ where: { id: creatorSave.id } });
         await expect(page()).rejects.toThrow("NOT_FOUND");
@@ -1305,10 +1239,6 @@ describe.skipIf(!databaseUrl)(
         expect((await (await publicRead()).json()).siteAssessment.lighting).toBe("Public daylight");
         await db.user.update({ where: { id: owner.id }, data: { isActive: false } });
         await expect(page()).rejects.toThrow("NOT_FOUND");
-        const inactiveProfile = renderToStaticMarkup(await userLocationsPage({
-          params: Promise.resolve({ username: viewer.username }),
-        }));
-        expect(inactiveProfile).not.toContain(`/s/public/${location.id}`);
         await db.user.update({ where: { id: owner.id }, data: { isActive: true, deletedAt: new Date() } });
         await expect(page()).rejects.toThrow("NOT_FOUND");
       } finally {
@@ -1325,14 +1255,6 @@ describe.skipIf(!databaseUrl)(
       });
 
       cookieToken = null;
-      for (const token of [null, viewerToken, ownerToken]) {
-        expect(await renderLocation(publicLocation, token)).toContain(
-          "Share link unavailable",
-        );
-        expect(await renderLocation(publicLocation, token)).not.toContain(
-          publicLocation.name,
-        );
-      }
       const legacySharedMarkup = renderToStaticMarkup(
         await sharedPage(sharedParams(publicLocation)),
       );
@@ -1696,12 +1618,8 @@ describe.skipIf(!databaseUrl)(
             (save: { location: { name: string } }) => save.location.name,
           ),
         ).toEqual(["Owner Public"]);
-        expect(await renderLocation(followingLocation, token)).toContain(
-          "Share link unavailable",
-        );
-        expect(await renderLocation(publicLocation, token)).not.toContain(
-          "Private Contact",
-        );
+        expect(JSON.stringify(body)).not.toContain("Private Contact");
+        expect(JSON.stringify(body)).not.toContain("Private Entrance");
       }
     });
 
