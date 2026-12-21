@@ -12,8 +12,6 @@ import {
   Search,
   UserPlus,
   Users,
-  UsersRound,
-  Briefcase,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { PeopleOnboardingProvider } from "@/components/onboarding/PeopleOnboardingProvider";
@@ -44,6 +42,8 @@ interface UserData {
   avatar: string | null;
   bio: string | null;
   followedAt?: string;
+  isFollowing?: boolean;
+  requestPending?: boolean;
 }
 
 interface ApiResponse {
@@ -78,7 +78,11 @@ function SearchPageInner() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
-  const initialTab = searchParams.get("tab") || "discover";
+  const requestedTab = searchParams.get("tab");
+  const initialTab =
+    requestedTab === "following" || requestedTab === "followers"
+      ? requestedTab
+      : "discover";
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -261,49 +265,65 @@ function SearchPageInner() {
     performSearch(currentQuery, pagination.offset + pagination.limit, true);
   };
 
-  const renderUserCard = (userData: UserData) => (
-    <div
-      key={userData.id}
-      className="flex items-center gap-3 p-4 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
-    >
-      <Link
-        href={`/${userData.username}`}
-        className="flex min-w-0 flex-1 items-center gap-3"
+  const renderUserCard = (userData: UserData) => {
+    const initialStatus =
+      activeTab === "following"
+        ? { isFollowing: true, requestPending: false }
+        : userData.isFollowing === undefined
+          ? undefined
+          : {
+              isFollowing: userData.isFollowing,
+              requestPending: userData.requestPending ?? false,
+            };
+
+    return (
+      <div
+        key={userData.id}
+        className="flex items-center gap-3 p-4 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
       >
-        {userData.avatar ? (
-          <Image
-            src={userData.avatar}
-            alt={userData.displayName}
-            width={48}
-            height={48}
-            className="rounded-full"
-          />
-        ) : (
-          <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-sm font-semibold">
-            {userData.username.charAt(0).toUpperCase()}
-          </div>
-        )}
-        <div className="flex-1 min-w-0">
-          <div className="font-medium truncate">{userData.displayName}</div>
-          <div className="text-sm text-muted-foreground truncate">
-            @{userData.username}
-          </div>
-          {userData.bio && (
-            <div className="text-xs text-muted-foreground truncate mt-1">
-              {userData.bio}
+        <Link
+          href={`/${userData.username}`}
+          className="flex min-w-0 flex-1 items-center gap-3"
+        >
+          {userData.avatar ? (
+            <Image
+              src={userData.avatar}
+              alt={userData.displayName}
+              width={48}
+              height={48}
+              className="rounded-full"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-sm font-semibold">
+              {userData.username.charAt(0).toUpperCase()}
             </div>
           )}
-        </div>
-      </Link>
-      <FollowButton username={userData.username} variant="compact" />
-      {activeTab === "followers" && approvalEnabled && (
-        <RemoveFollowerButton
+          <div className="flex-1 min-w-0">
+            <div className="font-medium truncate">{userData.displayName}</div>
+            <div className="text-sm text-muted-foreground truncate">
+              @{userData.username}
+            </div>
+            {userData.bio && (
+              <div className="text-xs text-muted-foreground truncate mt-1">
+                {userData.bio}
+              </div>
+            )}
+          </div>
+        </Link>
+        <FollowButton
           username={userData.username}
-          onRemoved={fetchFollowers}
+          variant="compact"
+          initialStatus={initialStatus}
         />
-      )}
-    </div>
-  );
+        {activeTab === "followers" && approvalEnabled && (
+          <RemoveFollowerButton
+            username={userData.username}
+            onRemoved={fetchFollowers}
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
     <PeopleOnboardingProvider
@@ -328,7 +348,7 @@ function SearchPageInner() {
           >
             <TabsList
               data-tour="people-tabs"
-              className="grid w-full grid-cols-5"
+              className="grid w-full grid-cols-3"
             >
               <TabsTrigger value="discover" className="flex items-center gap-2">
                 <Search className="w-4 h-4" />
@@ -354,22 +374,6 @@ function SearchPageInner() {
                 {followersTotal > 0 && (
                   <span className="text-xs">({followersTotal})</span>
                 )}
-              </TabsTrigger>
-              <TabsTrigger
-                value="teams"
-                disabled
-                className="flex items-center gap-2 opacity-50"
-              >
-                <UsersRound className="w-4 h-4" />
-                <span className="hidden sm:inline">Teams</span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="projects"
-                disabled
-                className="flex items-center gap-2 opacity-50"
-              >
-                <Briefcase className="w-4 h-4" />
-                <span className="hidden sm:inline">Projects</span>
               </TabsTrigger>
             </TabsList>
 
@@ -546,32 +550,6 @@ function SearchPageInner() {
               )}
             </TabsContent>
 
-            {/* Teams Tab (Placeholder) */}
-            <TabsContent value="teams" className="space-y-4">
-              <div className="rounded-lg border bg-muted/50 p-12 text-center">
-                <UsersRound className="mx-auto w-12 h-12 text-muted-foreground/50 mb-3" />
-                <p className="text-lg text-muted-foreground font-semibold">
-                  Teams - Coming Soon
-                </p>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Collaborate with teams to manage shared location collections
-                </p>
-              </div>
-            </TabsContent>
-
-            {/* Projects Tab (Placeholder) */}
-            <TabsContent value="projects" className="space-y-4">
-              <div className="rounded-lg border bg-muted/50 p-12 text-center">
-                <Briefcase className="mx-auto w-12 h-12 text-muted-foreground/50 mb-3" />
-                <p className="text-lg text-muted-foreground font-semibold">
-                  Projects - Coming Soon
-                </p>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Organize locations into projects for better workflow
-                  management
-                </p>
-              </div>
-            </TabsContent>
           </Tabs>
         </div>
       </div>

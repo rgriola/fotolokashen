@@ -38,17 +38,17 @@ export function followingVisibilityCopy(policy: LocationVisibilityPolicy | null)
     case "approved_followers":
       return {
         label: "Approved Followers",
-        description: "People you approved to follow you can see this when signed in, subject to the creator's visibility.",
+        description: "People you approved to follow you",
       };
     case "followers":
       return {
         label: "Followers",
-        description: "People who follow you can see this when signed in, subject to the creator's visibility. Follow requests are not required.",
+        description: "People who follow you. Follow requests are not required.",
       };
     case "people_i_follow":
       return {
         label: "People I Follow",
-        description: "People you follow can see this when signed in.",
+        description: "People you follow",
       };
     case null:
       return {
@@ -94,12 +94,12 @@ export function getShareVisibilityWarning(
       return {
         title: "Private Location",
         message:
-          "Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is private. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
+          "Anyone with this link can see the location without signing in, even if your saved copy is private. The link expires in 7 days unless revoked sooner.",
       };
     case "following":
       return {
         title: policy === null ? "Visibility Unconfirmed" : followingVisibilityCopy(policy).label,
-        message: `Anyone with this link can see the location's title, address, production notes and main photo without signing in, even if your saved copy is limited to ${
+        message: `Anyone with this link can view location info without signing in, even if your saved copy is limited to ${
           policy === "approved_followers"
             ? "your approved followers"
             : policy === "followers"
@@ -107,7 +107,7 @@ export function getShareVisibilityWarning(
             : policy === "people_i_follow"
               ? "people you follow"
               : "a restricted audience"
-        }. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.`,
+        }. The link expires in 7 days unless revoked sooner.`,
       };
   }
 }

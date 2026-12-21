@@ -1,35 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-
-interface FollowRequest {
-  id: number;
-  requester: {
-    username: string;
-    firstName: string | null;
-    lastName: string | null;
-  };
-}
-
-type RequestPage = {
-  requests: FollowRequest[];
-  nextCursor: number | null;
-};
-
-async function fetchRequests(
-  cursor: number | null,
-  signal?: AbortSignal,
-): Promise<RequestPage | null> {
-  const suffix = cursor === null ? "" : `?cursor=${cursor}`;
-  const response = await fetch(`/api/v1/users/me/follow-requests${suffix}`, {
-    signal,
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error("Could not load follow requests.");
-  return response.json();
-}
+import {
+  fetchFollowRequests,
+  watchFollowRequests,
+  type FollowRequest,
+  type FollowRequestPage,
+} from "@/lib/follow-request-polling";
 
 export function FollowRequests({
   onChanged,
@@ -44,9 +23,10 @@ export function FollowRequests({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loadedPageCount = useRef(1);
 
   const applyPage = useCallback(
-    (data: RequestPage | null, cursor: number | null) => {
+    (data: FollowRequestPage | null, cursor: number | null) => {
       setEnabled(data !== null);
       onAvailabilityChange(data !== null);
       if (data) {
@@ -59,29 +39,42 @@ export function FollowRequests({
     [onAvailabilityChange],
   );
 
+  const applyPages = useCallback(
+    (pages: FollowRequestPage[] | null) => {
+      const firstPage = pages?.[0] ?? null;
+      setEnabled(firstPage !== null);
+      onAvailabilityChange(firstPage !== null);
+      if (pages) {
+        setRequests(pages.flatMap((page) => page.requests));
+        setNextCursor(pages.at(-1)?.nextCursor ?? null);
+      }
+    },
+    [onAvailabilityChange],
+  );
+
   useEffect(() => {
-    const controller = new AbortController();
-    fetchRequests(null, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) applyPage(data, null);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          console.error("Could not load follow requests:", error);
-          setError("Could not load follow requests.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [applyPage]);
+    const watcher = watchFollowRequests({
+      getPageCount: () => loadedPageCount.current,
+      onPages: (pages) => {
+        setError(null);
+        applyPages(pages);
+      },
+      onError: (error) => {
+        console.error("Could not load follow requests:", error);
+        setError("Could not load follow requests.");
+      },
+      onSettled: () => setLoading(false),
+    });
+    return () => watcher.stop();
+  }, [applyPages]);
 
   const load = async (cursor: number | null) => {
     setError(null);
     setLoading(true);
     try {
-      applyPage(await fetchRequests(cursor), cursor);
+      const data = await fetchFollowRequests(cursor);
+      if (cursor !== null && data) loadedPageCount.current += 1;
+      applyPage(data, cursor);
     } catch (error) {
       console.error("Could not load follow requests:", error);
       setError("Could not load follow requests.");
@@ -160,7 +153,7 @@ export function FollowRequests({
           Loading requests...
         </p>
       )}
-      {error && !enabled && (
+      {error && (
         <Button
           variant="outline"
           onClick={() => {

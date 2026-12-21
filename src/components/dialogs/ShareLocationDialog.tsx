@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -51,6 +51,42 @@ interface ShareLinkSummary {
   expiresAt: string;
 }
 
+interface ShareLinkState {
+  shares: ShareLinkSummary[];
+  canCreateShare: boolean | undefined;
+  visibilityPolicy: LocationVisibilityPolicy | null;
+}
+
+async function fetchShareLinkState(
+  locationId: number,
+  signal?: AbortSignal,
+): Promise<ShareLinkState> {
+  const response = await fetch(`/api/locations/${locationId}/share`, {
+    cache: "no-store",
+    signal,
+  });
+  const data = (await response.json()) as {
+    shares?: ShareLinkSummary[];
+    error?: string;
+    visibilityPolicy?: unknown;
+    canCreateShare?: unknown;
+  };
+  if (!response.ok || !Array.isArray(data.shares)) {
+    throw new Error(data.error || "Failed to load share links.");
+  }
+
+  return {
+    shares: data.shares,
+    canCreateShare:
+      typeof data.canCreateShare === "boolean"
+        ? data.canCreateShare
+        : undefined,
+    visibilityPolicy: isLocationVisibilityPolicy(data.visibilityPolicy)
+      ? data.visibilityPolicy
+      : null,
+  };
+}
+
 export function ShareLocationDialog(props: ShareLocationDialogProps) {
   const { user } = useAuth();
   if (!props.open || !props.location) return null;
@@ -69,6 +105,7 @@ function ShareLocationDialogContent({
   location,
 }: ShareLocationDialogProps) {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   // Initialize visibility from the location's current visibility (from userSave)
   const savedVisibility = location?.userSave?.visibility;
   const isSavedVisibilityValid = isLocationVisibility(savedVisibility);
@@ -101,7 +138,7 @@ function ShareLocationDialogContent({
   // Track if visibility has changed from the saved value
   const hasChanged = visibility !== savedSnapshot.visibility;
 
-  // Update visibility when location changes (after reload)
+  // Keep the dialog in sync when refreshed location data arrives.
   useEffect(() => {
     setVisibility(currentVisibility);
     setSavedSnapshot({
@@ -118,42 +155,29 @@ function ShareLocationDialogContent({
   ]);
 
   useEffect(() => {
-    if (!open || locationId === undefined) return;
-    if (!canManageShareLinks) return;
+    if (!open || locationId === undefined || !canManageShareLinks) return;
+    const requestedLocationId = locationId;
     let cancelled = false;
+    const controller = new AbortController();
 
     async function loadShareLinks() {
       setIsLoadingShares(true);
       setShareLinksError(null);
+      setCanCreateShare(undefined);
       setVisibilityPolicy(null);
-      setShareUrl("");
-      setCurrentShareId(null);
       try {
-        const response = await fetch(`/api/locations/${locationId}/share`, {
-          cache: "no-store",
-        });
-        const data = (await response.json()) as {
-          shares?: ShareLinkSummary[];
-          error?: string;
-          visibilityPolicy?: unknown;
-          canCreateShare?: unknown;
-        };
-        if (!response.ok || !Array.isArray(data.shares)) {
-          throw new Error(data.error || "Failed to load share links.");
-        }
+        const data = await fetchShareLinkState(
+          requestedLocationId,
+          controller.signal,
+        );
         if (!cancelled) {
           setShareLinks(data.shares);
-          setCanCreateShare(
-            typeof data.canCreateShare === "boolean" ? data.canCreateShare : undefined,
-          );
-          setVisibilityPolicy(
-            isLocationVisibilityPolicy(data.visibilityPolicy)
-              ? data.visibilityPolicy
-              : null,
-          );
+          setCanCreateShare(data.canCreateShare);
+          setVisibilityPolicy(data.visibilityPolicy);
         }
       } catch (error) {
         if (!cancelled) {
+          setCanCreateShare(undefined);
           setShareLinksError(
             error instanceof Error
               ? error.message
@@ -168,6 +192,7 @@ function ShareLocationDialogContent({
     void loadShareLinks();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [open, locationId, canManageShareLinks]);
 
@@ -324,21 +349,58 @@ function ShareLocationDialogContent({
         },
       );
 
-      if (response.ok) {
-        toast.success(
-          TOAST.SHARING.VISIBILITY_UPDATED(
-            visibility === "following" ? followingCopy.label : visibility,
-          ),
-        );
-        // Reload the page to reflect changes
-        window.location.reload();
-        onOpenChange(false);
-      } else {
-        const errorData = await response.json();
-        if (errorData.code === "VISIBILITY_POLICY_CHANGED") {
+      const data = (await response.json()) as {
+        visibility?: unknown;
+        visibilityVersion?: unknown;
+        error?: string;
+        code?: string;
+      };
+      if (!response.ok) {
+        if (data.code === "VISIBILITY_POLICY_CHANGED") {
           setVisibilityPolicy(null);
         }
-        throw new Error(errorData.error || "Failed to update visibility");
+        throw new Error(data.error || "Failed to update visibility");
+      }
+      if (
+        !isLocationVisibility(data.visibility) ||
+        typeof data.visibilityVersion !== "number" ||
+        !Number.isSafeInteger(data.visibilityVersion) ||
+        data.visibilityVersion < 0
+      ) {
+        throw new Error("Could not confirm the saved visibility.");
+      }
+
+      setSavedSnapshot({
+        visibility: data.visibility,
+        version: data.visibilityVersion,
+        confirmed: true,
+      });
+      setVisibility(data.visibility);
+      setNeedsRefresh(false);
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      toast.success(
+        TOAST.SHARING.VISIBILITY_UPDATED(
+          data.visibility === "following" ? followingCopy.label : data.visibility,
+        ),
+      );
+      setIsLoadingShares(true);
+      setShareLinksError(null);
+      setCanCreateShare(undefined);
+      setVisibilityPolicy(null);
+      try {
+        const shareState = await fetchShareLinkState(location.id);
+        setShareLinks(shareState.shares);
+        setCanCreateShare(shareState.canCreateShare);
+        setVisibilityPolicy(shareState.visibilityPolicy);
+      } catch (error) {
+        setCanCreateShare(undefined);
+        setShareLinksError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load share links.",
+        );
+      } finally {
+        setIsLoadingShares(false);
       }
     } catch (error) {
       // A timeout may already have committed. Refresh only on an explicit action,
@@ -377,10 +439,13 @@ function ShareLocationDialogContent({
       description: "Only you can see your saved copy",
     },
   ] as const;
+  const selectedVisibilityDescription = visibilityOptions.find(
+    (option) => option.value === visibility,
+  )?.description;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-125">
+      <DialogContent className="max-h-[90dvh] gap-2 overflow-y-auto p-4 sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Share Location</DialogTitle>
           <DialogDescription>&quot;{location.name}&quot;</DialogDescription>
@@ -407,12 +472,9 @@ function ShareLocationDialogContent({
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="link" className="space-y-4 mt-4">
-            <div className="space-y-3">
+          <TabsContent value="link" className="mt-2 space-y-3">
+            <div className="space-y-2">
               <Label>Visibility</Label>
-              <p className="text-sm text-muted-foreground">
-                Who can see this location
-              </p>
               {canManageShareLinks && visibilityPolicy === null && (
                 <p role={isLoadingShares ? "status" : "alert"} className="text-sm text-muted-foreground">
                   {isLoadingShares
@@ -420,81 +482,105 @@ function ShareLocationDialogContent({
                     : "Could not confirm the visibility policy. Close and reopen this dialog before changing visibility."}
                 </p>
               )}
-              <div className="flex gap-2">
-                {visibilityOptions.map((option) => {
-                  const Icon = option.icon;
-                  const isSelected = visibility === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      onClick={() => setVisibility(option.value)}
-                      disabled={!canManageShareLinks || visibilityPolicy === null}
-                      aria-pressed={isSelected}
-                      className={cn(
-                        "flex min-w-0 flex-col items-center justify-center gap-2 p-3 rounded-lg border-2 transition-colors text-center",
-                        isSelected
-                          ? "border-success bg-success/10 dark:bg-success/10 flex-2"
-                          : "border-border hover:border-primary/50 flex-1",
-                      )}
-                    >
-                      <Icon
-                        className={cn(
-                          "w-5 h-5 shrink-0",
-                          isSelected
-                            ? "text-success dark:text-success"
-                            : "text-muted-foreground",
-                        )}
-                      />
-                      <div>
-                        <div
-                          className={cn(
-                            "font-medium",
-                            isSelected && "text-success dark:text-success",
-                          )}
-                        >
-                          {option.label}
-                        </div>
-                        <div className="text-sm text-muted-foreground">
-                          {option.description}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              {canCreateShare !== undefined && hasChanged && visibility === "private" && (
-                <p role="note" className="text-sm text-warning">
-                  Saving Private permanently revokes your links. If you created
-                  the location, it also revokes links created by others.
-                  Changing visibility later will not restore them.
+              {needsRefresh && visibilityPolicy !== null && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Refresh visibility and review the current setting before
+                  retrying.
                 </p>
               )}
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Location access level"
+                  className="flex min-w-0 flex-1 gap-1"
+                >
+                  {visibilityOptions.map((option) => {
+                    const Icon = option.icon;
+                    const isSelected = visibility === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        onClick={() => setVisibility(option.value)}
+                        disabled={
+                          !canManageShareLinks || visibilityPolicy === null
+                        }
+                        aria-pressed={isSelected}
+                        title={option.label}
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border px-2 py-2 text-xs transition-colors",
+                          isSelected
+                            ? "border-success bg-success/10 font-medium text-success"
+                            : "border-border text-muted-foreground hover:border-primary/50",
+                        )}
+                      >
+                        <Icon
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0"
+                        />
+                        <span className="truncate">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Button
+                  onClick={handleUpdateVisibility}
+                  disabled={
+                    isUpdating ||
+                    isLoadingShares ||
+                    !canManageShareLinks ||
+                    visibilityPolicy === null ||
+                    (!hasChanged &&
+                      !needsRefresh &&
+                      savedSnapshot.version !== undefined)
+                  }
+                  size="sm"
+                  className={cn(
+                    "shrink-0",
+                    hasChanged && "bg-success text-white hover:bg-success/90",
+                  )}
+                  aria-label={
+                    needsRefresh || savedSnapshot.version === undefined
+                      ? "Refresh visibility"
+                      : "Save location visibility"
+                  }
+                >
+                  {isUpdating
+                    ? "Saving..."
+                    : needsRefresh || savedSnapshot.version === undefined
+                      ? "Refresh"
+                      : "Save"}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {selectedVisibilityDescription}
+              </p>
+              {canCreateShare !== undefined &&
+                hasChanged &&
+                visibility === "private" && (
+                  <p role="note" className="text-sm text-warning">
+                    Private locations cannot be shared.
+                  </p>
+                )}
             </div>
 
-            <div className="space-y-3">
-              <Label>Temporary Share Link</Label>
-              <div
-                role="note"
-                className="flex gap-2 rounded-lg border border-warning/20 bg-warning/10 p-3"
+            <div className="space-y-2">
+              <Button
+                onClick={handleCreateShareLink}
+                disabled={
+                  !canManageShareLinks ||
+                  isCreatingShare ||
+                  isUpdating ||
+                  isLoadingShares ||
+                  canCreateShare === false ||
+                  hasChanged
+                }
               >
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
-                />
-                <div className="text-sm">
-                  <p className="font-semibold text-warning">
-                    {canCreateShare === false
-                      ? "Sharing unavailable"
-                      : shareWarning?.title ?? "Anyone with the link can view"}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {canCreateShare === false
-                      ? "Only the location creator can share it. Private locations and locations on private accounts cannot be shared; change and save the applicable privacy settings first."
-                      : shareWarning?.message ??
-                      "Anyone with this link can see the location's title, address, production notes and main photo without signing in. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled."}
-                  </p>
-                </div>
-              </div>
+                {isCreatingShare
+                  ? "Creating Link..."
+                  : shareUrl
+                    ? "Create Another Link"
+                    : "Create Share Link"}
+              </Button>
               {shareUrl && (
                 <div className="flex gap-2">
                   <Input
@@ -518,31 +604,37 @@ function ShareLocationDialogContent({
                   </Button>
                 </div>
               )}
-              <Button
-                onClick={handleCreateShareLink}
-                disabled={
-                  !canManageShareLinks || isCreatingShare || isLoadingShares ||
-                  canCreateShare === false ||
-                  (canCreateShare !== undefined && hasChanged)
-                }
-              >
-                {isCreatingShare
-                  ? "Creating Link..."
-                  : shareUrl
-                    ? "Create Another Link"
-                    : "Create Share Link"}
-              </Button>
-              {canCreateShare !== undefined && hasChanged && (
+              {hasChanged && (
                 <p className="text-sm text-muted-foreground">
                   Save the visibility change before creating a link.
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                Link access lasts 7 days and can be revoked sooner. Photo URLs
-                are signed for 1 hour, but unsigned ImageKit access is still
-                enabled; a photo URL may remain accessible if its signature is
-                removed until the restriction is enabled.
-              </p>
+              <div
+                role="note"
+                className="flex gap-2 rounded-lg border border-warning/20 bg-warning/10 p-2"
+              >
+                <TriangleAlert
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                />
+                <div className="text-sm">
+                  <p className="font-semibold text-warning">
+                    {canCreateShare === false
+                      ? "Sharing unavailable"
+                      : shareWarning?.title ?? "Everyone with link"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {canCreateShare === false
+                      ? "Private Accounts Locations or Locations set to Private cannot be shared; Change the visibility to enable sharing."
+                      : shareWarning?.message ??
+                      "Everyone with this link can view this location. The link expires in 7 days unless revoked sooner."}
+                    {" "}
+                    {canCreateShare === false
+                      ? "Links last 7 days."
+                      : "Photo URLs are signed for 1 hour."}
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -571,7 +663,7 @@ function ShareLocationDialogContent({
                   {shareLinks.map((share) => (
                 <div
                   key={share.shareId}
-                  className="flex items-center justify-between gap-3 rounded-lg border p-3"
+                  className="flex items-center justify-between gap-2 rounded-lg border p-2"
                 >
                   <div className="min-w-0 text-sm">
                     <p className="font-medium">
@@ -619,33 +711,6 @@ function ShareLocationDialogContent({
           </TabsContent>
         </Tabs>
 
-        <DialogFooter>
-          {needsRefresh && visibilityPolicy !== null && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Refresh visibility and review the current setting before retrying.
-            </p>
-          )}
-          {shareMethod === "link" && (
-            <Button
-              onClick={handleUpdateVisibility}
-              disabled={
-                isUpdating ||
-                !canManageShareLinks ||
-                visibilityPolicy === null ||
-                (!hasChanged &&
-                  !needsRefresh &&
-                  savedSnapshot.version !== undefined)
-              }
-              className={cn(
-                hasChanged && "bg-success hover:bg-success/90 text-white",
-              )}
-            >
-              {needsRefresh || savedSnapshot.version === undefined
-                ? "Refresh Visibility"
-                : "Update Visibility"}
-            </Button>
-          )}
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

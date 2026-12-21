@@ -14,6 +14,10 @@ import {
 interface FollowButtonProps {
   username: string;
   initialFollowStatus?: boolean;
+  initialStatus?: {
+    isFollowing: boolean;
+    requestPending: boolean;
+  };
   variant?: "default" | "compact";
   className?: string;
 }
@@ -21,19 +25,27 @@ interface FollowButtonProps {
 export function FollowButton({
   username,
   initialFollowStatus = false,
+  initialStatus,
   variant = "default",
   className = "",
 }: FollowButtonProps) {
   const router = useRouter();
-  const [isFollowing, setIsFollowing] = useState(initialFollowStatus);
-  const [requestPending, setRequestPending] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(
+    initialStatus?.isFollowing ?? initialFollowStatus,
+  );
+  const [requestPending, setRequestPending] = useState(
+    initialStatus?.requestPending ?? false,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const requestVersion = useRef(0);
+  const hasInitialStatus = initialStatus !== undefined;
 
   // Check follow status on mount
   useEffect(() => {
+    if (hasInitialStatus) return;
+
     let active = true;
     const version = requestVersion.current;
     async function checkFollowStatus() {
@@ -68,7 +80,7 @@ export function FollowButton({
     return () => {
       active = false;
     };
-  }, [username]);
+  }, [hasInitialStatus, username]);
 
   const handleFollow = async () => {
     requestVersion.current += 1;
