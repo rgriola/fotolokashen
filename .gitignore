@@ -59,6 +59,7 @@ yarn-error.log*
 !prisma/migrations-archive/**/*.sql
 # Reviewed, manually operated reconciliation script (not a database dump).
 !scripts/reconcile-site-assessments.sql
+!scripts/reconcile-private-location-shares.sql
 
 # vercel
 .vercel

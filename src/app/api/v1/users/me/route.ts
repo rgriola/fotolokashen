@@ -6,10 +6,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import { requireAuth, apiError, authErrorResponse } from "@/lib/api-middleware";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
+import { locationPrivacyCeilingsEnabled } from "@/lib/location-visibility";
 
 export async function GET(request: NextRequest) {
   try {
@@ -66,7 +69,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ user });
+    const response = NextResponse.json({ user });
+    if (locationPrivacyCeilingsEnabled()) {
+      response.headers.set("X-Location-Privacy-Ceilings", "enabled");
+    }
+    return response;
   } catch (error) {
     console.error("Get current user error:", error);
     return NextResponse.json(
@@ -77,6 +84,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(request);
     if (!authResult.authorized || !authResult.user) {
@@ -186,7 +195,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Update user
-    const updatedUser = await prisma.user.update({
+    const updateArgs = {
       where: { id: userId },
       data: updateData,
       select: {
@@ -211,14 +220,32 @@ export async function PATCH(request: NextRequest) {
         allowFollowRequests: true,
         updatedAt: true,
       },
-    });
+    } satisfies Prisma.UserUpdateArgs;
+    const updatedUser = locationPrivacyCeilingsEnabled() && updateData.profileVisibility === "private"
+      ? await prisma.$transaction(async (tx) => {
+          const updated = await tx.user.update(updateArgs);
+          await tx.shareLink.updateMany({
+            where: {
+              userSave: { location: { createdBy: userId } },
+              revokedAt: null,
+            },
+            data: { revokedAt: new Date() },
+          });
+          return updated;
+        })
+      : await prisma.user.update(updateArgs);
 
+    outcome = "success";
     return NextResponse.json({ user: updatedUser });
   } catch (error) {
+    outcome = "error";
     console.error("Update current user error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 },
     );
+  } finally {
+    metric("user.profile_updates", 1, { outcome });
+    metric("user.profile_update_duration_ms", performance.now() - startedAt, { outcome });
   }
 }

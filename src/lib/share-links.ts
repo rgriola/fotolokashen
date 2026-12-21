@@ -2,13 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import { locationReadAccess } from "@/lib/location-read-access";
+import { locationPrivacyCeilingsEnabled } from "@/lib/location-visibility";
 import {
   siteAssessmentReadsEnabled,
   siteAssessmentSelect,
 } from "@/lib/site-assessment-read";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 import type { PublicUser } from "@/types/user";
-import type { SiteAssessment } from "@/types/location";
+import type { Location, SiteAssessment } from "@/types/location";
 import {
   getSignedPhotoUrl,
   getSignedPhotoVariantUrl,
@@ -66,6 +67,12 @@ export interface ShareLinkDetails extends ShareLinkBase {
     notes: string | null;
   }[];
   siteAssessment?: SiteAssessment | null;
+  panel?: Omit<Location, "productionDate" | "lastModifiedAt" | "createdAt" | "updatedAt" | "photos" | "userSave"> & {
+    productionDate: string | null;
+    lastModifiedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
 }
 
 export type ShareLinkPayload = ShareLinkPreview | ShareLinkDetails;
@@ -81,7 +88,24 @@ function shareLinkConditions(token: string, now: Date) {
     revokedAt: null,
     expiresAt: { gt: now },
     createdBy: { isActive: true, deletedAt: null },
+    ...(locationPrivacyCeilingsEnabled() && {
+      userSave: {
+        visibility: { in: ["public", "following"] },
+        location: { creator: { profileVisibility: { in: ["public", "followers"] } } },
+      },
+    }),
   };
+}
+
+async function creatorShareVisibility(location: { id: number; createdBy: number }) {
+  if (!locationPrivacyCeilingsEnabled()) return undefined;
+  const creatorSave = await prisma.userSave.findUnique({
+    where: {
+      userId_locationId: { userId: location.createdBy, locationId: location.id },
+    },
+    select: { visibility: true },
+  });
+  return creatorSave?.visibility ?? null;
 }
 
 export function createShareToken(): string {
@@ -117,18 +141,32 @@ export async function resolveShareLink(
         userSave: {
           select: {
             caption: true,
+            visibility: true,
             location: {
               select: {
                 id: true,
                 createdBy: true,
+                placeId: true,
                 name: true,
                 details: true,
                 productionNotes: true,
                 productionDate: true,
                 address: true,
+                street: true,
+                number: true,
+                city: true,
+                state: true,
+                zipcode: true,
                 lat: true,
                 lng: true,
                 type: true,
+                rating: true,
+                isPermanent: true,
+                lastModifiedBy: true,
+                lastModifiedAt: true,
+                createdAt: true,
+                updatedAt: true,
+                creator: { select: { profileVisibility: true } },
                 access: true,
                 entryPoint: true,
                 parking: true,
@@ -170,6 +208,11 @@ export async function resolveShareLink(
       return null;
     }
     const location = link.userSave.location;
+    const creatorVisibility = await creatorShareVisibility(location);
+    if (creatorVisibility !== undefined && creatorVisibility !== "public" && creatorVisibility !== "following") {
+      metric("share.resolve", 1, { outcome: "unavailable" });
+      return null;
+    }
     const access = viewer ? await locationReadAccess([location], viewer) : null;
     const full = access?.assessmentIds.has(location.id) === true;
     const canViewContacts = access?.contactIds.has(location.id) === true;
@@ -202,6 +245,13 @@ export async function resolveShareLink(
           select: siteAssessmentSelect,
         })
       : undefined;
+    const showPanel =
+      locationPrivacyCeilingsEnabled() &&
+      viewer !== null &&
+      (location.createdBy === viewer.id ||
+        (canViewContacts && (creatorVisibility === "following" ||
+          link.userSave.visibility === "following" ||
+          location.creator.profileVisibility === "followers")));
     metric("share.resolve", 1, { outcome: "full" });
     return {
       ...base,
@@ -225,6 +275,45 @@ export async function resolveShareLink(
       contactPhone: canViewContacts ? location.contactPhone : null,
       contacts: canViewContacts ? location.contacts : [],
       ...(assessmentReads ? { siteAssessment } : {}),
+      ...(showPanel && {
+        panel: {
+          id: location.id,
+          placeId: location.placeId,
+          createdBy: location.createdBy,
+          name: location.name,
+          address: location.address,
+          street: location.street,
+          number: location.number,
+          city: location.city,
+          state: location.state,
+          zipcode: location.zipcode,
+          lat: location.lat,
+          lng: location.lng,
+          type: location.type,
+          productionNotes: location.productionNotes,
+          details: location.details,
+          entryPoint: location.entryPoint,
+          parking: location.parking,
+          access: location.access,
+          photoUrls: null,
+          rating: location.rating,
+          isPermanent: location.isPermanent,
+          permitRequired: location.permitRequired,
+          permitCost: location.permitCost,
+          contactPerson: canViewContacts ? location.contactPerson : null,
+          contactPhone: canViewContacts ? location.contactPhone : null,
+          operatingHours: location.operatingHours,
+          restrictions: location.restrictions,
+          indoorOutdoor: location.indoorOutdoor,
+          bestTimeOfDay: location.bestTimeOfDay,
+          lastModifiedBy: location.lastModifiedBy,
+          lastModifiedAt: location.lastModifiedAt?.toISOString() ?? null,
+          productionDate: location.productionDate?.toISOString() ?? null,
+          createdAt: location.createdAt.toISOString(),
+          updatedAt: location.updatedAt.toISOString(),
+          ...(assessmentReads && { siteAssessment }),
+        },
+      }),
     };
   } catch (error) {
     metric("share.resolve", 1, { outcome: "error" });
@@ -248,6 +337,8 @@ export async function resolveShareOpenGraphImageUrl(
         select: {
           location: {
             select: {
+              id: true,
+              createdBy: true,
               photos: {
                 where: { isPrimary: true },
                 take: 1,
@@ -260,7 +351,10 @@ export async function resolveShareOpenGraphImageUrl(
     },
   });
 
-  const photo = link?.userSave.location.photos[0];
+  if (!link) return null;
+  const visibility = await creatorShareVisibility(link.userSave.location);
+  if (visibility !== undefined && visibility !== "public" && visibility !== "following") return null;
+  const photo = link.userSave.location.photos[0];
   return photo
     ? getSignedPhotoVariantUrl(
         photo.imagekitFilePath,
@@ -283,6 +377,8 @@ export async function resolveShareLinkMetadata(
         select: {
           location: {
             select: {
+              id: true,
+              createdBy: true,
               name: true,
               photos: {
                 where: { isPrimary: true },
@@ -297,6 +393,10 @@ export async function resolveShareLinkMetadata(
   });
 
   const location = link?.userSave.location;
+  if (location) {
+    const visibility = await creatorShareVisibility(location);
+    if (visibility !== undefined && visibility !== "public" && visibility !== "following") return null;
+  }
   return location
     ? {
         name: location.name,

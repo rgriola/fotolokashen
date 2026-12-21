@@ -16,6 +16,9 @@ import { FilterPanel } from "@/components/locations/FilterPanel";
 import { ShareLocationDialog } from "@/components/dialogs/ShareLocationDialog";
 import { EditLocationPanel } from "@/components/panels/EditLocationPanel";
 import { LocationDetailPanel } from "@/components/panels/LocationDetailPanel";
+import { SharedLocationPanel } from "@/components/share/SharedLocationPanel";
+import { SHARE_DETAIL_KEY } from "@/lib/share-return";
+import { toast } from "sonner";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +41,7 @@ function LocationsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const hasProcessedEdit = useRef(false);
+  const hasProcessedShare = useRef(false);
   const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -51,8 +55,30 @@ function LocationsPageInner() {
     null,
   );
   const [showDetailModal, setShowDetailModal] = useState(false);
+  const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [showEditPanel, setShowEditPanel] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+  useEffect(() => {
+    if (searchParams.get("shared") !== "1") {
+      hasProcessedShare.current = false;
+      return;
+    }
+    if (hasProcessedShare.current) return;
+    hasProcessedShare.current = true;
+    try {
+      const token = sessionStorage.getItem(SHARE_DETAIL_KEY);
+      sessionStorage.removeItem(SHARE_DETAIL_KEY);
+      if (!token || !/^[A-Za-z0-9_-]{22}$/.test(token)) {
+        throw new Error("Missing shared location token");
+      }
+      setTimeout(() => setSharedToken(token), 0);
+    } catch (error) {
+      console.error("Could not open shared location:", error);
+      toast.error("Unable to open the shared location. Please open the link again.");
+    }
+    router.replace("/locations", { scroll: false });
+  }, [router, searchParams]);
 
   // Panel state for Edit
   const [isFavorite, setIsFavorite] = useState(false);
@@ -570,6 +596,21 @@ function LocationsPageInner() {
       />
 
       {/* Location Detail Panel */}
+      <Sheet open={sharedToken !== null} onOpenChange={(open) => {
+        if (!open) setSharedToken(null);
+      }}>
+        <SheetContent className="w-full sm:max-w-3xl p-0" hideCloseButton>
+          <SheetHeader>
+            <VisuallyHidden><SheetTitle>Location Details</SheetTitle></VisuallyHidden>
+          </SheetHeader>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {sharedToken && (
+              <SharedLocationPanel token={sharedToken} onClose={() => setSharedToken(null)} />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
       <Sheet open={showDetailModal} onOpenChange={setShowDetailModal}>
         <SheetContent className="w-full sm:max-w-3xl p-0" hideCloseButton>
           <SheetHeader>

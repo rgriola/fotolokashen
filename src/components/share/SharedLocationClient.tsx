@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth-context";
 import type { ShareLinkPayload } from "@/lib/share-links";
 import { sharedLocationMapUrl } from "@/lib/shared-location-map";
-import { SHARE_RETURN_KEY } from "@/lib/share-return";
+import { SHARE_DETAIL_KEY, SHARE_RETURN_KEY } from "@/lib/share-return";
 import { hasAcceptedLegalDocuments } from "@/lib/legal";
 import { siteAssessmentFields } from "@/lib/site-assessment-fields";
 import { watchAccess } from "@/lib/access-revalidation";
@@ -48,6 +48,7 @@ export default function SharedLocationClient({
   const [fresh, setFresh] = useState<{ token: string; share: ShareLinkPayload } | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const retry = useRef<(() => void) | null>(null);
+  const router = useRouter();
 
   useEffect(() => {
     const watcher = watchAccess({
@@ -57,6 +58,17 @@ export default function SharedLocationClient({
         setAccessError(null);
       },
       onSuccess: (share) => {
+        if (share.view === "full" && share.panel) {
+          try {
+            sessionStorage.setItem(SHARE_DETAIL_KEY, token);
+            router.replace("/locations?shared=1");
+          } catch (error) {
+            console.error("Could not open shared location:", error);
+            setFresh(null);
+            setAccessError(token);
+          }
+          return;
+        }
         setFresh({ token, share });
         setAccessError(null);
       },
@@ -71,7 +83,7 @@ export default function SharedLocationClient({
       retry.current = null;
       watcher.stop();
     };
-  }, [token]);
+  }, [token, router]);
 
   const failed = accessError === token;
   if (!fresh || fresh.token !== token) {

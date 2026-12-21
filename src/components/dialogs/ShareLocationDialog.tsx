@@ -86,6 +86,7 @@ function ShareLocationDialogContent({
   const [isCreatingShare, setIsCreatingShare] = useState(false);
   const [revokingShareId, setRevokingShareId] = useState<number | null>(null);
   const [shareLinksError, setShareLinksError] = useState<string | null>(null);
+  const [canCreateShare, setCanCreateShare] = useState<boolean | undefined>();
   const [visibilityPolicy, setVisibilityPolicy] = useState<LocationVisibilityPolicy | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState({
     visibility: currentVisibility,
@@ -135,12 +136,16 @@ function ShareLocationDialogContent({
           shares?: ShareLinkSummary[];
           error?: string;
           visibilityPolicy?: unknown;
+          canCreateShare?: unknown;
         };
         if (!response.ok || !Array.isArray(data.shares)) {
           throw new Error(data.error || "Failed to load share links.");
         }
         if (!cancelled) {
           setShareLinks(data.shares);
+          setCanCreateShare(
+            typeof data.canCreateShare === "boolean" ? data.canCreateShare : undefined,
+          );
           setVisibilityPolicy(
             isLocationVisibilityPolicy(data.visibilityPolicy)
               ? data.visibilityPolicy
@@ -457,6 +462,13 @@ function ShareLocationDialogContent({
                   );
                 })}
               </div>
+              {canCreateShare !== undefined && hasChanged && visibility === "private" && (
+                <p role="note" className="text-sm text-warning">
+                  Saving Private permanently revokes your links. If you created
+                  the location, it also revokes links created by others.
+                  Changing visibility later will not restore them.
+                </p>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -471,10 +483,14 @@ function ShareLocationDialogContent({
                 />
                 <div className="text-sm">
                   <p className="font-semibold text-warning">
-                    {shareWarning?.title ?? "Anyone with the link can view"}
+                    {canCreateShare === false
+                      ? "Sharing unavailable"
+                      : shareWarning?.title ?? "Anyone with the link can view"}
                   </p>
                   <p className="text-muted-foreground">
-                    {shareWarning?.message ??
+                    {canCreateShare === false
+                      ? "Private locations and locations on private accounts cannot be shared. Change and save the applicable privacy settings first."
+                      : shareWarning?.message ??
                       "Anyone with this link can see the location's title, address, production notes and main photo without signing in. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled."}
                   </p>
                 </div>
@@ -505,7 +521,9 @@ function ShareLocationDialogContent({
               <Button
                 onClick={handleCreateShareLink}
                 disabled={
-                  !canManageShareLinks || isCreatingShare || isLoadingShares
+                  !canManageShareLinks || isCreatingShare || isLoadingShares ||
+                  canCreateShare === false ||
+                  (canCreateShare !== undefined && hasChanged)
                 }
               >
                 {isCreatingShare
@@ -514,6 +532,11 @@ function ShareLocationDialogContent({
                     ? "Create Another Link"
                     : "Create Share Link"}
               </Button>
+              {canCreateShare !== undefined && hasChanged && (
+                <p className="text-sm text-muted-foreground">
+                  Save the visibility change before creating a link.
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 Link access lasts 7 days and can be revoked sooner. Photo URLs
                 are signed for 1 hour, but unsigned ImageKit access is still
