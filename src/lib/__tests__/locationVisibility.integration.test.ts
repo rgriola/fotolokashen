@@ -317,6 +317,64 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
+    it("enforces account ceilings for public and friend assessment rechecks", async () => {
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+      vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
+      vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "true");
+      const creator = await createUser("assess_creator");
+      const saver = await createUser("assess_saver");
+      const viewer = await createUser("assess_viewer");
+      const token = await sessionFor(viewer);
+      const location = await saveLocation(creator, "Assessment ceiling site", "public");
+      await db.userSave.create({
+        data: { userId: saver.id, locationId: location.id, visibility: "public" },
+      });
+      await db.userFollow.createMany({
+        data: [
+          { followerId: viewer.id, followingId: creator.id },
+          { followerId: viewer.id, followingId: saver.id },
+        ],
+      });
+      await db.siteAssessment.create({
+        data: { locationId: location.id, lighting: "Private ceiling lighting" },
+      });
+      const access = (source: string, saverId: number) =>
+        getAssessmentAccess(
+          request(`/api/locations/${location.id}/assessment-access?source=${source}&saver=${saverId}`, token),
+          { params: Promise.resolve({ id: String(location.id) }) },
+        );
+      try {
+        await db.user.update({
+          where: { id: creator.id },
+          data: { profileVisibility: "followers" },
+        });
+        await db.user.update({
+          where: { id: saver.id },
+          data: { profileVisibility: "private" },
+        });
+        expect((await access("public", creator.id)).status).toBe(200);
+        expect((await access("friend", saver.id)).status).toBe(200);
+
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
+        expect((await access("public", creator.id)).status).toBe(404);
+        expect((await access("friend", saver.id)).status).toBe(404);
+        await db.user.update({
+          where: { id: creator.id },
+          data: { profileVisibility: "public" },
+        });
+        expect((await access("public", saver.id)).status).toBe(404);
+        await db.user.update({
+          where: { id: saver.id },
+          data: { profileVisibility: "followers" },
+        });
+        expect((await access("public", saver.id)).status).toBe(404);
+        expect((await access("friend", saver.id)).status).toBe(200);
+      } finally {
+        vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+        vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
+      }
+    });
+
     it("lists owner locations with privacy ceilings enabled", async () => {
       vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
       const creator = await createUser("saved_list_creator");

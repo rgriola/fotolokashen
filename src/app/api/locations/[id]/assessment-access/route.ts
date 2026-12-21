@@ -2,7 +2,10 @@ import { metric } from "@vercel/functions";
 import { NextRequest } from "next/server";
 import { apiError, apiResponse, authErrorResponse, requireAuth } from "@/lib/api-middleware";
 import { locationReadAccess } from "@/lib/location-read-access";
-import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import {
+  approvedFollowerLocationAccessEnabled,
+  locationPrivacyCeilingsEnabled,
+} from "@/lib/location-visibility";
 import prisma from "@/lib/prisma";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import { siteAssessmentReadsEnabled, siteAssessmentSelect } from "@/lib/site-assessment-read";
@@ -54,22 +57,36 @@ export async function GET(
       return noStore(apiError("Assessment unavailable", 404));
     }
     const newPolicy = approvedFollowerLocationAccessEnabled();
+    const privacyCeilings = locationPrivacyCeilingsEnabled();
     const save = await prisma.userSave.findFirst({
       where: {
         locationId: id,
         userId: source === "user" ? auth.user.id : saverId,
-        ...(source === "public" && { visibility: "public" }),
+        ...(source === "public" && {
+          visibility: "public",
+          ...(privacyCeilings && { user: { profileVisibility: "public" } }),
+        }),
         ...(source === "friend" && {
           userId: { equals: saverId, not: auth.user.id },
           OR: [
             {
               visibility: "public",
-              user: { followers: { some: { followerId: auth.user.id } } },
+              user: {
+                ...(privacyCeilings && {
+                  profileVisibility: { in: ["public", "followers"] },
+                }),
+                followers: { some: { followerId: auth.user.id } },
+              },
             },
             {
               visibility: "following",
               user: newPolicy
-                ? { followers: { some: { followerId: auth.user.id } } }
+                ? {
+                    ...(privacyCeilings && {
+                      profileVisibility: { in: ["public", "followers"] },
+                    }),
+                    followers: { some: { followerId: auth.user.id } },
+                  }
                 : { following: { some: { followingId: auth.user.id } } },
             },
           ],
@@ -102,6 +119,9 @@ export async function GET(
           locationId: id,
           userId: save.location.createdBy,
           visibility: "public",
+          ...(privacyCeilings && {
+            user: { profileVisibility: "public" },
+          }),
         },
         select: { id: true },
       });

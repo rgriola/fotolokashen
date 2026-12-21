@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 20, 2026, 08:43 PM EST
+**Last updated:** December 20, 2026, 08:49 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -74,6 +74,20 @@ script permanently revokes those links, as well as links whose recorded sharer
 is not the creator. A member can still share an independently created location
 at the same map place. These changes do not delete legacy saves or alter the
 flag-off behavior.
+
+### Assessment access recheck audit (December 20, 2026, 08:49 PM EST)
+
+A direct request to the authenticated assessment recheck endpoint could return
+assessment data for a Followers Only creator through the `public` source when
+the viewer followed the creator. The `friend` source also failed to enforce a
+legacy secondary saver's Private account ceiling. The endpoint now requires
+both saver and creator accounts to be Public for public-source access, and
+requires a friend-source saver to have a Public or Followers Only account (with
+the existing accepted-follower relation). A focused isolated PostgreSQL
+regression verified these denials and allowed eligible follower access; all
+40 tests in the privacy integration suite, TypeScript, and targeted lint passed.
+This keeps account-ceiling enforcement behind the feature flag; no Production
+settings or shared data were changed.
 
 Before any activation, establish a maintenance window covering **all**
 deployments and background writers that share the database. Drain old
