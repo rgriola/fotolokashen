@@ -77,7 +77,11 @@ export function MapInfoWindowContent({
       </div>
 
       {hasDetails ? (
-        <button onClick={handleViewDetails} className="block">
+        <button
+          onClick={() => handleViewDetails()}
+          aria-label={`View details for ${photoAlt}`}
+          className="block"
+        >
           {photo}
         </button>
       ) : (
@@ -87,8 +91,9 @@ export function MapInfoWindowContent({
       {marker.data?.address &&
         (hasDetails ? (
           <button
-            onClick={handleViewDetails}
-            className="text-sm text-muted-foreground text-left hover:underline"
+            onClick={() => handleViewDetails()}
+            aria-label={`View location details for ${marker.data.address}`}
+            className="text-left text-sm text-primary underline underline-offset-2"
           >
             {marker.data.address}
           </button>
