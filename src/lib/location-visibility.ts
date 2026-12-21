@@ -11,6 +11,19 @@ export type LocationVisibilityPolicy =
   | "followers"
   | "approved_followers";
 
+export const SHARE_BLOCK_REASONS = [
+  "private_account",
+  "private_location",
+  "not_creator",
+  "unavailable",
+] as const;
+export type ShareBlockReason = (typeof SHARE_BLOCK_REASONS)[number];
+
+export function isShareBlockReason(value: unknown): value is ShareBlockReason {
+  return typeof value === "string" &&
+    SHARE_BLOCK_REASONS.some((reason) => reason === value);
+}
+
 export function approvedFollowerLocationAccessEnabled(): boolean {
   return locationPrivacyCeilingsEnabled() ||
     process.env.FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS === "true";
@@ -65,51 +78,6 @@ export function isLocationVisibility(
     typeof value === "string" &&
     LOCATION_VISIBILITIES.some((visibility) => visibility === value)
   );
-}
-
-export interface ShareVisibilityWarning {
-  title: string;
-  message: string;
-}
-
-/**
- * Owner-facing warning for creating a bearer link to a non-public save.
- * Unknown visibility warns instead of assuming public. Mirrors iOS copy.
- */
-export function getShareVisibilityWarning(
-  visibility: unknown,
-  policy: LocationVisibilityPolicy | null,
-): ShareVisibilityWarning | null {
-  if (!isLocationVisibility(visibility)) {
-    return {
-      title: "Visibility Unconfirmed",
-      message:
-        "Your saved copy's visibility couldn't be confirmed. Anyone with the link can see the location's title, address, production notes and main photo without signing in. The creator controls access to additional details. The link expires in 7 days unless revoked sooner. ImageKit's unsigned image access is still enabled, so removing a photo URL's signature may leave that image accessible indefinitely until the restriction is enabled.",
-    };
-  }
-  switch (visibility) {
-    case "public":
-      return null;
-    case "private":
-      return {
-        title: "Private Location",
-        message:
-          "Anyone with this link can see the location without signing in, even if your saved copy is private. The link expires in 7 days unless revoked sooner.",
-      };
-    case "following":
-      return {
-        title: policy === null ? "Visibility Unconfirmed" : followingVisibilityCopy(policy).label,
-        message: `Anyone with this link can view location info without signing in, even if your saved copy is limited to ${
-          policy === "approved_followers"
-            ? "your approved followers"
-            : policy === "followers"
-              ? "your followers"
-            : policy === "people_i_follow"
-              ? "people you follow"
-              : "a restricted audience"
-        }. The link expires in 7 days unless revoked sooner.`,
-      };
-  }
 }
 
 /**

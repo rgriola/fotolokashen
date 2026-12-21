@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   apiResponse,
   apiError,
@@ -22,6 +23,8 @@ function parsePositiveId(value: string): number | null {
  * Revoke one share link owned by the authenticated user.
  */
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const auth = await requireAuth(request);
     if (!auth.authorized || !auth.user) return authErrorResponse(auth);
@@ -44,8 +47,11 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       where: {
         id: shareId,
         userSave: {
-          userId: auth.user.id,
           locationId,
+          OR: [
+            { userId: auth.user.id },
+            { location: { createdBy: auth.user.id } },
+          ],
         },
       },
       select: { id: true, revokedAt: true },
@@ -65,9 +71,14 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       revokedAt: revokedAt.toISOString(),
     });
     response.headers.set("Cache-Control", "private, no-store");
+    outcome = "success";
     return response;
   } catch (error) {
+    outcome = "error";
     console.error("Error revoking share link:", error);
     return apiError("Failed to revoke share link", 500, "SHARE_ERROR");
+  } finally {
+    metric("location.share_revocations", 1, { outcome });
+    metric("location.share_revocation_duration_ms", performance.now() - startedAt, { outcome });
   }
 }

@@ -3,12 +3,23 @@ import {
   getSignedPhotoUrl,
   getSignedPhotoVariantUrl,
 } from "@/lib/storage/imagekit-adapter";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { locationReadAccess } from "@/lib/location-read-access";
 
 vi.mock("@/lib/prisma", () => ({
-  default: { shareLink: { findFirst: vi.fn() } },
+  default: {
+    shareLink: { findFirst: vi.fn() },
+    userSave: { findUnique: vi.fn() },
+    userFollow: { findUnique: vi.fn() },
+  },
 }));
 
+vi.mock("@/lib/location-read-access", () => ({
+  locationReadAccess: vi.fn(async () => ({
+    assessmentIds: new Set<number>(),
+    contactIds: new Set<number>(),
+  })),
+}));
 vi.mock("@/lib/storage/imagekit-adapter", () => ({
   getSignedPhotoUrl: vi.fn(() => "https://images.test/signed-photo"),
   getSignedPhotoVariantUrl: vi.fn(() => "https://images.test/signed-og-photo"),
@@ -24,7 +35,17 @@ import {
   SHARE_PHOTO_TTL_SECONDS,
 } from "../share-links";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+  vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+  vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+  vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+    id: 1,
+    visibility: "public",
+  } as never);
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("share link tokens", () => {
   it("creates distinct 128-bit URL-safe bearer tokens", () => {
@@ -59,7 +80,11 @@ describe("share link tokens", () => {
           expiresAt,
           userSave: {
             caption: "Shared note",
+            visibility: "public",
+            userId: 1,
             location: {
+              id: 1,
+              createdBy: 1,
               name: "Riverside Stage",
               details: "Open field beside the river.",
               productionNotes: "Use the south entrance.",
@@ -118,13 +143,35 @@ describe("share link tokens", () => {
     expect(getSignedPhotoVariantUrl).not.toHaveBeenCalled();
   });
 
+  it.each(["true", "false"])("enforces account privacy on all link reads when ceilings are %s", async (flag) => {
+    vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", flag);
+    const token = createShareToken();
+    vi.mocked(prisma.shareLink.findFirst).mockResolvedValue(null);
+    const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("../share-links");
+    await resolveShareLink(token);
+    await resolveShareLinkMetadata(token);
+    await resolveShareOpenGraphImageUrl(token);
+    expect(prisma.shareLink.findFirst).toHaveBeenCalledTimes(3);
+    for (const [query] of vi.mocked(prisma.shareLink.findFirst).mock.calls) {
+      expect(query?.where).toMatchObject({
+        userSave: {
+          user: { profileVisibility: { in: ["public", "followers"] } },
+          location: { creator: { profileVisibility: { in: ["public", "followers"] } } },
+        },
+      });
+    }
+  });
+
   it("resolves the signed Open Graph photo only on the server", async () => {
     const token = createShareToken();
     vi.mocked(prisma.shareLink.findFirst).mockImplementation(
       () =>
         Promise.resolve({
           userSave: {
+            visibility: "public",
             location: {
+              id: 1,
+              createdBy: 1,
               photos: [{ imagekitFilePath: "/locations/stage.jpg" }],
             },
           },
@@ -140,5 +187,68 @@ describe("share link tokens", () => {
       "og",
       SHARE_PHOTO_TTL_SECONDS,
     );
+  });
+
+  it("denies anonymous and non-mutual viewers for People I Follow links", async () => {
+    const token = createShareToken();
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+      id: 1,
+      visibility: "following",
+    } as never);
+    vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
+      userSave: {
+        visibility: "following",
+        userId: 1,
+        location: { id: 1, createdBy: 1 },
+      },
+    } as never);
+    expect(await resolveShareLink(token)).toBeNull();
+    vi.mocked(prisma.userFollow.findUnique)
+      .mockResolvedValueOnce({ id: 1 } as never)
+      .mockResolvedValueOnce(null);
+    expect(await resolveShareLink(token, new Date(), { id: 2, isAdmin: false })).toBeNull();
+  });
+
+  it("never exposes restricted location metadata or preview images", async () => {
+    const token = createShareToken();
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+      id: 1,
+      visibility: "following",
+    } as never);
+    vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
+      userSave: {
+        visibility: "following",
+        location: { id: 1, createdBy: 1, name: "Restricted", photos: [] },
+      },
+    } as never);
+    const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("../share-links");
+    expect(await resolveShareLinkMetadata(token)).toBeNull();
+    expect(await resolveShareOpenGraphImageUrl(token)).toBeNull();
+  });
+
+  it("allows an approved follower and denies a stranger", async () => {
+    vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "true");
+    vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
+    const token = createShareToken();
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
+      id: 1,
+      visibility: "following",
+    } as never);
+    vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
+      expiresAt: new Date("2027-01-01T00:00:00Z"),
+      userSave: {
+        visibility: "following",
+        userId: 1,
+        location: { id: 1, createdBy: 1, photos: [], creator: {} },
+      },
+    } as never);
+    vi.mocked(prisma.userFollow.findUnique).mockResolvedValueOnce(null);
+    expect(await resolveShareLink(token, new Date(), { id: 3, isAdmin: false })).toBeNull();
+    vi.mocked(prisma.userFollow.findUnique).mockResolvedValueOnce({ id: 1 } as never);
+    vi.mocked(locationReadAccess).mockResolvedValueOnce({
+      assessmentIds: new Set([1]),
+      contactIds: new Set(),
+    });
+    expect(await resolveShareLink(token, new Date(), { id: 2, isAdmin: false })).toMatchObject({ view: "full" });
   });
 });

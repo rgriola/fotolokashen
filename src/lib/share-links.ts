@@ -2,7 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import { locationReadAccess } from "@/lib/location-read-access";
-import { locationPrivacyCeilingsEnabled } from "@/lib/location-visibility";
+import {
+  locationPrivacyCeilingsEnabled,
+  locationVisibilityPolicy,
+} from "@/lib/location-visibility";
 import {
   siteAssessmentReadsEnabled,
   siteAssessmentSelect,
@@ -89,13 +92,11 @@ function shareLinkConditions(token: string, now: Date) {
     revokedAt: null,
     expiresAt: { gt: now },
     createdBy: { isActive: true, deletedAt: null },
-    ...(locationPrivacyCeilingsEnabled() && {
-      userSave: {
-        visibility: { in: ["public", "following"] },
-        user: { profileVisibility: { in: ["public", "followers"] } },
-        location: { creator: { profileVisibility: { in: ["public", "followers"] } } },
-      },
-    }),
+    userSave: {
+      visibility: { in: ["public", "following"] },
+      user: { profileVisibility: { in: ["public", "followers"] } },
+      location: { creator: { profileVisibility: { in: ["public", "followers"] } } },
+    },
   };
 }
 
@@ -103,15 +104,38 @@ async function creatorShareSave(
   location: { id: number; createdBy: number },
   link: { userSaveId: number; createdById: number },
 ) {
-  if (!locationPrivacyCeilingsEnabled()) return undefined;
-  if (link.createdById !== location.createdBy) return null;
+  if (locationPrivacyCeilingsEnabled() && link.createdById !== location.createdBy) return null;
   const save = await prisma.userSave.findUnique({
     where: {
       userId_locationId: { userId: location.createdBy, locationId: location.id },
     },
     select: { id: true, visibility: true },
   });
-  return save?.id === link.userSaveId ? save : null;
+  if (!save || (locationPrivacyCeilingsEnabled() && save.id !== link.userSaveId)) return null;
+  return save;
+}
+
+async function canViewRestrictedShare(
+  viewerId: number | undefined,
+  ownerIds: number[],
+): Promise<boolean> {
+  if (viewerId === undefined) return false;
+  for (const ownerId of new Set(ownerIds)) {
+    if (viewerId === ownerId) continue;
+    const followsOwner = await prisma.userFollow.findUnique({
+      where: { followerId_followingId: { followerId: viewerId, followingId: ownerId } },
+      select: { id: true },
+    });
+    if (!followsOwner) return false;
+    if (locationVisibilityPolicy() === "people_i_follow") {
+      const ownerFollowsViewer = await prisma.userFollow.findUnique({
+        where: { followerId_followingId: { followerId: ownerId, followingId: viewerId } },
+        select: { id: true },
+      });
+      if (!ownerFollowsViewer) return false;
+    }
+  }
+  return true;
 }
 
 export function createShareToken(): string {
@@ -150,6 +174,7 @@ export async function resolveShareLink(
           select: {
             caption: true,
             visibility: true,
+            userId: true,
             location: {
               select: {
                 id: true,
@@ -218,7 +243,18 @@ export async function resolveShareLink(
     const location = link.userSave.location;
     const creatorSave = await creatorShareSave(location, link);
     const creatorVisibility = creatorSave?.visibility;
-    if (creatorSave !== undefined && creatorVisibility !== "public" && creatorVisibility !== "following") {
+    if (
+      (creatorVisibility !== "public" && creatorVisibility !== "following") ||
+      (link.userSave.visibility !== "public" && link.userSave.visibility !== "following")
+    ) {
+      metric("share.resolve", 1, { outcome: "unavailable" });
+      return null;
+    }
+    const restrictedOwners = [
+      ...(creatorVisibility === "following" ? [location.createdBy] : []),
+      ...(link.userSave.visibility === "following" ? [link.userSave.userId] : []),
+    ];
+    if (restrictedOwners.length > 0 && !await canViewRestrictedShare(viewer?.id, restrictedOwners)) {
       metric("share.resolve", 1, { outcome: "unavailable" });
       return null;
     }
@@ -349,10 +385,13 @@ export async function resolveShareOpenGraphImageUrl(
       createdById: true,
       userSave: {
         select: {
+          visibility: true,
+          user: { select: { profileVisibility: true } },
           location: {
             select: {
               id: true,
               createdBy: true,
+              creator: { select: { profileVisibility: true } },
               photos: {
                 where: { isPrimary: true },
                 take: 1,
@@ -367,7 +406,14 @@ export async function resolveShareOpenGraphImageUrl(
 
   if (!link) return null;
   const creatorSave = await creatorShareSave(link.userSave.location, link);
-  if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
+  if (
+    creatorSave?.visibility !== "public" ||
+    link.userSave.visibility !== "public" ||
+    (locationPrivacyCeilingsEnabled() && (
+      link.userSave.user.profileVisibility !== "public" ||
+      link.userSave.location.creator.profileVisibility !== "public"
+    ))
+  ) return null;
   const photo = link.userSave.location.photos[0];
   return photo
     ? getSignedPhotoVariantUrl(
@@ -391,10 +437,13 @@ export async function resolveShareLinkMetadata(
       createdById: true,
       userSave: {
         select: {
+          visibility: true,
+          user: { select: { profileVisibility: true } },
           location: {
             select: {
               id: true,
               createdBy: true,
+              creator: { select: { profileVisibility: true } },
               name: true,
               photos: {
                 where: { isPrimary: true },
@@ -411,7 +460,14 @@ export async function resolveShareLinkMetadata(
   const location = link?.userSave.location;
   if (location) {
     const creatorSave = await creatorShareSave(location, link);
-    if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
+    if (
+      creatorSave?.visibility !== "public" ||
+      link.userSave.visibility !== "public" ||
+      (locationPrivacyCeilingsEnabled() && (
+        link.userSave.user.profileVisibility !== "public" ||
+        location.creator.profileVisibility !== "public"
+      ))
+    ) return null;
   }
   return location
     ? {

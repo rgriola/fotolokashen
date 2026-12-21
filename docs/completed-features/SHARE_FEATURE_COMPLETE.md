@@ -1,6 +1,6 @@
 # Location Sharing: Current Implementation
 
-**Last updated**: 2026-12-20 21:39 EST
+**Last updated**: 2026-12-21 13:57 EST
 
 ## Public Profile Locations
 
@@ -17,12 +17,16 @@ Their page implementations have been removed. The profile-locations API remains 
 
 The current share flow uses expiring token URLs rather than username/location URLs:
 
-1. `ShareLocationDialog` creates a link with `POST /api/locations/{locationId}/share`.
-2. The API returns a generated `/s/{token}` URL. The token is a bearer capability; only its hash is stored.
-3. Links expire after seven days. The owner can list active links with `GET /api/locations/{locationId}/share` and revoke one with `DELETE /api/locations/{locationId}/share/{shareId}`.
-4. `/s/{token}` validates the link and displays the shared location when it remains valid and permitted.
+1. The location creator can create one active link per location with `POST /api/locations/{locationId}/share`. An existing active link returns `409 ACTIVE_SHARE_LINK_EXISTS`; private locations cannot be shared.
+2. The API returns a generated `/s/{token}` URL; only its hash is stored. Links expire after seven days and can be revoked sooner.
+3. Public links permit signed-out access. Restricted links require a signed-in follower; under the legacy People I Follow policy, both users must follow one another. Access is rechecked when the link is opened.
+4. The creator can list and revoke active links, including legacy links made by other savers. A visibility change revokes existing links; expired or revoked links do not prevent creating a replacement.
 
-The token page supplies Open Graph and Twitter metadata, including a generated preview image when the location has a primary photo. It is marked `noindex` and uses `no-referrer`.
+Private accounts cannot create share links, and their existing links cannot be opened. Changing an account to private revokes its existing links; changing away from private also revokes any remaining legacy links instead of reactivating them.
+
+Public links can provide Open Graph and Twitter metadata, including a generated preview image. Restricted links use generic metadata and imagery. The token page is marked `noindex` and uses `no-referrer`. Until unsigned ImageKit access is disabled, an issued image URL may remain accessible after access is revoked.
+
+Existing duplicate links remain active until revoked, expired, or a visibility change revokes them; no additional link can be created while any remain. Deploy all share and visibility writers together: older server instances can bypass the limit and revocation rules.
 
 ## Retired URLs
 

@@ -29,12 +29,13 @@ import type { Location } from "@/types/location";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import {
-  getShareVisibilityWarning,
   followingVisibilityCopy,
   isLocationVisibility,
   isLocationVisibilityPolicy,
+  isShareBlockReason,
   type LocationVisibility,
   type LocationVisibilityPolicy,
+  type ShareBlockReason,
 } from "@/lib/location-visibility";
 
 interface ShareLocationDialogProps {
@@ -55,34 +56,219 @@ interface ShareLinkState {
   shares: ShareLinkSummary[];
   canCreateShare: boolean | undefined;
   visibilityPolicy: LocationVisibilityPolicy | null;
+  shareBlockReason: ShareBlockReason | null;
 }
 
-async function fetchShareLinkState(
+type ShareStateFailure =
+  | "network"
+  | "session"
+  | "access_denied"
+  | "location_missing"
+  | "rate_limit"
+  | "request_failed"
+  | "server_error"
+  | "invalid_response";
+
+class ShareStateError extends Error {
+  constructor(
+    readonly reason: ShareStateFailure,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+function shareFailureForStatus(status: number): ShareStateFailure {
+  if (status === 401) return "session";
+  if (status === 403) return "access_denied";
+  if (status === 404) return "location_missing";
+  if (status === 429) return "rate_limit";
+  return status >= 500 ? "server_error" : "request_failed";
+}
+
+export function ShareLinkNotice({
+  visibility,
+  policy,
+  canCreateShare,
+  blockReason,
+  loadFailure,
+  isLoading,
+  canManage,
+}: {
+  visibility: LocationVisibility | undefined;
+  policy: LocationVisibilityPolicy | null;
+  canCreateShare: boolean | undefined;
+  blockReason: ShareBlockReason | null;
+  loadFailure: ShareStateFailure | null;
+  isLoading: boolean;
+  canManage: boolean;
+}) {
+  const followingAudience = {
+    people_i_follow: { title: "People I Follow", audience: "mutual followers" },
+    followers: { title: "Followers", audience: "followers" },
+    approved_followers: { title: "Approved Followers", audience: "approved followers" },
+  };
+  const restricted = policy
+    ? followingAudience[policy]
+    : { title: "Visibility Unconfirmed", audience: "a restricted audience" };
+  const notices = {
+    public: {
+      title: "Public Link",
+      message: "Everyone with this link can view this location. The link expires in 7 days.",
+    },
+    following: {
+      title: restricted.title,
+      message: `Only signed-in ${restricted.audience} can use this link. The link expires in 7 days.`,
+    },
+    private: {
+      title: "Private Location",
+      message: "To share, change the location access level.",
+    },
+    unconfirmed: {
+      title: "Visibility Unconfirmed",
+      message: "Your saved copy's visibility couldn't be confirmed. Refresh it before creating a link.",
+    },
+    unavailable: {
+      title: "Sharing unavailable",
+      message: "The reason sharing is unavailable could not be confirmed. Close and reopen this dialog to try again.",
+    },
+    private_account: {
+      title: "Private Account",
+      message: "Private accounts cannot share any location. \n Change your account visibility to enable sharing.",
+    },
+    private_location: {
+      title: "Private Location",
+      message: "To share, change the location access level.",
+    },
+    not_creator: {
+      title: "Sharing unavailable",
+      message: "Only the location creator can create a share link.",
+    },
+    checking: {
+      title: "Checking sharing",
+      message: "Checking whether this location can be shared.",
+    },
+    network: {
+      title: "Connection unavailable",
+      message: "Could not connect to the server.\n Check your connection, then close and reopen this dialog.",
+    },
+    session: {
+      title: "Sign-in required",
+      message: "Sign in again to check sharing for this location.",
+    },
+    access_denied: {
+      title: "Access denied",
+      message: "You do not have permission to check sharing for this location.",
+    },
+    location_missing: {
+      title: "Location unavailable",
+      message: "This saved location could not be found. Refresh the page and try again.",
+    },
+    rate_limit: {
+      title: "Too many requests",
+      message: "Wait a moment, then close and reopen this dialog to try again.",
+    },
+    server_error: {
+      title: "Sharing server error",
+      message: "The server could not complete the sharing request. Close and reopen this dialog to try again.",
+    },
+    request_failed: {
+      title: "Sharing request failed",
+      message: "The sharing request could not be completed. Close and reopen this dialog to try again.",
+    },
+    invalid_response: {
+      title: "Could not confirm sharing",
+      message: "The server returned an invalid response. Close and reopen this dialog to try again.",
+    },
+  };
+  const noticeKey = !canManage
+    ? "not_creator"
+    : loadFailure ?? (isLoading
+      ? "checking"
+      : visibility === undefined
+        ? "unconfirmed"
+        : canCreateShare === false
+          ? blockReason ?? "unavailable"
+          : canCreateShare === true ? visibility : "unavailable");
+  const notice = notices[noticeKey];
+  const photoNotice = noticeKey === "public" || noticeKey === "following"
+    ? " Photo URLs are signed for 1 hour."
+    : "";
+
+  return (
+    <div
+      role="note"
+      aria-label="Share link information"
+      aria-live="polite"
+      tabIndex={0}
+      className="flex h-48 gap-2 overflow-y-auto rounded-lg border border-warning/20 bg-warning/10 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-36"
+    >
+      <TriangleAlert
+        aria-hidden="true"
+        className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+      />
+      <div className="text-sm">
+        <p className="font-semibold text-warning">{notice.title}</p>
+        <p className="text-muted-foreground whitespace-pre-line">{notice.message}{photoNotice}</p>
+      </div>
+    </div>
+  );
+}
+
+export async function fetchShareLinkState(
   locationId: number,
   signal?: AbortSignal,
 ): Promise<ShareLinkState> {
-  const response = await fetch(`/api/locations/${locationId}/share`, {
-    cache: "no-store",
-    signal,
-  });
-  const data = (await response.json()) as {
+  let response: Response;
+  try {
+    response = await fetch(`/api/locations/${locationId}/share`, {
+      cache: "no-store",
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ShareStateError("network", "Could not connect to load share links.", { cause: error });
+  }
+  if (!response.ok) {
+    throw new ShareStateError(
+      shareFailureForStatus(response.status),
+      `Failed to load share links (HTTP ${response.status}).`,
+    );
+  }
+  let data: {
     shares?: ShareLinkSummary[];
-    error?: string;
     visibilityPolicy?: unknown;
     canCreateShare?: unknown;
-  };
-  if (!response.ok || !Array.isArray(data.shares)) {
-    throw new Error(data.error || "Failed to load share links.");
+    shareBlockReason?: unknown;
+  } | null;
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (!response.ok) {
+      throw new ShareStateError(
+        shareFailureForStatus(response.status),
+        `Failed to create a share link (HTTP ${response.status}).`,
+        { cause: error },
+      );
+    }
+    throw new ShareStateError("invalid_response", "The server returned an invalid share-link response.", { cause: error });
+  }
+  if (
+    !data ||
+    !Array.isArray(data.shares) ||
+    typeof data.canCreateShare !== "boolean" ||
+    !isLocationVisibilityPolicy(data.visibilityPolicy)
+  ) {
+    throw new ShareStateError("invalid_response", "The server returned an invalid share-link response.");
   }
 
   return {
     shares: data.shares,
-    canCreateShare:
-      typeof data.canCreateShare === "boolean"
-        ? data.canCreateShare
-        : undefined,
-    visibilityPolicy: isLocationVisibilityPolicy(data.visibilityPolicy)
-      ? data.visibilityPolicy
+    canCreateShare: data.canCreateShare,
+    visibilityPolicy: data.visibilityPolicy,
+    shareBlockReason: isShareBlockReason(data.shareBlockReason)
+      ? data.shareBlockReason
       : null,
   };
 }
@@ -124,6 +310,8 @@ function ShareLocationDialogContent({
   const [revokingShareId, setRevokingShareId] = useState<number | null>(null);
   const [shareLinksError, setShareLinksError] = useState<string | null>(null);
   const [canCreateShare, setCanCreateShare] = useState<boolean | undefined>();
+  const [shareBlockReason, setShareBlockReason] = useState<ShareBlockReason | null>(null);
+  const [shareStateFailure, setShareStateFailure] = useState<ShareStateFailure | null>(null);
   const [visibilityPolicy, setVisibilityPolicy] = useState<LocationVisibilityPolicy | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState({
     visibility: currentVisibility,
@@ -164,6 +352,8 @@ function ShareLocationDialogContent({
       setIsLoadingShares(true);
       setShareLinksError(null);
       setCanCreateShare(undefined);
+      setShareBlockReason(null);
+      setShareStateFailure(null);
       setVisibilityPolicy(null);
       try {
         const data = await fetchShareLinkState(
@@ -173,11 +363,15 @@ function ShareLocationDialogContent({
         if (!cancelled) {
           setShareLinks(data.shares);
           setCanCreateShare(data.canCreateShare);
+          setShareBlockReason(data.shareBlockReason);
           setVisibilityPolicy(data.visibilityPolicy);
         }
       } catch (error) {
         if (!cancelled) {
           setCanCreateShare(undefined);
+          setShareStateFailure(
+            error instanceof ShareStateError ? error.reason : "server_error",
+          );
           setShareLinksError(
             error instanceof Error
               ? error.message
@@ -196,15 +390,25 @@ function ShareLocationDialogContent({
     };
   }, [open, locationId, canManageShareLinks]);
 
-  if (!location) return null;
+  useEffect(() => {
+    if (shareLinks.length === 0) return;
+    const nextExpiry = Math.min(...shareLinks.map((share) => Date.parse(share.expiresAt)));
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const expiredCurrent = shareLinks.some(
+        (share) => share.shareId === currentShareId && Date.parse(share.expiresAt) <= now,
+      );
+      setShareLinks((links) => links.filter((share) => Date.parse(share.expiresAt) > now));
+      if (expiredCurrent) {
+        setCurrentShareId(null);
+        setShareUrl("");
+      }
+    }, Math.min(Math.max(nextExpiry - Date.now(), 0), 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [shareLinks, currentShareId]);
 
-  // Describe the saved visibility, not the unsaved selection.
-  const shareWarning = getShareVisibilityWarning(
-    needsRefresh || !savedSnapshot.confirmed
-      ? undefined
-      : savedSnapshot.visibility,
-    visibilityPolicy,
-  );
+  if (!location) return null;
 
   const followingCopy = followingVisibilityCopy(visibilityPolicy);
 
@@ -225,31 +429,68 @@ function ShareLocationDialogContent({
     setIsCreatingShare(true);
     setShareLinksError(null);
     try {
-      const response = await fetch(`/api/locations/${location.id}/share`, {
-        method: "POST",
-      });
-      const data = (await response.json()) as {
+      let response: Response;
+      try {
+        response = await fetch(`/api/locations/${location.id}/share`, {
+          method: "POST",
+        });
+      } catch (error) {
+        throw new ShareStateError("network", "Could not connect to create a share link.", { cause: error });
+      }
+      let data: {
         shareId?: number;
         shareUrl?: string;
         expiresAt?: string;
         error?: string;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "Failed to create a share link.");
+        code?: string;
+      } | null;
+      try {
+        data = await response.json();
+      } catch (error) {
+        throw new ShareStateError("invalid_response", "The server returned an invalid share-link response.", { cause: error });
+      }
+      if (!data || typeof data !== "object") {
+        throw new ShareStateError("invalid_response", "The server returned an invalid share-link response.");
+      }
+      const shouldRefresh =
+        (response.status === 409 && data.code === "ACTIVE_SHARE_LINK_EXISTS") ||
+        (response.status === 403 &&
+          (data.code === "PRIVATE_LOCATION" ||
+            data.code === "PRIVATE_ACCOUNT" ||
+            data.code === "SHARING_UNAVAILABLE" ||
+            data.code === "NOT_LOCATION_CREATOR"));
+      if (shouldRefresh) {
+        const shareState = await fetchShareLinkState(location.id);
+        setShareLinks(shareState.shares);
+        setCanCreateShare(shareState.canCreateShare);
+        setShareBlockReason(shareState.shareBlockReason);
+        setShareStateFailure(null);
+        setVisibilityPolicy(shareState.visibilityPolicy);
+      }
+      if (!response.ok) {
+        const message = data.error || `Failed to create a share link (HTTP ${response.status}).`;
+        if (shouldRefresh) throw new Error(message);
+        throw new ShareStateError(shareFailureForStatus(response.status), message);
+      }
       if (
         typeof data.shareId !== "number" ||
         !Number.isSafeInteger(data.shareId) ||
         typeof data.shareUrl !== "string" ||
         typeof data.expiresAt !== "string"
       ) {
-        throw new Error("The server returned an invalid share link.");
+        throw new ShareStateError("invalid_response", "The server returned an invalid share link.");
       }
-      const parsedUrl = new URL(data.shareUrl);
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(data.shareUrl);
+      } catch (error) {
+        throw new ShareStateError("invalid_response", "The server returned an invalid share link.", { cause: error });
+      }
       if (
         parsedUrl.origin !== window.location.origin ||
         !/^\/s\/[A-Za-z0-9_-]{22}$/.test(parsedUrl.pathname)
       ) {
-        throw new Error("The server returned an invalid share link.");
+        throw new ShareStateError("invalid_response", "The server returned an invalid share link.");
       }
       const created = {
         shareId: data.shareId,
@@ -261,6 +502,11 @@ function ShareLocationDialogContent({
       setShareLinks((links) => [created, ...links]);
       setCopied(false);
     } catch (error) {
+      if (error instanceof ShareStateError) {
+        setCanCreateShare(undefined);
+        setShareBlockReason(null);
+        setShareStateFailure(error.reason);
+      }
       const message =
         error instanceof Error
           ? error.message
@@ -286,6 +532,7 @@ function ShareLocationDialogContent({
       setShareLinks((links) =>
         links.filter((share) => share.shareId !== shareId),
       );
+      setShareLinksError(null);
       if (currentShareId === shareId) {
         setCurrentShareId(null);
         setShareUrl("");
@@ -386,14 +633,24 @@ function ShareLocationDialogContent({
       setIsLoadingShares(true);
       setShareLinksError(null);
       setCanCreateShare(undefined);
+      setShareBlockReason(null);
+      setShareStateFailure(null);
       setVisibilityPolicy(null);
       try {
         const shareState = await fetchShareLinkState(location.id);
         setShareLinks(shareState.shares);
         setCanCreateShare(shareState.canCreateShare);
+        setShareBlockReason(shareState.shareBlockReason);
         setVisibilityPolicy(shareState.visibilityPolicy);
+        if (currentShareId !== null && !shareState.shares.some((share) => share.shareId === currentShareId)) {
+          setCurrentShareId(null);
+          setShareUrl("");
+        }
       } catch (error) {
         setCanCreateShare(undefined);
+        setShareStateFailure(
+          error instanceof ShareStateError ? error.reason : "server_error",
+        );
         setShareLinksError(
           error instanceof Error
             ? error.message
@@ -436,7 +693,7 @@ function ShareLocationDialogContent({
       value: "private",
       icon: Lock,
       label: "Private",
-      description: "Only you can see your saved copy",
+      description: "Private locations cannot be shared",
     },
   ] as const;
   const selectedVisibilityDescription = visibilityOptions.find(
@@ -475,7 +732,7 @@ function ShareLocationDialogContent({
           <TabsContent value="link" className="mt-2 space-y-3">
             <div className="space-y-2">
               <Label>Visibility</Label>
-              {canManageShareLinks && visibilityPolicy === null && (
+              {canManageShareLinks && visibilityPolicy === null && !shareStateFailure && (
                 <p role={isLoadingShares ? "status" : "alert"} className="text-sm text-muted-foreground">
                   {isLoadingShares
                     ? "Checking the visibility policy..."
@@ -502,7 +759,9 @@ function ShareLocationDialogContent({
                         key={option.value}
                         onClick={() => setVisibility(option.value)}
                         disabled={
-                          !canManageShareLinks || visibilityPolicy === null
+                          !canManageShareLinks ||
+                          isUpdating ||
+                          visibilityPolicy === null
                         }
                         aria-pressed={isSelected}
                         title={option.label}
@@ -554,13 +813,6 @@ function ShareLocationDialogContent({
               <p className="text-xs text-muted-foreground">
                 {selectedVisibilityDescription}
               </p>
-              {canCreateShare !== undefined &&
-                hasChanged &&
-                visibility === "private" && (
-                  <p role="note" className="text-sm text-warning">
-                    Private locations cannot be shared.
-                  </p>
-                )}
             </div>
 
             <div className="space-y-2">
@@ -571,15 +823,18 @@ function ShareLocationDialogContent({
                   isCreatingShare ||
                   isUpdating ||
                   isLoadingShares ||
-                  canCreateShare === false ||
+                  revokingShareId !== null ||
+                  canCreateShare !== true ||
+                  visibilityPolicy === null ||
+                  needsRefresh ||
+                  !savedSnapshot.confirmed ||
+                  shareLinks.length > 0 ||
                   hasChanged
                 }
               >
                 {isCreatingShare
                   ? "Creating Link..."
-                  : shareUrl
-                    ? "Create Another Link"
-                    : "Create Share Link"}
+                  : "Create Share Link"}
               </Button>
               {shareUrl && (
                 <div className="flex gap-2">
@@ -604,37 +859,19 @@ function ShareLocationDialogContent({
                   </Button>
                 </div>
               )}
-              {hasChanged && (
-                <p className="text-sm text-muted-foreground">
-                  Save the visibility change before creating a link.
-                </p>
-              )}
-              <div
-                role="note"
-                className="flex gap-2 rounded-lg border border-warning/20 bg-warning/10 p-2"
-              >
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
-                />
-                <div className="text-sm">
-                  <p className="font-semibold text-warning">
-                    {canCreateShare === false
-                      ? "Sharing unavailable"
-                      : shareWarning?.title ?? "Everyone with link"}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {canCreateShare === false
-                      ? "Private Accounts Locations or Locations set to Private cannot be shared; Change the visibility to enable sharing."
-                      : shareWarning?.message ??
-                      "Everyone with this link can view this location. The link expires in 7 days unless revoked sooner."}
-                    {" "}
-                    {canCreateShare === false
-                      ? "Links last 7 days."
-                      : "Photo URLs are signed for 1 hour."}
-                  </p>
-                </div>
-              </div>
+              <ShareLinkNotice
+                visibility={
+                  needsRefresh || !savedSnapshot.confirmed
+                    ? undefined
+                    : savedSnapshot.visibility
+                }
+                policy={visibilityPolicy}
+                canCreateShare={canCreateShare}
+                blockReason={shareBlockReason}
+                loadFailure={shareStateFailure}
+                isLoading={isLoadingShares}
+                canManage={canManageShareLinks}
+              />
             </div>
 
             <div className="space-y-2">
@@ -650,7 +887,7 @@ function ShareLocationDialogContent({
                       Loading links...
                     </p>
                   )}
-                  {shareLinksError && (
+                  {shareLinksError && !shareStateFailure && (
                     <p role="alert" className="text-sm text-destructive">
                       {shareLinksError}
                     </p>
@@ -690,10 +927,6 @@ function ShareLocationDialogContent({
                   ))}
                 </>
               )}
-              <p className="text-xs text-muted-foreground">
-                Existing link URLs cannot be shown again. Create a new link to
-                share another copy.
-              </p>
             </div>
           </TabsContent>
 

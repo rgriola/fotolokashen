@@ -246,11 +246,15 @@ export default function PrivacySettingsPanel() {
             </p>
             {locationPrivacyEnabled && (
               <p className="text-sm text-muted-foreground">
-                Account visibility also limits your locations. Followers Only allows
-                approved followers to see locations permitted by each location&apos;s
-                visibility; other link viewers can still see a limited preview.
-                Private makes all your locations available only to you and permanently
-                revokes their existing share links, even if you change this setting later.
+                Account visibility also limits your locations. Followers Only
+                uses the current follower policy and each location&apos;s visibility.
+              </p>
+            )}
+            {settings.profileVisibility === "private" && (
+              <p role="note" className="text-sm text-warning">
+                Private accounts cannot create share links. Saving this setting
+                revokes existing links; they will not be restored if you change
+                your account visibility later.
               </p>
             )}
           </div>

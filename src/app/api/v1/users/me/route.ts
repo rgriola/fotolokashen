@@ -221,19 +221,26 @@ export async function PATCH(request: NextRequest) {
         updatedAt: true,
       },
     } satisfies Prisma.UserUpdateArgs;
-    const updatedUser = locationPrivacyCeilingsEnabled() && updateData.profileVisibility === "private"
+    const updatedUser = typeof updateData.profileVisibility === "string"
       ? await prisma.$transaction(async (tx) => {
-          const updated = await tx.user.update(updateArgs);
-          await tx.shareLink.updateMany({
-            where: {
-              OR: [
-                { userSave: { location: { createdBy: userId } } },
-                { userSave: { userId } },
-              ],
-              revokedAt: null,
-            },
-            data: { revokedAt: new Date() },
+          await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+          const previous = await tx.user.findUniqueOrThrow({
+            where: { id: userId },
+            select: { profileVisibility: true },
           });
+          const updated = await tx.user.update(updateArgs);
+          if (previous.profileVisibility === "private" || updated.profileVisibility === "private") {
+            await tx.shareLink.updateMany({
+              where: {
+                OR: [
+                  { userSave: { location: { createdBy: userId } } },
+                  { userSave: { userId } },
+                ],
+                revokedAt: null,
+              },
+              data: { revokedAt: new Date() },
+            });
+          }
           return updated;
         })
       : await prisma.user.update(updateArgs);

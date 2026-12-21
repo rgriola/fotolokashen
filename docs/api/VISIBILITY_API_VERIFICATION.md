@@ -1,6 +1,6 @@
 # Location Visibility
 
-**Last updated:** December 18, 2026, 5:34 PM EST
+**Last updated:** December 21, 2026, 1:57 PM EST
 
 Location visibility is set on each saved location:
 
@@ -80,24 +80,32 @@ the user to select/confirm a new change. The web share dialog follows this flow.
 
 ## Temporary capability links
 
-The share dialog creates revocable, seven-day bearer links. A valid link grants
-anyone who has it access without signing in, regardless of the save's
-`public`, `private`, or `following` visibility. Only the owner of the saved
-location can create, list, or revoke links. Multiple active links are allowed.
+The location creator can create one active seven-day link per location.
+`public` links permit signed-out access; `private` locations cannot be shared.
+For `following`, the viewer must be signed in and follow the creator. Under
+`people_i_follow`, the creator must also follow the viewer; when approval is
+disabled, existing followers are sufficient under the `followers` policy.
+The link and follower relationship are rechecked on access.
+
+The creator can list and revoke links created for the location, including
+legacy links created by other savers. Older duplicate links remain active until
+revoked or expired, and prevent creating another link. Changing visibility
+revokes active links; a same-value save does not. A new link can be created
+after all previous links expire or are revoked.
 
 | Method and path | Access | Behavior |
 | --- | --- | --- |
-| `POST /api/locations/{locationId}/share` | Owner session | Create a fresh token; returns `shareId`, `shareUrl`, and server-generated `expiresAt`. |
-| `GET /api/locations/{locationId}/share` | Owner session | Lists active links' IDs and dates only; token URLs are not recoverable. |
-| `DELETE /api/locations/{locationId}/share/{shareId}` | Owner session | Revoke that link; returns `success` and `revokedAt`. |
-| `GET /api/share/{token}` | Bearer token | Resolve share details, logistics, permits, and one-hour photo URLs; no sign-in. |
-| `GET /s/{token}/og-image` | Bearer token | Revalidate the link and stream a signed 1200x630 primary-photo variant without exposing its ImageKit URL. Invalid links use the generic preview. |
+| `POST /api/locations/{locationId}/share` | Creator session | Create a token; returns `shareId`, `shareUrl`, and `expiresAt`. An active link returns **409 `ACTIVE_SHARE_LINK_EXISTS`**; blockers return **403 `PRIVATE_LOCATION`**, **`PRIVATE_ACCOUNT`**, **`NOT_LOCATION_CREATOR`**, or **`SHARING_UNAVAILABLE`** when availability cannot be confirmed. |
+| `GET /api/locations/{locationId}/share` | Saved-location owner | Lists active links' IDs and dates only; the creator sees all links for the location. Returns `canCreateShare` and `shareBlockReason` (`null`, `private_account`, `private_location`, `not_creator`, or `unavailable`). Token URLs are not recoverable. |
+| `DELETE /api/locations/{locationId}/share/{shareId}` | Creator or link's save owner | Revoke that link; returns `success` and `revokedAt`. |
+| `GET /api/share/{token}` | Public token, or token and authorized session | Resolve the permitted preview or details, including one-hour photo URLs. |
+| `GET /s/{token}/og-image` | Public token | Stream a signed primary-photo variant. Restricted and unavailable links use the generic preview. |
 
 Tokens contain 128 bits of randomness; only the SHA-256 token hash is stored.
-The share page exposes location name, address, coordinates, type, details, the
-sharer's caption, production notes and date, logistics, permit details, and
-photos. Contact information, location ID, creator, rating, and saved contacts
-remain excluded. The page is `noindex`, `no-referrer`, and served with
+Public anonymous previews expose the location name, address, production notes,
+and primary photo. Authorized signed-in viewers may receive additional details
+according to the existing location and contact access rules. The page is
+`noindex`, `no-referrer`, and served with
 `private, no-store`. Unknown, expired and revoked tokens return the same
 unavailable response. Legacy
 `/{username}/locations/{id}` and `/shared/{id}` pages no longer render location
@@ -125,10 +133,16 @@ Signed-out location pages omit contact person, phone, entry point and permit
 details. The former username/location detail and numeric `/shared/{id}` pages
 now return an unavailable-link message instead of rendering location data.
 
-The owner-facing share dialog warns that a temporary link bypasses the selected
-visibility and can be opened by anyone who has it. Unknown visibility warns
-instead of assuming `public`. iOS requires confirmation before creating a
-non-public capability link.
+The owner-facing share dialog describes the applicable audience or a confirmed
+sharing blocker. Private accounts and private locations always block share
+links, regardless of `FEATURE_LOCATION_PRIVACY_CEILINGS`. Setting an account
+to private revokes its active links, including links on its created locations;
+switching away from private also revokes any remaining legacy links. Revoked
+links are not restored when the account becomes public again. The dialog
+distinguishes connection, session, rate-limit and server
+errors from privacy restrictions. Unknown visibility blocks link creation rather
+than assuming `public`. The web server enforces the rules for all clients; iOS
+still requires a separate integration update.
 
 Signed images, including avatars and banners, are a separate rollout phase.
 Do not enable ImageKit's unsigned-request restriction until that phase and the
@@ -149,11 +163,17 @@ window to pass after all old server instances stop issuing them. In-flight
 confirmations verify the storage file belongs to the uploader and fetch a signed
 original for the configured scan. This does not complete the signed-media
 rollout; other attachment and upload paths still need review.
-A `Location` and its photos can also be shared by multiple saves, so a separate
-public save can expose shared location content; resolving that ownership issue
-is a follow-up.
+A `Location` and its photos can also be shared by multiple saves; other
+location-discovery and media access paths retain their existing policy gates.
 
 ## Migration and deployment
+
+The one-link limit and visibility-change revocation use the location creator's
+database row as a transaction lock; no new schema migration is required. Deploy
+all share-creation and visibility-writing instances together. Older instances
+do not take this lock consistently and can create duplicates or leave links
+active during visibility changes. Stop or drain them before relying on these
+invariants.
 
 After the consolidation migration below, apply the **new**
 `20261202010000_visibility_optimistic_concurrency` migration. It adds

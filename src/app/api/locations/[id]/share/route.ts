@@ -17,6 +17,7 @@ import {
   approvedFollowerLocationAccessEnabled,
   locationPrivacyCeilingsEnabled,
   locationVisibilityPolicy,
+  type ShareBlockReason,
 } from "@/lib/location-visibility";
 import { locationReadAccess } from "@/lib/location-read-access";
 
@@ -72,28 +73,48 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     });
     if (!save) return apiError("Location not found", 404, "NOT_FOUND");
 
-    let canCreateShare: boolean | undefined;
+    let canCreateShare =
+      save.location.createdBy === auth.user.id &&
+      (save.visibility === "public" || save.visibility === "following") &&
+      (save.user.profileVisibility === "public" ||
+        save.user.profileVisibility === "followers") &&
+      (save.location.creator.profileVisibility === "public" ||
+        save.location.creator.profileVisibility === "followers");
+    let creatorSave: { visibility: string } | null = null;
     if (locationPrivacyCeilingsEnabled()) {
-      const creatorSave = await prisma.userSave.findUnique({
+      creatorSave = await prisma.userSave.findUnique({
         where: {
           userId_locationId: { userId: save.location.createdBy, locationId },
         },
         select: { visibility: true },
       });
       canCreateShare =
-        save.location.createdBy === auth.user.id &&
-        (save.visibility === "public" || save.visibility === "following") &&
-        (save.user.profileVisibility === "public" ||
-          save.user.profileVisibility === "followers") &&
+        canCreateShare &&
         creatorSave !== null &&
-        (creatorSave.visibility === "public" || creatorSave.visibility === "following") &&
-        (save.location.creator.profileVisibility === "public" ||
-          save.location.creator.profileVisibility === "followers");
+        (creatorSave.visibility === "public" || creatorSave.visibility === "following");
+    }
+
+    let shareBlockReason: ShareBlockReason | null = null;
+    if (!canCreateShare) {
+      if (save.location.createdBy !== auth.user.id) {
+        shareBlockReason = "not_creator";
+      } else if (
+        save.user.profileVisibility === "private" ||
+        save.location.creator.profileVisibility === "private"
+      ) {
+        shareBlockReason = "private_account";
+      } else if (save.visibility === "private" || creatorSave?.visibility === "private") {
+        shareBlockReason = "private_location";
+      } else {
+        shareBlockReason = "unavailable";
+      }
     }
 
     const shares = await prisma.shareLink.findMany({
       where: {
-        userSaveId: save.id,
+        ...(save.location.createdBy === auth.user.id
+          ? { userSave: { locationId } }
+          : { userSaveId: save.id }),
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
@@ -108,7 +129,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         expiresAt: share.expiresAt.toISOString(),
       })),
       visibilityPolicy: locationVisibilityPolicy(),
-      ...(canCreateShare !== undefined && { canCreateShare }),
+      canCreateShare,
+      shareBlockReason,
     });
     response.headers.set("Cache-Control", "private, no-store");
     outcome = "success";
@@ -151,15 +173,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     });
     if (!save) return apiError("Location not found", 404, "NOT_FOUND");
 
-    if (locationPrivacyCeilingsEnabled() && save.location.createdBy !== auth.user.id) {
-      return apiError("Only the location creator can share it", 403, "NOT_LOCATION_CREATOR");
-    }
-
     if (approvedFollowerLocationAccessEnabled()) {
       const access = await locationReadAccess([save.location], auth.user);
       if (!access.assessmentIds.has(locationId)) {
         return apiError("Location not found", 404, "NOT_FOUND");
       }
+    }
+    if (save.location.createdBy !== auth.user.id) {
+      return apiError("Only the location creator can share it", 403, "NOT_LOCATION_CREATOR");
     }
 
     const shareOrigin = shareBaseUrl();
@@ -172,8 +193,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       tokenHash: hashShareToken(token),
       expiresAt,
     };
-    const share = locationPrivacyCeilingsEnabled()
-      ? await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
         const [currentSave, creatorSave, creator] = await Promise.all([
           tx.userSave.findFirst({
@@ -191,24 +211,55 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             select: { profileVisibility: true },
           }),
         ]);
+        if (!currentSave || !creatorSave || !creator) {
+          return { status: "unavailable" as const };
+        }
         if (
-          !currentSave || !["public", "following"].includes(currentSave.visibility) ||
+          currentSave.user.profileVisibility === "private" ||
+          creator.profileVisibility === "private"
+        ) return { status: "private_account" as const };
+        if (currentSave.visibility === "private" || creatorSave.visibility === "private") {
+          return { status: "private_location" as const };
+        }
+        if (
+          !["public", "following"].includes(currentSave.visibility) ||
+          !["public", "following"].includes(creatorSave.visibility) ||
           !["public", "followers"].includes(currentSave.user.profileVisibility) ||
-          !creatorSave || !["public", "following"].includes(creatorSave.visibility) ||
-          !creator || !["public", "followers"].includes(creator.profileVisibility)
-        ) return null;
-        return tx.shareLink.create({
+          !["public", "followers"].includes(creator.profileVisibility)
+        ) return { status: "unavailable" as const };
+        const activeShare = await tx.shareLink.findFirst({
+          where: {
+            userSave: { locationId },
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        });
+        if (activeShare) return { status: "exists" as const };
+        const share = await tx.shareLink.create({
           data: shareData,
           select: { id: true, expiresAt: true },
         });
-      })
-      : await prisma.shareLink.create({
-          data: shareData,
-          select: { id: true, expiresAt: true },
-        });
-    if (!share) {
+        return { status: "created" as const, share };
+      });
+    if (result.status === "private_account") {
+      return apiError("Private accounts cannot share locations", 403, "PRIVATE_ACCOUNT");
+    }
+    if (result.status === "private_location") {
       return apiError("Private locations cannot be shared", 403, "PRIVATE_LOCATION");
     }
+    if (result.status === "unavailable") {
+      return apiError("Could not confirm sharing availability", 403, "SHARING_UNAVAILABLE");
+    }
+    if (result.status === "exists") {
+      outcome = "active_link_exists";
+      return apiError(
+        "An active link already exists. Revoke it or wait for it to expire before creating another.",
+        409,
+        "ACTIVE_SHARE_LINK_EXISTS",
+      );
+    }
+    const { share } = result;
 
     const response = apiResponse(
       {
