@@ -373,3 +373,6 @@ User (who created location) - Link to Profile
 Can you review what we have currently with open graph and evalute the next steps.
 
 when sharing a location I would like the image for the specfic location + Address + link to the fotolokashen location to be included.
+ 
+
+>>>>>>>>

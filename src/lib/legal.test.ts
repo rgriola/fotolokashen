@@ -41,6 +41,11 @@ describe("legal acceptance", () => {
     );
   });
 
+  it("preserves a public location URL through sign-in", () => {
+    const url = "/map?lat=40&lng=-74&zoom=17&locationId=42";
+    expect(legalReturnUrl(url)).toBe(url);
+  });
+
   it("allows the token-free share continuation after legal acceptance", () => {
     expect(legalReturnUrl("/share-continue")).toBe("/share-continue");
   });

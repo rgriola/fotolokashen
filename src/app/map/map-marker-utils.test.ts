@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarkerData } from "./types";
-import { mergeMapMarkers } from "./map-marker-utils";
+import { mergeMapMarkers, publicLocationMarker } from "./map-marker-utils";
 
 function publicMarker(id: number, placeId: string): MarkerData {
   return {
@@ -35,6 +35,17 @@ function publicMarker(id: number, placeId: string): MarkerData {
 }
 
 describe("mergeMapMarkers", () => {
+  it("builds a details marker from a directly resolved public location", () => {
+    const location = publicMarker(42, "place").publicLocationRaw!;
+    expect(publicLocationMarker(location)).toMatchObject({
+      id: "public-42",
+      position: { lat: 40, lng: -74 },
+      isPublic: true,
+      ownerUsername: "owner",
+      publicLocationRaw: location,
+    });
+  });
+
   it("keeps the specifically requested public location when a saved marker shares its place ID", () => {
     const target = publicMarker(42, "same-place");
     const saved: MarkerData = {

@@ -24,7 +24,16 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
       console.log(
         "[ProtectedRoute] No authenticated user, redirecting to login",
       );
-      window.location.href = "/login";
+      const current = new URL(window.location.href);
+      let loginUrl = "/login";
+      if (current.pathname === "/map" && current.searchParams.has("locationId")) {
+        const params = new URLSearchParams({
+          returnUrl: `${current.pathname}${current.search}`,
+          message: "location",
+        });
+        loginUrl = `/login?${params}`;
+      }
+      window.location.href = loginUrl;
     }
   }, [user, isLoading]);
 

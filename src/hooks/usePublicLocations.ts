@@ -17,6 +17,15 @@ export interface PublicLocation {
   tags: string[] | null;
   savedAt: string | null;
   siteAssessment?: SiteAssessment | null;
+  contactPerson?: string | null;
+  contactPhone?: string | null;
+  contacts?: {
+    name: string;
+    role: string | null;
+    email: string | null;
+    phone: string | null;
+    notes: string | null;
+  }[];
   photos: {
     imagekitFilePath: string;
     sizes: PhotoSizes | null;

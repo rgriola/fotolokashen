@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import { buildOAuthCallbackUrl } from "@/lib/oauthCallback";
+import { legalReturnUrl } from "@/lib/legal";
 import { Eye, EyeOff } from "lucide-react";
 
 // Validation schema
@@ -47,6 +48,9 @@ interface LoginFormProps {
 export function LoginForm({ returnUrl, message }: LoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const registerUrl = returnUrl
+    ? `/register?${new URLSearchParams({ returnUrl, ...(message && { message }) })}`
+    : "/register";
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [oauthDebug, setOauthDebug] = useState("");
@@ -248,11 +252,7 @@ export function LoginForm({ returnUrl, message }: LoginFormProps) {
 
       // Normal web login - redirect to returnUrl or map
       setTimeout(() => {
-        if (returnUrl) {
-          window.location.href = decodeURIComponent(returnUrl);
-        } else {
-          window.location.href = "/map";
-        }
+        window.location.href = legalReturnUrl(returnUrl ?? null);
       }, 200);
     } catch (error) {
       console.error("Login error:", error);
@@ -278,7 +278,7 @@ export function LoginForm({ returnUrl, message }: LoginFormProps) {
             <span className="text-primary font-medium">
               To view this location please login or{" "}
               <Link
-                href={`/register${returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : ""}`}
+                href={registerUrl}
                 className="underline hover:text-primary-foreground"
               >
                 create an account if you don't have one
@@ -388,7 +388,7 @@ export function LoginForm({ returnUrl, message }: LoginFormProps) {
         <p className="text-xs sm:text-sm text-muted-foreground">
           No account?{" "}
           <Link
-            href="/register"
+            href={registerUrl}
             className="text-primary hover:underline font-medium"
           >
             Create Account

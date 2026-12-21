@@ -1,11 +1,22 @@
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Location } from "@/types/location";
 import { LocationDetailPanel } from "./LocationDetailPanel";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../locations/PhotoGallery", () => ({ PhotoGallery: () => null }));
+const mocks = vi.hoisted(() => ({ publicLocation: vi.fn() }));
+vi.mock("@/hooks/usePublicLocation", () => ({
+  usePublicLocation: mocks.publicLocation,
+}));
+
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY", "");
+  mocks.publicLocation.mockReturnValue({ data: null, isFetching: false, isError: false });
+});
+afterEach(() => vi.unstubAllEnvs());
 
 const location: Location = {
   id: 1,
@@ -118,5 +129,35 @@ describe("location assessment details", () => {
     expect(markup).toContain("Call before arriving");
     expect(markup).toContain("Soft lighting");
   });
+
+  it("offers a public URL and displays authorized contacts after verification", () => {
+    mocks.publicLocation.mockReturnValue({
+      isFetching: false,
+      isError: false,
+      data: {
+        id: 1,
+        lat: 1,
+        lng: 2,
+        contactPerson: "Trusted contact",
+        contactPhone: null,
+        contacts: [],
+      },
+    });
+    const markup = renderLocation(location);
+    expect(markup).toContain('aria-label="Copy public location URL"');
+    expect(markup).toContain("Trusted contact");
+  });
+
+  it("hides the public URL and contacts when access is restricted or unverified", () => {
+    expect(renderLocation(location)).not.toContain('aria-label="Copy public location URL"');
+    mocks.publicLocation.mockReturnValue({
+      isFetching: false,
+      isError: true,
+      data: { id: 1, contactPerson: "Trusted contact" },
+    });
+    const markup = renderLocation(location);
+    expect(markup).not.toContain('aria-label="Copy public location URL"');
+    expect(markup).not.toContain("Trusted contact");
+    expect(markup).toContain("Unable to verify whether a public location URL is available");
+  });
 });
-import { createElement } from "react";

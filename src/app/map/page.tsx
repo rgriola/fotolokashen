@@ -16,6 +16,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { OverlayViewF, OVERLAY_MOUSE_TARGET } from "@react-google-maps/api";
 import { GoogleMap } from "@/components/maps/GoogleMap";
 import { CustomMapControls } from "@/components/maps/CustomMapControls";
 import { CustomMarker } from "@/components/maps/CustomMarker";
@@ -32,6 +33,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { LocationData } from "@/lib/maps-utils";
 import { Location, Photo } from "@/types/location";
 import type { PublicLocation } from "@/hooks/usePublicLocations";
+import { usePublicLocation } from "@/hooks/usePublicLocation";
 import { useAuth } from "@/lib/auth-context";
 import { hasAcceptedLegalDocuments } from "@/lib/legal";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -62,7 +64,13 @@ import { useMapMarkers } from "./useMapMarkers";
 import { useGpsHandlers } from "./useGpsHandlers";
 import { useMapNavigation } from "./useMapNavigation";
 import { MapInfoWindowContent } from "./MapInfoWindowContent";
+import { createMarkerHover } from "./markerHover";
+import { publicLocationMarker } from "./map-marker-utils";
 import { sharedLocationMapPin } from "@/lib/shared-location-map";
+
+function previewOffset(width: number, height: number) {
+  return { x: -width / 2, y: -height - 54 };
+}
 
 function MapPageInner() {
   const { user } = useAuth();
@@ -80,6 +88,7 @@ function MapPageInner() {
     parsedLocationId > 0
       ? parsedLocationId
       : null;
+  const targetPublicLocation = usePublicLocation(targetPublicLocationId);
 
   // --- Panel & Sheet State ---
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -103,6 +112,24 @@ function MapPageInner() {
   const [publicLocationPhotos, setPublicLocationPhotos] = useState<Photo[]>([]);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const handledProfileLocationId = useRef<number | null>(null);
+  const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
+  const hover = useMemo(() => createMarkerHover(setHoveredMarkerId), []);
+  useEffect(() => hover.cancelDismissal, [hover]);
+
+  const handleMarkerMouseOver = useCallback(
+    (marker: MarkerData) => {
+      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+      hover.enterMarker(marker.id);
+    },
+    [hover],
+  );
+
+  const handleMarkerMouseOut = useCallback(
+    (marker: MarkerData) => {
+      hover.leaveMarker(marker.id);
+    },
+    [hover],
+  );
 
   // --- Custom Hooks ---
   const {
@@ -171,18 +198,6 @@ function MapPageInner() {
   // --- Marker Click Handler ---
   const handleMarkerClick = useCallback(
     (marker: MarkerData) => {
-      // Public locations: show InfoWindow with owner info
-      if (marker.isPublic) {
-        setSelectedMarker(marker);
-        if (map) {
-          map.panTo(marker.position);
-          if (map.getZoom()! < 16) {
-            map.setZoom(16);
-          }
-        }
-        return;
-      }
-
       // Saved markers: open Details Panel
       if (!marker.isTemporary && marker.userSave) {
         removeTemporaryMarkers();
@@ -259,21 +274,32 @@ function MapPageInner() {
   useEffect(() => {
     if (
       targetPublicLocationId === null ||
-      handledProfileLocationId.current === targetPublicLocationId
+      handledProfileLocationId.current === targetPublicLocationId ||
+      !map
     ) {
       return;
     }
 
-    const marker = markers.find(
-      (candidate) =>
-        candidate.isPublic &&
-        candidate.publicLocationRaw?.id === targetPublicLocationId,
-    );
-    if (!marker) return;
-
+    if (targetPublicLocation.isError) {
+      handledProfileLocationId.current = targetPublicLocationId;
+      toast.error("Unable to load this public location. Please try again.");
+      return;
+    }
+    const location = targetPublicLocation.data;
+    if (location === undefined) return;
     handledProfileLocationId.current = targetPublicLocationId;
-    void handleViewPublicDetails(marker);
-  }, [targetPublicLocationId, markers, handleViewPublicDetails]);
+    if (!location) {
+      toast.error("This public location is unavailable.");
+      return;
+    }
+    void handleViewPublicDetails(publicLocationMarker(location));
+  }, [
+    targetPublicLocationId,
+    targetPublicLocation.data,
+    targetPublicLocation.isError,
+    map,
+    handleViewPublicDetails,
+  ]);
 
   const handleViewSavedDetails = useCallback(() => {
     if (!selectedMarker) return;
@@ -383,6 +409,38 @@ function MapPageInner() {
     showLocationsPanel ||
     showPublicDetailsSheet;
 
+  const clusteredMarkers = useMemo(
+    () =>
+      markers
+        .filter((marker) => !marker.isTemporary)
+        .map((marker) => ({
+          position: marker.position,
+          title: marker.data?.name || "Saved location",
+          color: marker.color || DEFAULT_MARKER_COLOR,
+          onClick: () => {
+            hover.dismiss();
+            if (marker.isPublic) {
+              setSelectedMarker(null);
+              void handleViewPublicDetails(marker);
+            } else {
+              handleMarkerClick(marker);
+            }
+          },
+          onMouseOver: () => handleMarkerMouseOver(marker),
+          onMouseOut: () => handleMarkerMouseOut(marker),
+        })),
+    [
+      markers,
+      hover,
+      handleMarkerClick,
+      handleMarkerMouseOver,
+      handleMarkerMouseOut,
+      handleViewPublicDetails,
+      setSelectedMarker,
+    ],
+  );
+  const hoveredMarker = markers.find((marker) => marker.id === hoveredMarkerId);
+
   return (
     <div className="fixed inset-0 top-16 flex flex-col">
       {/* Map Container */}
@@ -440,15 +498,50 @@ function MapPageInner() {
           {/* Render saved markers (clustered) */}
           <ClusteredMarkers
             map={map}
-            markers={markers
-              .filter((m) => !m.isTemporary)
-              .map((marker) => ({
-                position: marker.position,
-                title: marker.data?.name || "Saved location",
-                color: marker.color || DEFAULT_MARKER_COLOR,
-                onClick: () => handleMarkerClick(marker),
-              }))}
+            markers={clusteredMarkers}
           />
+
+          {hoveredMarker && (
+            <OverlayViewF
+              position={hoveredMarker.position}
+              mapPaneName={OVERLAY_MOUSE_TARGET}
+              getPixelPositionOffset={previewOffset}
+              zIndex={1}
+            >
+              <div
+                ref={(element) => {
+                  if (element) google.maps.OverlayView.preventMapHitsFrom(element);
+                }}
+                className="w-56 rounded-lg border border-border bg-card shadow-lg"
+                onMouseEnter={hover.enterPreview}
+                onMouseLeave={hover.leavePreview}
+                onFocusCapture={hover.focusPreview}
+                onBlurCapture={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget)) return;
+                  hover.blurPreview();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") hover.dismiss();
+                }}
+              >
+                <MapInfoWindowContent
+                  marker={hoveredMarker}
+                  ownerUsername={user?.username}
+                  onViewPublicDetails={() => {
+                    hover.dismiss();
+                    setSelectedMarker(null);
+                    void handleViewPublicDetails(hoveredMarker);
+                  }}
+                  onViewSavedDetails={() => {
+                    hover.dismiss();
+                    handleMarkerClick(hoveredMarker);
+                  }}
+                  onSaveLocation={handleSaveFromInfoWindow}
+                  onClose={hover.dismiss}
+                />
+              </div>
+            </OverlayViewF>
+          )}
 
           {/* Render info window for selected marker */}
           {selectedMarker && (
@@ -719,7 +812,13 @@ function MapPageInner() {
             </VisuallyHidden>
           </SheetHeader>
           <div className="flex-1 min-h-0 overflow-hidden">
-            {selectedPublicLocation && (
+            {selectedPublicLocation &&
+              selectedPublicLocation.id === targetPublicLocationId &&
+              (targetPublicLocation.isError || targetPublicLocation.data === null) ? (
+              <p role="alert" className="p-4">
+                This public location is unavailable or its access could not be verified.
+              </p>
+            ) : selectedPublicLocation && (
               <LocationDetailPanel
                 location={{
                   id: selectedPublicLocation.id,

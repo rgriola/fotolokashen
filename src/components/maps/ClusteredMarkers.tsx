@@ -11,6 +11,8 @@ interface ClusteredMarkersProps {
     title?: string;
     color?: string;
     onClick?: () => void;
+    onMouseOver?: () => void;
+    onMouseOut?: () => void;
     icon?: google.maps.Icon | google.maps.Symbol;
   }>;
 }
@@ -91,6 +93,7 @@ export function ClusteredMarkers({
     markersRef.current = [];
 
     // Create new markers
+    const listeners: google.maps.MapsEventListener[] = [];
     const newMarkers = markerData.map((data) => {
       const color = data.color || DEFAULT_MARKER_COLOR;
       const svg = createLocationMarkerSvg(color);
@@ -104,9 +107,14 @@ export function ClusteredMarkers({
         },
       });
 
-      // Add click listener
       if (data.onClick) {
-        marker.addListener("click", data.onClick);
+        listeners.push(marker.addListener("click", data.onClick));
+      }
+      if (data.onMouseOver) {
+        listeners.push(marker.addListener("mouseover", data.onMouseOver));
+      }
+      if (data.onMouseOut) {
+        listeners.push(marker.addListener("mouseout", data.onMouseOut));
       }
 
       return marker;
@@ -139,6 +147,7 @@ export function ClusteredMarkers({
 
     // Cleanup function
     return () => {
+      listeners.forEach((listener) => listener.remove());
       if (clustererRef.current) {
         clustererRef.current.clearMarkers();
         clustererRef.current.setMap(null);

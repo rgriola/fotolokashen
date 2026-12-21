@@ -1,6 +1,6 @@
 # Location Sharing: Current Implementation
 
-**Last updated**: 2026-12-21 13:57 EST
+**Last updated**: 2026-12-21 15:34 EST
 
 ## Public Profile Locations
 
@@ -12,6 +12,20 @@ The following web pages are retired and must not be used for new links:
 - `/{username}/locations/{locationId}` - legacy public location detail page
 
 Their page implementations have been removed. The profile-locations API remains active because the profile grid uses it.
+
+## Public Location URLs
+
+The detail panel offers **Copy public location URL** only when the creator's
+account and their own location save are both public. This copies a normal
+`/map?lat=...&lng=...&zoom=17&locationId=...` URL; it creates no share link
+or access grant and does not expire. The URL itself contains the coordinates.
+
+The map requires sign-in and preserves the destination through login. The
+public lookup rechecks the creator's current visibility independently of the
+paginated map feed. A location is unavailable through this URL after the
+creator restricts their account or save. Sensitive contacts are returned only
+when the existing shared-location trust check permits the signed-in viewer;
+the URL does not grant contact access.
 
 ## Share Links
 
@@ -30,12 +44,13 @@ Existing duplicate links remain active until revoked, expired, or a visibility c
 
 ## Retired URLs
 
-Do not create or restore links to `/{username}/locations/{locationId}`. For new sharing, use the URL returned by the share API. For public-profile discovery, use the profile grid's map navigation. Any future iOS integration should adopt the generated share URL separately; this document does not imply that iOS has been migrated.
+Do not create or restore links to `/{username}/locations/{locationId}`. Use a public map URL for normal signed-in viewing, or a generated share URL when the expiring share flow is needed. Any future iOS integration should adopt the appropriate URL separately; this document does not imply that iOS has been migrated.
 
 ## Related Implementation
 
 - `src/components/profile/UserLocationsGrid.tsx` - profile location cards and map links
 - `src/lib/profile-location-navigation.ts` - map target URL construction
+- `src/app/api/locations/public/[id]/route.ts` - current public visibility and viewer-specific details
 - `src/app/map/page.tsx` - opens the requested public location
 - `src/components/dialogs/ShareLocationDialog.tsx` - share-link management UI
 - `src/app/api/locations/[id]/share/route.ts` - create and list share links

@@ -136,7 +136,12 @@ export async function proxy(request: NextRequest) {
   if (isProtectedPage(pathname) || pathname === "/accept-terms") {
     if (!authenticated) {
       const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname);
+      if (pathname === "/map" && request.nextUrl.searchParams.has("locationId")) {
+        loginUrl.searchParams.set("returnUrl", `${pathname}${request.nextUrl.search}`);
+        loginUrl.searchParams.set("message", "location");
+      } else {
+        loginUrl.searchParams.set("next", pathname);
+      }
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next();

@@ -13,8 +13,10 @@ const publicMarker: MarkerData = {
     address: "31 Park Row",
     latitude: 40,
     longitude: -74,
+    type: "Event",
   },
   isPublic: true,
+  ownerUsername: "owner",
   publicLocationRaw: {
     id: 42,
     placeId: "place",
@@ -29,7 +31,28 @@ const publicMarker: MarkerData = {
     caption: null,
     tags: [],
     savedAt: null,
-    photos: [],
+    photos: [
+      {
+        imagekitFilePath: "first",
+        sizes: {
+          thumbnail: "/first.jpg",
+          card: "/first.jpg",
+          gallery: "/first.jpg",
+          full: "/first.jpg",
+          og: "/first.jpg",
+        },
+      },
+      {
+        imagekitFilePath: "second",
+        sizes: {
+          thumbnail: "/second.jpg",
+          card: "/second.jpg",
+          gallery: "/second.jpg",
+          full: "/second.jpg",
+          og: "/second.jpg",
+        },
+      },
+    ],
     user: {
       id: 1,
       username: "owner",
@@ -57,7 +80,28 @@ function buttons(node: ReactNode): ReactElement<ElementProps>[] {
 }
 
 describe("map location preview", () => {
-  it("opens public details from the address and photo without forwarding a click event", () => {
+  it("shows only the first photo, title, and separate owner link", () => {
+    const markup = renderToStaticMarkup(MapInfoWindowContent({
+      marker: publicMarker,
+      onViewPublicDetails: vi.fn(),
+      onViewSavedDetails: vi.fn(),
+      onSaveLocation: vi.fn(),
+      onClose: vi.fn(),
+    }));
+
+    expect(markup.indexOf('alt="City Hall"')).toBeLessThan(markup.indexOf(">City Hall</h3>"));
+    expect(markup).toContain('src="/first.jpg"');
+    expect(markup).not.toContain("/second.jpg");
+    expect(markup).not.toContain("31 Park Row");
+    expect(markup).not.toContain("Event");
+    expect(markup).not.toContain("40.000");
+    expect(markup).not.toContain("Get directions");
+    expect(markup).toContain('href="/owner"');
+    expect(markup).toContain("text-foreground underline");
+    expect(markup).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<a\b/);
+  });
+
+  it("opens public details from the preview without forwarding a click event", () => {
     const onViewPublicDetails = vi.fn();
     const onViewSavedDetails = vi.fn();
     const content = MapInfoWindowContent({
@@ -68,22 +112,15 @@ describe("map location preview", () => {
       onClose: vi.fn(),
     });
     const controls = buttons(content);
-    const address = controls.find(
-      (control) => control.props["aria-label"] === "View location details for 31 Park Row",
-    );
-    const photo = controls.find(
+    const preview = controls.find(
       (control) => control.props["aria-label"] === "View details for City Hall",
     );
 
-    expect(address).toBeDefined();
-    expect(photo).toBeDefined();
-    address?.props.onClick?.({ type: "click" });
-    photo?.props.onClick?.({ type: "click" });
-    expect(onViewPublicDetails).toHaveBeenCalledTimes(2);
-    expect(onViewPublicDetails).toHaveBeenNthCalledWith(1);
-    expect(onViewPublicDetails).toHaveBeenNthCalledWith(2);
+    expect(preview).toBeDefined();
+    preview?.props.onClick?.({ type: "click" });
+    expect(onViewPublicDetails).toHaveBeenCalledOnce();
+    expect(onViewPublicDetails).toHaveBeenCalledWith();
     expect(onViewSavedDetails).not.toHaveBeenCalled();
-    expect(renderToStaticMarkup(content)).toContain("underline");
   });
 
   it("does not offer details for an unsaved temporary marker", () => {
@@ -95,7 +132,7 @@ describe("map location preview", () => {
       onClose: vi.fn(),
     });
     expect(buttons(content).some(
-      (control) => control.props["aria-label"]?.startsWith("View location details"),
+      (control) => control.props["aria-label"]?.startsWith("View details"),
     )).toBe(false);
     expect(renderToStaticMarkup(content)).toContain("31 Park Row");
   });
@@ -125,13 +162,15 @@ describe("map location preview", () => {
       onViewSavedDetails,
       onSaveLocation: vi.fn(),
       onClose: vi.fn(),
+      ownerUsername: "saved-owner",
     });
-    const address = buttons(content).find(
-      (control) => control.props["aria-label"] === "View location details for 31 Park Row",
+    const preview = buttons(content).find(
+      (control) => control.props["aria-label"] === "View details for City Hall",
     );
-    expect(address).toBeDefined();
-    address?.props.onClick?.({ type: "click" });
+    expect(preview).toBeDefined();
+    preview?.props.onClick?.({ type: "click" });
     expect(onViewSavedDetails).toHaveBeenCalledOnce();
     expect(onViewSavedDetails).toHaveBeenCalledWith();
+    expect(renderToStaticMarkup(content)).toContain('href="/saved-owner"');
   });
 });

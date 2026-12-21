@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Navigation, X } from "lucide-react";
+import { MapPin, Navigation, X } from "lucide-react";
 import type { MarkerData } from "./types";
 
 interface MapInfoWindowContentProps {
@@ -10,6 +10,7 @@ interface MapInfoWindowContentProps {
   onViewSavedDetails: () => void;
   onSaveLocation: () => void;
   onClose: () => void;
+  ownerUsername?: string;
 }
 
 const BLANK_PHOTO = "/blank-photo.png";
@@ -34,6 +35,7 @@ export function MapInfoWindowContent({
   onViewSavedDetails,
   onSaveLocation,
   onClose,
+  ownerUsername,
 }: MapInfoWindowContentProps) {
   // Public locations and saved (non-public) locations both link to Map + Location Details
   const isPublicWithDetails = marker.isPublic && !!marker.publicLocationRaw;
@@ -45,69 +47,98 @@ export function MapInfoWindowContent({
 
   const creatorUsername = marker.isPublic
     ? marker.ownerUsername
-    : marker.userSave?.user?.username;
+    : marker.userSave?.user?.username ?? ownerUsername;
 
   const photoUrl = resolvePhotoUrl(marker);
   const photoAlt = marker.data?.name || "Location photo";
-
   const photo = (
     <Image
       src={photoUrl}
       alt={photoAlt}
-      width={150}
-      height={150}
+      width={200}
+      height={112}
       unoptimized
-      className="w-37.5 h-37.5 rounded object-cover"
+      className="h-28 w-full rounded-md object-cover"
     />
   );
 
+  if (hasDetails) {
+    return (
+      <div className="relative overflow-hidden rounded-md p-2">
+        <button
+          type="button"
+          onClick={() => handleViewDetails()}
+          aria-label={`View details for ${photoAlt}`}
+          className="absolute inset-0 w-full rounded-md focus-visible:outline-2 focus-visible:outline-primary"
+        />
+        <div className="pointer-events-none space-y-2">
+          {photo}
+          <h3 className="truncate text-base font-semibold">
+            {marker.data?.name || "Custom Location"}
+          </h3>
+        </div>
+        {creatorUsername && (
+          <a
+            href={`/${creatorUsername}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="relative block w-fit text-sm font-medium text-foreground underline"
+          >
+            @{creatorUsername}
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${marker.position.lat},${marker.position.lng}`;
+
   return (
     <div className="space-y-2">
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="font-semibold text-base truncate">
-          {marker.data?.name || "Custom Location"}
-        </h3>
+      <div className="relative">
+        {photo}
         <button
           onClick={onClose}
           aria-label="Close"
-          className="shrink-0 text-muted-foreground hover:text-foreground"
+          className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground hover:bg-background"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {hasDetails ? (
-        <button
-          onClick={() => handleViewDetails()}
-          aria-label={`View details for ${photoAlt}`}
-          className="block"
-        >
-          {photo}
-        </button>
-      ) : (
-        photo
+      <h3 className="truncate text-base font-semibold">
+        {marker.data?.name || "Custom Location"}
+      </h3>
+      {marker.data?.type && (
+        <p className="text-xs text-muted-foreground">{marker.data.type}</p>
       )}
 
-      {marker.data?.address &&
-        (hasDetails ? (
-          <button
-            onClick={() => handleViewDetails()}
-            aria-label={`View location details for ${marker.data.address}`}
-            className="text-left text-sm text-primary underline underline-offset-2"
-          >
-            {marker.data.address}
-          </button>
-        ) : (
-          <p className="text-sm text-muted-foreground">{marker.data.address}</p>
-        ))}
+      <div className="flex items-start gap-2">
+        {marker.data?.address && (
+          <>
+            <MapPin aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+            <p title={marker.data.address} className="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground">
+              {marker.data.address}
+            </p>
+          </>
+        )}
+        <a
+          href={directionsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          aria-label={`Get directions to ${photoAlt}`}
+          title="Get directions"
+          className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary hover:bg-accent"
+        >
+          <Navigation aria-hidden="true" className="h-4 w-4" />
+        </a>
+      </div>
 
       {/* GPS coordinates */}
-      <div className="flex items-center gap-1.5">
-        <Navigation className="w-3 h-3 text-muted-foreground shrink-0" />
-        <code className="text-xs text-muted-foreground font-mono">
-          {marker.position.lat.toFixed(3)}, {marker.position.lng.toFixed(3)}
-        </code>
-      </div>
+      <code className="block font-mono text-xs text-muted-foreground">
+        {marker.position.lat.toFixed(3)}, {marker.position.lng.toFixed(3)}
+      </code>
 
       {/* Location creator - link to profile */}
       {creatorUsername && (

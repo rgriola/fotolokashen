@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import { locationReadAccess } from "@/lib/location-read-access";
+import { canViewSharedLocationContacts } from "@/lib/location-contact-access";
 import {
   locationPrivacyCeilingsEnabled,
   locationVisibilityPolicy,
@@ -282,19 +283,7 @@ export async function resolveShareLink(
       return { ...base, view: "preview" };
     }
 
-    const canViewContacts = viewer !== null && (
-      viewer.id === location.createdBy ||
-      (!locationPrivacyCeilingsEnabled() && viewer.isAdmin) ||
-      Boolean(await prisma.userFollow.findUnique({
-        where: {
-          followerId_followingId: {
-            followerId: location.createdBy,
-            followingId: viewer.id,
-          },
-        },
-        select: { id: true },
-      }))
-    );
+    const canViewContacts = await canViewSharedLocationContacts(location.createdBy, viewer);
     const assessmentReads = siteAssessmentReadsEnabled();
     const siteAssessment = assessmentReads
       ? await prisma.siteAssessment.findUnique({

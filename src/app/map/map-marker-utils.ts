@@ -1,4 +1,26 @@
 import type { MarkerData } from "./types";
+import type { PublicLocation } from "@/hooks/usePublicLocations";
+import { PUBLIC_LOCATION_COLOR } from "@/lib/map-icon-colors";
+
+export function publicLocationMarker(location: PublicLocation): MarkerData {
+  return {
+    id: `public-${location.id}`,
+    position: { lat: location.lat, lng: location.lng },
+    data: {
+      placeId: location.placeId ?? "",
+      name: location.name,
+      address: location.address || undefined,
+      latitude: location.lat,
+      longitude: location.lng,
+      type: location.type || undefined,
+    },
+    isTemporary: false,
+    color: PUBLIC_LOCATION_COLOR,
+    isPublic: true,
+    ownerUsername: location.user.username,
+    publicLocationRaw: location,
+  };
+}
 
 export function mergeMapMarkers(
   publicMarkers: readonly MarkerData[],

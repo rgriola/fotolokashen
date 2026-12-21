@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { z } from "zod";
 import Link from "next/link";
 import Image from "next/image";
@@ -31,6 +32,7 @@ import {
   Key,
   X,
   Copy,
+  Link2,
   Globe,
   Lock,
   Users,
@@ -53,6 +55,10 @@ import { getOptimizedAvatarUrl } from "@/lib/storage";
 import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
 import { watchAccess } from "@/lib/access-revalidation";
 import { siteAssessmentResponseSchema } from "@/lib/site-assessment-response";
+import { usePublicLocation } from "@/hooks/usePublicLocation";
+import type { PublicLocation } from "@/hooks/usePublicLocations";
+import { profileLocationMapHref } from "@/lib/profile-location-navigation";
+import { TOAST } from "@/lib/constants/messages";
 
 interface LocationDetailPanelProps {
   location: Location;
@@ -88,6 +94,10 @@ type AccessSnapshot = z.infer<typeof socialAccessSchema> | z.infer<typeof savedA
 
 export function LocationDetailPanel(props: LocationDetailPanelProps) {
   const source = props.source ?? "user";
+  const publicLookup = usePublicLocation(props.location.id);
+  const publicLocation = !publicLookup.isFetching && !publicLookup.isError
+    ? publicLookup.data
+    : null;
   const needsCheck = props.verifyAssessment !== false && props.location.siteAssessment !== undefined;
   const saverId = props.saverId ?? props.location.userSave?.userId;
   const url = needsCheck && (source === "user" || saverId)
@@ -147,7 +157,17 @@ export function LocationDetailPanel(props: LocationDetailPanelProps) {
   return (
     <LocationDetailPanelContent
       {...props}
-      location={needsCheck && snapshot ? { ...props.location, ...snapshot.value } : props.location}
+      location={{
+        ...props.location,
+        ...(needsCheck && snapshot ? snapshot.value : {}),
+        ...(source === "public" && {
+          contactPerson: publicLocation?.contactPerson ?? null,
+          contactPhone: publicLocation?.contactPhone ?? null,
+        }),
+      }}
+      sharedContacts={source === "public" ? publicLocation?.contacts : props.sharedContacts}
+      publicLocation={publicLocation}
+      publicLookupError={publicLookup.isError}
     />
   );
 }
@@ -163,7 +183,12 @@ function LocationDetailPanelContent({
   canEdit = true,
   sharedPhotos,
   sharedContacts,
-}: LocationDetailPanelProps) {
+  publicLocation,
+  publicLookupError,
+}: LocationDetailPanelProps & {
+  publicLocation: PublicLocation | null | undefined;
+  publicLookupError: boolean;
+}) {
   const router = useRouter();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showPhotoCaption, setShowPhotoCaption] = useState(true);
@@ -219,6 +244,18 @@ function LocationDetailPanelContent({
       router.push(
         `/map?lat=${location.lat}&lng=${location.lng}&zoom=17&edit=${userSaveId}`,
       );
+    }
+  };
+
+  const handleCopyPublicUrl = async () => {
+    if (!publicLocation) return;
+    try {
+      const url = new URL(profileLocationMapHref(publicLocation), window.location.origin);
+      await navigator.clipboard.writeText(url.toString());
+      toast.success(TOAST.SHARING.LINK_COPIED);
+    } catch (error) {
+      console.error("Could not copy public location URL:", error);
+      toast.error(TOAST.SHARING.COPY_FAILED);
     }
   };
 
@@ -308,6 +345,24 @@ function LocationDetailPanelContent({
                   className="bg-foreground text-background border-border"
                 >
                   <p>Share location</p>
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {publicLocation && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    onClick={handleCopyPublicUrl}
+                    aria-label="Copy public location URL"
+                    className="h-7 w-7 bg-card/90 hover:bg-card shadow-md backdrop-blur-sm"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <p>Copy public location URL</p>
                 </TooltipContent>
               </Tooltip>
             )}
@@ -416,6 +471,11 @@ function LocationDetailPanelContent({
         </div>
 
         {/* All Content - Single Scrollable Section */}
+        {publicLookupError && (
+          <p role="status" className="mt-4 text-muted-foreground">
+            Unable to verify whether a public location URL is available.
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-4 mt-4">
           {/* Owner Info - Always visible for consistency */}
           {location.userSave?.user && (
