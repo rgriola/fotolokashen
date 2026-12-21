@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 19, 2026, 01:05 PM EST
+**Last updated:** December 20, 2026, 07:06 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -10,7 +10,45 @@ maintenance guard has been disabled on the current deployments. The user
 reported that locations load on both sites. The user deferred deployed
 scanner work; it is not an assessment activation prerequisite. Assessment
 reads and approved-follower access are active in Production at the user's
-direction. Deployed multi-account privacy verification remains outstanding.
+direction. The user's deployed web share-link test is recorded below; broader
+deployed multi-account privacy verification remains outstanding.
+
+### User-reported Production share-link test (December 20, 2026, 07:06 PM EST)
+
+The user tested the web app with two accounts on separate computers, before,
+during and after follow changes. These are user observations, not independent
+API or browser verification:
+
+- Public links showed the full public page without contacts to a signed-in
+  member before following, while a request was pending, and after the
+  creator approved the viewer. A Public link also showed the full page
+  without contacts to a member followed by the owner.
+- Signed-out viewers saw a redacted preview for Public, Approved Followers and
+  Private links; the Private link offered sign-in.
+- An Approved Followers link showed a redacted preview to a signed-in member
+  not followed by the link owner, and to a member followed by the owner.
+  A Private link also showed a redacted preview to the latter member.
+- The user confirmed that, after the location creator approved the viewer's
+  request, an Approved Followers link showed full details including contacts.
+
+The user confirmed that the Public-link and Approved Followers tests used the
+same location with contacts. Missing contacts on the Public link after creator
+approval warrant investigation: the current access code permits contacts for
+an approved follower when the creator's save is public. Do not treat this
+observation alone as a confirmed defect; link context, active account and
+runtime responses have not been independently checked.
+
+The user also observed that follow requests required a manual refresh to
+appear for the approver, and that the visibility Save button was below the
+viewport and its required use before creating a link was not obvious. The
+user asked to leave request-refresh work until after the share-link review.
+
+This report does not establish a complete post-removal or open-view revocation
+test, API payload inspection, iOS behavior, or other location read paths.
+Link ownership and location creation can differ: creator visibility and the
+viewer's relationship to the creator govern access. A redacted bearer-link
+preview still exposes the title, address, production notes and primary photo;
+it is not a private or empty page.
 
 ### Isolated approved-follower verification (December 19, 2026, 01:05 PM EST)
 
