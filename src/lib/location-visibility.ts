@@ -12,7 +12,12 @@ export type LocationVisibilityPolicy =
   | "approved_followers";
 
 export function approvedFollowerLocationAccessEnabled(): boolean {
-  return process.env.FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS === "true";
+  return locationPrivacyCeilingsEnabled() ||
+    process.env.FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS === "true";
+}
+
+export function locationPrivacyCeilingsEnabled(): boolean {
+  return process.env.FEATURE_LOCATION_PRIVACY_CEILINGS === "true";
 }
 
 export function locationVisibilityPolicy(): LocationVisibilityPolicy {

@@ -1,6 +1,7 @@
 import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import { siteAssessmentSelect } from "@/lib/site-assessment-read";
+import { locationPrivacyCeilingsEnabled } from "@/lib/location-visibility";
 
 export async function getPublicSiteAssessment(locationId: number) {
   const startedAt = performance.now();
@@ -13,6 +14,7 @@ export async function getPublicSiteAssessment(locationId: number) {
         user: {
           isActive: true,
           deletedAt: null,
+          ...(locationPrivacyCeilingsEnabled() && { profileVisibility: "public" }),
           createdLocations: { some: { id: locationId } },
         },
       },

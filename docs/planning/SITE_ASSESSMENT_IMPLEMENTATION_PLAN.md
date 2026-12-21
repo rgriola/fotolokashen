@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 20, 2026, 07:06 PM EST
+**Last updated:** December 20, 2026, 08:10 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -12,6 +12,47 @@ scanner work; it is not an assessment activation prerequisite. Assessment
 reads and approved-follower access are active in Production at the user's
 direction. The user's deployed web share-link test is recorded below; broader
 deployed multi-account privacy verification remains outstanding.
+
+### Location privacy ceilings: work in progress (December 20, 2026, 08:10 PM EST)
+
+The user approved account visibility as a ceiling on location access: Private
+accounts and Private locations are owner-only and cannot be shared; a Followers
+Only account limits full details to approved followers. A valid link to a
+non-private location on a Followers Only account can still show the existing
+limited preview. Private transitions permanently revoke existing links.
+Independently created records at the same place remain independent.
+
+Implementation is under the disabled-by-default
+`FEATURE_LOCATION_PRIVACY_CEILINGS` flag. Local route and concurrency tests use
+synthetic accounts and a disposable loopback PostgreSQL instance; 218 focused
+tests and TypeScript passed before browser testing. A local browser test found
+and fixed an SQL syntax error in the enabled location-list path; a new
+integration test exercises it. The owner then opened a restricted link into
+the in-app details panel and saw the synthetic contact and lighting details.
+Follower and revocation browser flows and complete read-path coverage still
+require end-to-end verification. The local map uses a dummy API key and does
+not load. These checks do not replace deployed multi-account or iOS testing.
+Do not enable this flag or change Production on this basis.
+
+Before any activation, establish a maintenance window covering **all**
+deployments and background writers that share the database. Drain old
+instances and block old clients or writers that could create links or change
+visibility without the new transaction rules. With those writes still blocked,
+review and run `scripts/reconcile-private-location-shares.sql` against the
+intended database; it permanently revokes links for private or invalid
+visibility and missing creator saves. A synthetic isolated test confirmed its
+expected output and idempotence; it has not been run on a shared database.
+Verify that no such active links remain, then activate only after all serving
+instances use the new code and enforce the flag. Keep the write guard in place
+until that is confirmed. Older or flag-off writers after reconciliation can
+create links that later revive, so a mixed-version rollout or rollback is not
+safe without restoring the maintenance guard and repeating reconciliation.
+Revoked links cannot be restored by relaxing privacy or rolling back code.
+
+ImageKit unsigned URL restriction remains disabled and is a separate rollout:
+application authorization alone cannot guarantee photo confidentiality.
+Already-issued signed URLs may work until expiry, and downloaded data cannot be
+recalled. The user has not authorized changing ImageKit or activating this flag.
 
 ### User-reported Production share-link test (December 20, 2026, 07:06 PM EST)
 

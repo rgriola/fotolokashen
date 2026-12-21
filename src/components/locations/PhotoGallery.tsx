@@ -8,8 +8,15 @@ import { PhotoLightbox } from "@/components/ui/PhotoLightbox";
 import Image from "next/image";
 import type { Photo } from "@/types/location";
 
+export type GalleryPhoto = Pick<Photo, "id" | "isPrimary"> &
+  Partial<Pick<Photo,
+    | "url" | "sizes" | "caption" | "originalFilename" | "fileSize" | "width" | "height"
+    | "cameraMake" | "cameraModel" | "dateTaken" | "hasGpsData" | "gpsLatitude"
+    | "gpsLongitude" | "iso" | "aperture" | "shutterSpeed" | "focalLength"
+  >>;
+
 interface PhotoGalleryProps {
-  photos: Photo[];
+  photos: GalleryPhoto[];
   locationName?: string;
   className?: string;
   showCaption: boolean;
@@ -40,7 +47,7 @@ export function PhotoGallery({
   }
 
   const currentPhoto = photos[currentIndex];
-  const photoUrl = currentPhoto.sizes?.gallery ?? "/blank-photo.png";
+  const photoUrl = currentPhoto.sizes?.gallery ?? currentPhoto.url ?? "/blank-photo.png";
 
   const goToPrevious = () => {
     setCurrentIndex((prev) => (prev === 0 ? photos.length - 1 : prev - 1));
@@ -104,7 +111,7 @@ export function PhotoGallery({
             </div>
 
             {/* Metadata Panel - Bottom Right (shown when caption is hidden) */}
-            {!showCaption && (
+            {!showCaption && currentPhoto.originalFilename && (
               <div className="absolute bottom-11 right-2 bg-black/80 backdrop-blur-sm text-white px-3 py-2 rounded-md text-xs space-y-1 max-w-xs z-10">
                 {/* File Info */}
                 <p className="truncate">
@@ -225,7 +232,7 @@ export function PhotoGallery({
                 )}
               >
                 <Image
-                  src={photo.sizes?.thumbnail ?? "/blank-photo.png"}
+                  src={photo.sizes?.thumbnail ?? photo.url ?? "/blank-photo.png"}
                   alt={photo.caption || photo.originalFilename || "Photo"}
                   className="w-full h-full object-cover"
                   width={200}

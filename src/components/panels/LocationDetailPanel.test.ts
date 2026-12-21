@@ -64,6 +64,7 @@ function renderLocation(value: Location) {
         location: value,
         source: "public",
         canEdit: false,
+        verifyAssessment: false,
       }),
     ),
   );
@@ -90,6 +91,32 @@ describe("location assessment details", () => {
     expect(markup).not.toContain("Soft lighting");
     expect(markup).not.toContain("Lot B");
     expect(markup).not.toContain("Nearby hotel");
+  });
+
+  it("displays authorized contacts in a shared location panel", () => {
+    const markup = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(LocationDetailPanel, {
+          location,
+          source: "friend",
+          canEdit: false,
+          verifyAssessment: false,
+          sharedContacts: [{
+            name: "Location manager",
+            role: "Manager",
+            email: "manager@example.test",
+            phone: null,
+            notes: "Call before arriving",
+          }],
+        }),
+      ),
+    );
+    expect(markup).toContain("Location manager");
+    expect(markup).toContain("manager@example.test");
+    expect(markup).toContain("Call before arriving");
+    expect(markup).toContain("Soft lighting");
   });
 });
 import { createElement } from "react";

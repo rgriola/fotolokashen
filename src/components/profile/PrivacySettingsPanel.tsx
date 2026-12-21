@@ -44,6 +44,7 @@ export default function PrivacySettingsPanel() {
     allowFollowRequests: true,
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [locationPrivacyEnabled, setLocationPrivacyEnabled] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [changes, setChanges] = useState<string[]>([]);
@@ -51,17 +52,17 @@ export default function PrivacySettingsPanel() {
   const fetchSettings = async () => {
     try {
       const response = await fetch("/api/v1/users/me");
-      if (response.ok) {
-        const data = await response.json();
-        const fetchedSettings = {
-          profileVisibility: data.user.profileVisibility || "public",
-          showInSearch: data.user.showInSearch ?? true,
-          showLocation: data.user.showLocation ?? true,
-          allowFollowRequests: data.user.allowFollowRequests ?? true,
-        };
-        setSettings(fetchedSettings);
-        setOriginalSettings(fetchedSettings);
-      }
+      if (!response.ok) throw new Error("Failed to load privacy settings");
+      const data = await response.json();
+      const fetchedSettings = {
+        profileVisibility: data.user.profileVisibility || "public",
+        showInSearch: data.user.showInSearch ?? true,
+        showLocation: data.user.showLocation ?? true,
+        allowFollowRequests: data.user.allowFollowRequests ?? true,
+      };
+      setLocationPrivacyEnabled(response.headers.get("X-Location-Privacy-Ceilings") === "enabled");
+      setSettings(fetchedSettings);
+      setOriginalSettings(fetchedSettings);
     } catch (error) {
       console.error("Failed to fetch privacy settings:", error);
       toast.error(TOAST.PROFILE.PRIVACY_LOAD_FAILED);
@@ -243,6 +244,15 @@ export default function PrivacySettingsPanel() {
             <p className="text-sm text-muted-foreground">
               {getVisibilityDescription(settings.profileVisibility)}
             </p>
+            {locationPrivacyEnabled && (
+              <p className="text-sm text-muted-foreground">
+                Account visibility also limits your locations. Followers Only allows
+                approved followers to see locations permitted by each location&apos;s
+                visibility; other link viewers can still see a limited preview.
+                Private makes all your locations available only to you and permanently
+                revokes their existing share links, even if you change this setting later.
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-between">

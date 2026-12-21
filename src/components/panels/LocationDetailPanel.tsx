@@ -47,7 +47,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-import { PhotoGallery } from "../locations/PhotoGallery";
+import { PhotoGallery, type GalleryPhoto } from "../locations/PhotoGallery";
 import type { Location } from "@/types/location";
 import { getOptimizedAvatarUrl } from "@/lib/storage";
 import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
@@ -65,6 +65,14 @@ interface LocationDetailPanelProps {
   saverId?: number;
   verifyAssessment?: boolean;
   canEdit?: boolean;
+  sharedPhotos?: GalleryPhoto[];
+  sharedContacts?: {
+    name: string;
+    role: string | null;
+    email: string | null;
+    phone: string | null;
+    notes: string | null;
+  }[];
 }
 
 const socialAccessSchema = z.object({ siteAssessment: siteAssessmentResponseSchema.nullable() });
@@ -153,6 +161,8 @@ function LocationDetailPanelContent({
   onClose,
   source = "user",
   canEdit = true,
+  sharedPhotos,
+  sharedContacts,
 }: LocationDetailPanelProps) {
   const router = useRouter();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -163,6 +173,7 @@ function LocationDetailPanelContent({
   const access = location.access ?? location.siteAssessment?.access;
   const operatingHours =
     location.operatingHours ?? location.siteAssessment?.operatingHours;
+  const photos = sharedPhotos ?? location.photos;
 
   const typeColor =
     (location.type
@@ -318,7 +329,7 @@ function LocationDetailPanelContent({
                 <p>View on map</p>
               </TooltipContent>
             </Tooltip>
-            {location.photos && location.photos.length > 0 && (
+            {photos && photos.length > 0 && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -374,9 +385,10 @@ function LocationDetailPanelContent({
               </TooltipContent>
             </Tooltip>
           </div>
-          {location.photos && location.photos.length > 0 ? (
+          {photos && photos.length > 0 ? (
             <PhotoGallery
-              photos={location.photos}
+              key={sharedPhotos?.map((photo) => photo.id).join(",")}
+              photos={photos}
               locationName={location.name}
               showCaption={showPhotoCaption}
             />
@@ -691,6 +703,22 @@ function LocationDetailPanelContent({
                   </TooltipContent>
                 </Tooltip>
               </div>
+            </div>
+          )}
+
+          {sharedContacts && sharedContacts.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="font-semibold text-sm text-muted-foreground">Contacts</h3>
+              {sharedContacts.map((contact, index) => (
+                <div key={`${contact.name}-${index}`} className="space-y-1">
+                  <p className="font-medium">{contact.name}</p>
+                  {[contact.role, contact.email, contact.phone, contact.notes]
+                    .filter(Boolean)
+                    .map((value, valueIndex) => (
+                      <p key={valueIndex} className="whitespace-pre-wrap">{value}</p>
+                    ))}
+                </div>
+              ))}
             </div>
           )}
 

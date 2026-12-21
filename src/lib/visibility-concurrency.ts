@@ -1,5 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import { isLocationVisibilityPolicy, locationVisibilityPolicy } from "@/lib/location-visibility";
+import {
+  isLocationVisibilityPolicy,
+  locationPrivacyCeilingsEnabled,
+  locationVisibilityPolicy,
+} from "@/lib/location-visibility";
 
 export function visibilityPolicyError(value: unknown) {
   if (value === undefined) return null;
@@ -76,10 +80,34 @@ export async function updateVersionedVisibility(
   if (expectedVisibilityVersion >= 2_147_483_647) {
     throw new VisibilityConflictError();
   }
+  if (locationPrivacyCeilingsEnabled() && data.visibility === "private") {
+    const save = await tx.userSave.findFirst({
+      where: { id, userId },
+      select: { location: { select: { createdBy: true } } },
+    });
+    if (save) {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${save.location.createdBy} FOR UPDATE`;
+    }
+  }
   const updated = await tx.userSave.updateMany({
     where: { id, userId, visibilityVersion: expectedVisibilityVersion },
     data: { ...data, visibilityVersion: { increment: 1 } },
   });
   if (updated.count !== 1) throw new VisibilityConflictError();
-  return tx.userSave.findUniqueOrThrow({ where: { id } });
+  if (!locationPrivacyCeilingsEnabled()) {
+    return tx.userSave.findUniqueOrThrow({ where: { id } });
+  }
+  const save = await tx.userSave.findUniqueOrThrow({
+    where: { id },
+    include: { location: { select: { createdBy: true } } },
+  });
+  if (locationPrivacyCeilingsEnabled() && data.visibility === "private") {
+    await tx.shareLink.updateMany({
+      where: save.location.createdBy === userId
+        ? { userSave: { locationId: save.locationId }, revokedAt: null }
+        : { userSaveId: save.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+  return save;
 }

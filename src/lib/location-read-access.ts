@@ -1,7 +1,10 @@
 import { metric } from "@vercel/functions";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { approvedFollowerLocationAccessEnabled } from "@/lib/location-visibility";
+import {
+  approvedFollowerLocationAccessEnabled,
+  locationPrivacyCeilingsEnabled,
+} from "@/lib/location-visibility";
 import type { BoundsFilter } from "@/lib/api-middleware";
 import type { PublicUser } from "@/types/user";
 
@@ -21,6 +24,9 @@ export async function visibleCreatorLocationIds(
       const saves = await prisma.userSave.findMany({
         where: {
           visibility: "public",
+          ...(locationPrivacyCeilingsEnabled() && {
+            user: { profileVisibility: "public" },
+          }),
           OR: batch.map((location) => ({
             locationId: location.id,
             userId: location.createdBy,
@@ -35,6 +41,36 @@ export async function visibleCreatorLocationIds(
 }
 
 function creatorAccessSql(viewer: LocationViewer, publicOnly = false) {
+  if (locationPrivacyCeilingsEnabled()) {
+    const publicOnlyAccess = Prisma.sql`EXISTS (
+      SELECT 1 FROM "user_saves" AS creator_save
+      JOIN "users" AS creator ON creator."id" = creator_save."userId"
+      WHERE creator_save."locationId" = location."id"
+        AND creator_save."userId" = location."createdBy"
+        AND creator_save."visibility" = 'public'
+        AND creator."profileVisibility" = 'public'
+    )`;
+    if (publicOnly || !viewer) return publicOnlyAccess;
+    return Prisma.sql`(
+      location."createdBy" = ${viewer.id}
+      OR EXISTS (
+        SELECT 1 FROM "user_saves" AS creator_save
+        JOIN "users" AS creator ON creator."id" = creator_save."userId"
+        WHERE creator_save."locationId" = location."id"
+          AND creator_save."userId" = location."createdBy"
+          AND creator."profileVisibility" IN ('public', 'followers')
+          AND creator_save."visibility" IN ('public', 'following')
+          AND (
+            (creator."profileVisibility" = 'public' AND creator_save."visibility" = 'public')
+            OR EXISTS (
+              SELECT 1 FROM "user_follows" AS creator_follow
+              WHERE creator_follow."followingId" = location."createdBy"
+                AND creator_follow."followerId" = ${viewer.id}
+            )
+          )
+      )
+    )`;
+  }
   const publicSave = Prisma.sql`EXISTS (
     SELECT 1 FROM "user_saves" AS creator_save
     WHERE creator_save."locationId" = location."id"
@@ -176,13 +212,14 @@ export async function locationReadAccess(
   locations: ReadonlyArray<{ id: number; createdBy: number }>,
   viewer: Pick<PublicUser, "id" | "isAdmin">,
 ): Promise<{ assessmentIds: Set<number>; contactIds: Set<number> }> {
-  const direction = approvedFollowerLocationAccessEnabled()
+  const direction = (locationPrivacyCeilingsEnabled() || approvedFollowerLocationAccessEnabled())
     ? "viewer-follows-creator"
     : "creator-follows-viewer";
   const startedAt = performance.now();
   try {
+    const ceilingEnabled = locationPrivacyCeilingsEnabled();
     const ownIds = locations
-      .filter((location) => viewer.isAdmin || location.createdBy === viewer.id)
+      .filter((location) => (!ceilingEnabled && viewer.isAdmin) || location.createdBy === viewer.id)
       .map((location) => location.id);
     const assessmentIds = new Set(ownIds);
     const contactIds = new Set(ownIds);
@@ -204,6 +241,7 @@ export async function locationReadAccess(
           visibility: true,
           user: {
             select: {
+              profileVisibility: true,
               following:
                 direction === "creator-follows-viewer"
                   ? {
@@ -230,6 +268,10 @@ export async function locationReadAccess(
           direction === "creator-follows-viewer"
             ? save.user.following.length > 0
             : save.user.followers.length > 0;
+        if (ceilingEnabled && (
+          !["public", "followers"].includes(save.user.profileVisibility) ||
+          (save.user.profileVisibility === "followers" && !trusted)
+        )) continue;
         if (save.visibility === "public" || trusted) {
           assessmentIds.add(save.locationId);
         }
@@ -293,7 +335,8 @@ export async function visibleUserSavePageIds(
       )
       SELECT ranked."id"
       FROM ranked
-      WHERE (
+      JOIN "locations" AS location ON location."id" = ranked."locationId"
+      WHERE ${locationPrivacyCeilingsEnabled() ? creatorAccessSql(viewer) : Prisma.sql`(
         ${viewer.isAdmin} OR ranked."createdBy" = ${viewer.id}
         OR EXISTS (
           SELECT 1
@@ -313,7 +356,7 @@ export async function visibleUserSavePageIds(
               )
             )
         )
-      )
+      )`}
       ${cursorFilter}
       ORDER BY ranked.position
       LIMIT ${options.limit}
