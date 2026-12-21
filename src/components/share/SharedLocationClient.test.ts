@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShareLinkDetails, ShareLinkPreview } from "@/lib/share-links";
 import { loadSharedLocation, SharedLocationDetails } from "./SharedLocationClient";
+import { loadSharedPanel } from "./SharedLocationPanel";
 
 const auth = vi.hoisted(() => ({
   user: null as object | null,
@@ -68,6 +69,54 @@ afterEach(() => {
 });
 
 describe("shared location", () => {
+  it("loads the owner's own save for shared-panel actions", async () => {
+    const share = {
+      ...full,
+      ownerSaveId: 18,
+      panel: { id: 1, createdBy: 7 },
+    };
+    const userSave = {
+      id: 18,
+      userId: 7,
+      locationId: 1,
+      location: { id: 1, createdBy: 7, name: "Owner location" },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ share }))
+      .mockResolvedValueOnce(Response.json({ userSave }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await loadSharedPanel("token", new AbortController().signal);
+    expect(result.ownerLocation).toMatchObject({
+      id: 1,
+      userSave: { id: 18, userId: 7 },
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/locations/18");
+  });
+
+  it("keeps follower panels read-only without fetching an owner save", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({ share: { ...full, panel: { id: 1, createdBy: 7 } } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await loadSharedPanel("token", new AbortController().signal);
+    expect(result.ownerLocation).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed when the owner save is unavailable or belongs to another location", async () => {
+    const share = { ...full, ownerSaveId: 18, panel: { id: 1, createdBy: 7 } };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ share }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ share }))
+      .mockResolvedValueOnce(Response.json({
+        userSave: { id: 18, userId: 7, locationId: 2, location: { id: 2, createdBy: 7 } },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadSharedPanel("token", new AbortController().signal)).rejects.toThrow("404");
+    await expect(loadSharedPanel("token", new AbortController().signal)).rejects.toThrow("Invalid owner location");
+  });
+
   it("uses an anonymous preview only when legal acceptance is required", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json({ code: "TERMS_ACCEPTANCE_REQUIRED" }, { status: 403 }))

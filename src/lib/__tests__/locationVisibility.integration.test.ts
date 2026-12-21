@@ -408,6 +408,9 @@ describe.skipIf(!databaseUrl)(
       const followerToken = await sessionFor(follower);
       const strangerToken = await sessionFor(stranger);
       const location = await saveLocation(creator, "Panel site", "following");
+      const creatorSave = await db.userSave.findUniqueOrThrow({
+        where: { userId_locationId: { userId: creator.id, locationId: location.id } },
+      });
       await db.location.update({
         where: { id: location.id },
         data: { contacts: { create: { name: "Location manager" } } },
@@ -431,6 +434,11 @@ describe.skipIf(!databaseUrl)(
           expect(share.view).toBe("full");
           expect(share.panel).toMatchObject({ id: location.id, name: "Panel site" });
           expect(share.contacts).toEqual([expect.objectContaining({ name: "Location manager" })]);
+          if (viewerToken === creatorToken) {
+            expect(share.ownerSaveId).toBe(creatorSave.id);
+          } else {
+            expect(share).not.toHaveProperty("ownerSaveId");
+          }
         }
         for (const viewerToken of [undefined, strangerToken]) {
           const { share } = await get(viewerToken);
@@ -479,6 +487,11 @@ describe.skipIf(!databaseUrl)(
           { params: Promise.resolve({ token: followerShareToken }) },
         );
         expect((await followerShare.json()).share.panel).toMatchObject({ id: location.id });
+        const ownerOnFollowerLink = await resolveShare(
+          request(`/api/share/${followerShareToken}`, creatorToken),
+          { params: Promise.resolve({ token: followerShareToken }) },
+        );
+        expect((await ownerOnFollowerLink.json()).share.ownerSaveId).toBe(creatorSave.id);
         await db.userFollow.delete({
           where: { followerId_followingId: { followerId: follower.id, followingId: creator.id } },
         });

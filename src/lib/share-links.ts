@@ -66,6 +66,7 @@ export interface ShareLinkDetails extends ShareLinkBase {
     phone: string | null;
     notes: string | null;
   }[];
+  ownerSaveId?: number;
   siteAssessment?: SiteAssessment | null;
   panel?: Omit<Location, "productionDate" | "lastModifiedAt" | "createdAt" | "updatedAt" | "photos" | "userSave"> & {
     productionDate: string | null;
@@ -97,15 +98,14 @@ function shareLinkConditions(token: string, now: Date) {
   };
 }
 
-async function creatorShareVisibility(location: { id: number; createdBy: number }) {
+async function creatorShareSave(location: { id: number; createdBy: number }) {
   if (!locationPrivacyCeilingsEnabled()) return undefined;
-  const creatorSave = await prisma.userSave.findUnique({
+  return prisma.userSave.findUnique({
     where: {
       userId_locationId: { userId: location.createdBy, locationId: location.id },
     },
-    select: { visibility: true },
+    select: { id: true, visibility: true },
   });
-  return creatorSave?.visibility ?? null;
 }
 
 export function createShareToken(): string {
@@ -208,8 +208,9 @@ export async function resolveShareLink(
       return null;
     }
     const location = link.userSave.location;
-    const creatorVisibility = await creatorShareVisibility(location);
-    if (creatorVisibility !== undefined && creatorVisibility !== "public" && creatorVisibility !== "following") {
+    const creatorSave = await creatorShareSave(location);
+    const creatorVisibility = creatorSave?.visibility;
+    if (creatorSave !== undefined && creatorVisibility !== "public" && creatorVisibility !== "following") {
       metric("share.resolve", 1, { outcome: "unavailable" });
       return null;
     }
@@ -274,6 +275,9 @@ export async function resolveShareLink(
       contactPerson: canViewContacts ? location.contactPerson : null,
       contactPhone: canViewContacts ? location.contactPhone : null,
       contacts: canViewContacts ? location.contacts : [],
+      ...(showPanel && viewer?.id === location.createdBy && creatorSave && {
+        ownerSaveId: creatorSave.id,
+      }),
       ...(assessmentReads ? { siteAssessment } : {}),
       ...(showPanel && {
         panel: {
@@ -352,8 +356,8 @@ export async function resolveShareOpenGraphImageUrl(
   });
 
   if (!link) return null;
-  const visibility = await creatorShareVisibility(link.userSave.location);
-  if (visibility !== undefined && visibility !== "public" && visibility !== "following") return null;
+  const creatorSave = await creatorShareSave(link.userSave.location);
+  if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
   const photo = link.userSave.location.photos[0];
   return photo
     ? getSignedPhotoVariantUrl(
@@ -394,8 +398,8 @@ export async function resolveShareLinkMetadata(
 
   const location = link?.userSave.location;
   if (location) {
-    const visibility = await creatorShareVisibility(location);
-    if (visibility !== undefined && visibility !== "public" && visibility !== "following") return null;
+    const creatorSave = await creatorShareSave(location);
+    if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
   }
   return location
     ? {

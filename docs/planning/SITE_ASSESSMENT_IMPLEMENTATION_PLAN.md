@@ -1,6 +1,6 @@
 # Site Assessment Implementation Plan
 
-**Last updated:** December 20, 2026, 08:10 PM EST
+**Last updated:** December 20, 2026, 08:30 PM EST
 
 **Status:** Schema, compatibility bridge, and web UI implemented and tested locally.
 Browser creation and live local malware-scanner validation are complete.
@@ -13,7 +13,7 @@ reads and approved-follower access are active in Production at the user's
 direction. The user's deployed web share-link test is recorded below; broader
 deployed multi-account privacy verification remains outstanding.
 
-### Location privacy ceilings: work in progress (December 20, 2026, 08:10 PM EST)
+### Location privacy ceilings: work in progress (December 20, 2026, 08:30 PM EST)
 
 The user approved account visibility as a ceiling on location access: Private
 accounts and Private locations are owner-only and cannot be shared; a Followers
@@ -27,12 +27,33 @@ Implementation is under the disabled-by-default
 synthetic accounts and a disposable loopback PostgreSQL instance; 218 focused
 tests and TypeScript passed before browser testing. A local browser test found
 and fixed an SQL syntax error in the enabled location-list path; a new
-integration test exercises it. The owner then opened a restricted link into
-the in-app details panel and saw the synthetic contact and lighting details.
-Follower and revocation browser flows and complete read-path coverage still
-require end-to-end verification. The local map uses a dummy API key and does
-not load. These checks do not replace deployed multi-account or iOS testing.
-Do not enable this flag or change Production on this basis.
+integration test exercises it. The owner and an approved follower opened a
+restricted link into the in-app details panel and saw the synthetic contact
+and lighting details.
+
+In a visible local browser, removing the approved follower, explicitly
+revoking the link, making the location Private, and making the owner account
+Private each caused the open follower panel to replace those details with an
+access error at its next recheck. The corresponding owner API operations
+returned HTTP 200. Links revoked by each Private transition remained
+unavailable after privacy was relaxed. For a Followers Only account and an
+Approved Followers location, local API responses returned a limited preview
+without contacts or assessment to signed-out and unrelated viewers, and full
+details with a panel to the approved follower and owner.
+
+The owner-view fix loads the creator's own saved record before enabling
+owner actions, including when a link was created from another member's save.
+In the isolated browser, the owner opened the share-management dialog, edited
+and saved a synthetic assessment, and deleted the synthetic location; the
+edit and deletion were confirmed in the disposable database. An approved
+follower saw the updated details without owner actions. Revoking the link
+while the owner's panel was open hid its contents at the next recheck. The
+37-test isolated privacy suite, 22 focused component and access tests,
+TypeScript and targeted lint passed. The local map uses a dummy API key and
+does not load.
+
+Complete read-path coverage and deployed multi-account and iOS verification
+remain open. Do not enable this flag or change Production on this basis.
 
 Before any activation, establish a maintenance window covering **all**
 deployments and background writers that share the database. Drain old
