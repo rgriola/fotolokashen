@@ -47,6 +47,8 @@ describe.skipIf(!databaseUrl)(
     let listShares: typeof import("@/app/api/locations/[id]/share/route").GET;
     let revokeShare: typeof import("@/app/api/locations/[id]/share/[shareId]/route").DELETE;
     let resolveShare: typeof import("@/app/api/share/[token]/route").GET;
+    let getFollowers: typeof import("@/app/api/v1/users/[username]/followers/route").GET;
+    let getFollowing: typeof import("@/app/api/v1/users/[username]/following/route").GET;
     let createLocation: typeof import("@/app/api/locations/route").POST;
     let getLocations: typeof import("@/app/api/locations/route").GET;
     let updateLocation: typeof import("@/app/api/locations/[id]/route").PATCH;
@@ -196,6 +198,8 @@ describe.skipIf(!databaseUrl)(
       ({ DELETE: revokeShare } =
         await import("@/app/api/locations/[id]/share/[shareId]/route"));
       ({ GET: resolveShare } = await import("@/app/api/share/[token]/route"));
+      ({ GET: getFollowers } = await import("@/app/api/v1/users/[username]/followers/route"));
+      ({ GET: getFollowing } = await import("@/app/api/v1/users/[username]/following/route"));
       ({ POST: createLocation } = await import("@/app/api/locations/route"));
       ({ GET: getLocations } = await import("@/app/api/locations/route"));
       ({ PATCH: updateLocation } =
@@ -811,6 +815,93 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
+    it("reports both follow directions correctly as the relationship changes", async () => {
+      const first = await createUser("follow_first");
+      const second = await createUser("follow_second");
+      const firstToken = await sessionFor(first);
+      const secondToken = await sessionFor(second);
+      const listFollowers = async () => (await getFollowers(
+        request(`/api/v1/users/${first.username}/followers`, firstToken),
+        { params: Promise.resolve({ username: first.username }) },
+      )).json();
+      const listFollowing = async (user: User, token: string) => (await getFollowing(
+        request(`/api/v1/users/${user.username}/following`, token),
+        { params: Promise.resolve({ username: user.username }) },
+      )).json();
+
+      await db.userFollow.create({ data: { followerId: second.id, followingId: first.id } });
+      expect((await listFollowers()).followers).toEqual([
+        expect.objectContaining({ id: second.id, isFollowing: false }),
+      ]);
+      expect((await listFollowing(first, firstToken)).following).toEqual([]);
+      expect((await listFollowing(second, secondToken)).following).toEqual([
+        expect.objectContaining({ id: first.id }),
+      ]);
+
+      await db.userFollow.create({ data: { followerId: first.id, followingId: second.id } });
+      expect((await listFollowers()).followers).toEqual([
+        expect.objectContaining({ id: second.id, isFollowing: true }),
+      ]);
+      expect((await listFollowing(first, firstToken)).following).toEqual([
+        expect.objectContaining({ id: second.id }),
+      ]);
+
+      await db.userFollow.delete({
+        where: { followerId_followingId: { followerId: first.id, followingId: second.id } },
+      });
+      expect((await listFollowers()).followers[0].isFollowing).toBe(false);
+      expect((await listFollowing(first, firstToken)).following).toEqual([]);
+    });
+
+    it("opens legacy public shares in panels without exposing contacts to strangers", async () => {
+      vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
+      vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
+      const creator = await createUser("legacy_panel_creator");
+      const trusted = await createUser("legacy_panel_trusted");
+      const stranger = await createUser("legacy_panel_stranger");
+      const creatorToken = await sessionFor(creator);
+      const trustedToken = await sessionFor(trusted);
+      const strangerToken = await sessionFor(stranger);
+      const location = await saveLocation(creator, "Legacy public panel", "public");
+      await db.userFollow.create({ data: { followerId: creator.id, followingId: trusted.id } });
+      await db.location.update({
+        where: { id: location.id },
+        data: { contacts: { create: { name: "Location manager" } } },
+      });
+      const created = await createShare(
+        request(`/api/locations/${location.id}/share`, creatorToken, { method: "POST" }),
+        { params: Promise.resolve({ id: String(location.id) }) },
+      );
+      expect(created.status).toBe(201);
+      const token = new URL((await created.json()).shareUrl).pathname.split("/").at(-1)!;
+      const get = async (viewerToken?: string) =>
+        (await resolveShare(request(`/api/share/${token}`, viewerToken), {
+          params: Promise.resolve({ token }),
+        })).json();
+
+      expect((await get()).share).toMatchObject({ view: "preview" });
+      const { share: trustedShare } = await get(trustedToken);
+      expect(trustedShare.panel).toMatchObject({
+        id: location.id,
+        contactPerson: "Private Contact",
+      });
+      expect(trustedShare.contacts).toEqual([expect.objectContaining({ name: "Location manager" })]);
+      const { share: strangerShare } = await get(strangerToken);
+      expect(strangerShare.panel).toMatchObject({
+        id: location.id,
+        contactPerson: null,
+        contactPhone: null,
+      });
+      expect(strangerShare.contacts).toEqual([]);
+      await db.userFollow.delete({
+        where: { followerId_followingId: { followerId: creator.id, followingId: trusted.id } },
+      });
+      const { share: afterUnfollow } = await get(trustedToken);
+      expect(afterUnfollow.view).toBe("full");
+      expect(afterUnfollow.panel.contactPerson).toBeNull();
+      expect(afterUnfollow.contacts).toEqual([]);
+    });
+
     it("sends owners and approved followers to the details panel without exposing it in previews", async () => {
       vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "true");
       vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
@@ -842,6 +933,13 @@ describe.skipIf(!databaseUrl)(
           params: Promise.resolve({ token }),
         })).json();
       try {
+        const { share: followerBeforeFollowBack } = await get(followerToken);
+        expect(followerBeforeFollowBack.view).toBe("full");
+        expect(followerBeforeFollowBack.contacts).toEqual([]);
+        expect(followerBeforeFollowBack.panel.contactPerson).toBeNull();
+        await db.userFollow.create({
+          data: { followerId: creator.id, followingId: follower.id },
+        });
         for (const viewerToken of [creatorToken, followerToken]) {
           const { share } = await get(viewerToken);
           expect(share.view).toBe("full");
@@ -863,8 +961,12 @@ describe.skipIf(!databaseUrl)(
         const { share: publicFollower } = await get(followerToken);
         expect(publicFollower.view).toBe("full");
         expect(publicFollower.contacts).toEqual([expect.objectContaining({ name: "Location manager" })]);
-        expect(publicFollower).not.toHaveProperty("panel");
-        expect((await get(strangerToken)).share.contacts).toEqual([]);
+        expect(publicFollower.panel.id).toBe(location.id);
+        const { share: publicStranger } = await get(strangerToken);
+        expect(publicStranger.panel.id).toBe(location.id);
+        expect(publicStranger.contacts).toEqual([]);
+        expect(publicStranger.panel.contactPerson).toBeNull();
+        expect(publicStranger.panel.contactPhone).toBeNull();
         await db.user.update({
           where: { id: creator.id },
           data: { profileVisibility: "followers" },
@@ -1276,7 +1378,7 @@ describe.skipIf(!databaseUrl)(
         const { share } = await response.json();
         expect(share.view).toBe("full");
         expect(share.siteAssessment.lighting).toBe("Follower lighting");
-        expect(share.contactPerson).toBe("Private Contact");
+        expect(share.contactPerson).toBeNull();
       };
 
       try {

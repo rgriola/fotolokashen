@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", "false");
   vi.stubEnv("FEATURE_APPROVED_FOLLOWER_LOCATION_ACCESS", "false");
   vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "false");
+  vi.stubEnv("FEATURE_SITE_ASSESSMENT_READS", "false");
   vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
     id: 1,
     visibility: "public",
@@ -143,6 +144,68 @@ describe("share link tokens", () => {
     expect(getSignedPhotoVariantUrl).not.toHaveBeenCalled();
   });
 
+  it.each(["true", "false"])(
+    "opens full public shares in the panel with contact access preserved when ceilings are %s",
+    async (flag) => {
+      vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", flag);
+      const token = createShareToken();
+      const date = new Date("2026-12-01T00:00:00.000Z");
+      vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
+        expiresAt: date,
+        userSaveId: 1,
+        createdById: 1,
+        userSave: {
+          visibility: "public",
+          userId: 1,
+          caption: null,
+          location: {
+            id: 1,
+            createdBy: 1,
+            creator: { profileVisibility: "public" },
+            createdAt: date,
+            updatedAt: date,
+            photos: [],
+            contactPerson: "Manager",
+            contactPhone: "555-0100",
+            contacts: [{ name: "Manager" }],
+          },
+        },
+      } as never);
+
+      vi.mocked(locationReadAccess).mockResolvedValueOnce({
+        assessmentIds: new Set([1]),
+        contactIds: new Set(),
+      });
+      vi.mocked(prisma.userFollow.findUnique).mockResolvedValueOnce(null);
+      const stranger = await resolveShareLink(token, date, { id: 2, isAdmin: false });
+      expect(stranger).toMatchObject({
+        view: "full",
+        contactPerson: null,
+        contactPhone: null,
+        contacts: [],
+        panel: { id: 1, contactPerson: null, contactPhone: null },
+      });
+      expect(stranger).not.toHaveProperty("ownerSaveId");
+
+      vi.mocked(locationReadAccess).mockResolvedValueOnce({
+        assessmentIds: new Set([1]),
+        contactIds: new Set(),
+      });
+      vi.mocked(prisma.userFollow.findUnique).mockResolvedValueOnce({ id: 1 } as never);
+      const trusted = await resolveShareLink(token, date, { id: 3, isAdmin: false });
+      expect(trusted).toMatchObject({
+        view: "full",
+        contacts: [{ name: "Manager" }],
+        panel: { id: 1, contactPerson: "Manager", contactPhone: "555-0100" },
+      });
+      expect(trusted).not.toHaveProperty("ownerSaveId");
+
+      const preview = await resolveShareLink(token, date);
+      expect(preview?.view).toBe("preview");
+      expect(preview).not.toHaveProperty("panel");
+    },
+  );
+
   it.each(["true", "false"])("enforces account privacy on all link reads when ceilings are %s", async (flag) => {
     vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", flag);
     const token = createShareToken();
@@ -239,7 +302,10 @@ describe("share link tokens", () => {
       userSave: {
         visibility: "following",
         userId: 1,
-        location: { id: 1, createdBy: 1, photos: [], creator: {} },
+        location: {
+          id: 1, createdBy: 1, photos: [], creator: {},
+          createdAt: new Date(), updatedAt: new Date(),
+        },
       },
     } as never);
     vi.mocked(prisma.userFollow.findUnique).mockResolvedValueOnce(null);

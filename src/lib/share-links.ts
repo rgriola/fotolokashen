@@ -260,7 +260,6 @@ export async function resolveShareLink(
     }
     const access = viewer ? await locationReadAccess([location], viewer) : null;
     const full = access?.assessmentIds.has(location.id) === true;
-    const canViewContacts = access?.contactIds.has(location.id) === true;
     const photos = full
       ? location.photos
       : location.photos.filter((photo) => photo.isPrimary).slice(0, 1);
@@ -283,6 +282,19 @@ export async function resolveShareLink(
       return { ...base, view: "preview" };
     }
 
+    const canViewContacts = viewer !== null && (
+      viewer.id === location.createdBy ||
+      (!locationPrivacyCeilingsEnabled() && viewer.isAdmin) ||
+      Boolean(await prisma.userFollow.findUnique({
+        where: {
+          followerId_followingId: {
+            followerId: location.createdBy,
+            followingId: viewer.id,
+          },
+        },
+        select: { id: true },
+      }))
+    );
     const assessmentReads = siteAssessmentReadsEnabled();
     const siteAssessment = assessmentReads
       ? await prisma.siteAssessment.findUnique({
@@ -290,13 +302,6 @@ export async function resolveShareLink(
           select: siteAssessmentSelect,
         })
       : undefined;
-    const showPanel =
-      locationPrivacyCeilingsEnabled() &&
-      viewer !== null &&
-      (location.createdBy === viewer.id ||
-        (canViewContacts && (creatorVisibility === "following" ||
-          link.userSave.visibility === "following" ||
-          location.creator.profileVisibility === "followers")));
     metric("share.resolve", 1, { outcome: "full" });
     return {
       ...base,
@@ -319,49 +324,47 @@ export async function resolveShareLink(
       contactPerson: canViewContacts ? location.contactPerson : null,
       contactPhone: canViewContacts ? location.contactPhone : null,
       contacts: canViewContacts ? location.contacts : [],
-      ...(showPanel && viewer?.id === location.createdBy && creatorSave && {
+      ...(viewer?.id === location.createdBy && creatorSave && {
         ownerSaveId: creatorSave.id,
       }),
       ...(assessmentReads ? { siteAssessment } : {}),
-      ...(showPanel && {
-        panel: {
-          id: location.id,
-          placeId: location.placeId,
-          createdBy: location.createdBy,
-          name: location.name,
-          address: location.address,
-          street: location.street,
-          number: location.number,
-          city: location.city,
-          state: location.state,
-          zipcode: location.zipcode,
-          lat: location.lat,
-          lng: location.lng,
-          type: location.type,
-          productionNotes: location.productionNotes,
-          details: location.details,
-          entryPoint: location.entryPoint,
-          parking: location.parking,
-          access: location.access,
-          photoUrls: null,
-          rating: location.rating,
-          isPermanent: location.isPermanent,
-          permitRequired: location.permitRequired,
-          permitCost: location.permitCost,
-          contactPerson: canViewContacts ? location.contactPerson : null,
-          contactPhone: canViewContacts ? location.contactPhone : null,
-          operatingHours: location.operatingHours,
-          restrictions: location.restrictions,
-          indoorOutdoor: location.indoorOutdoor,
-          bestTimeOfDay: location.bestTimeOfDay,
-          lastModifiedBy: location.lastModifiedBy,
-          lastModifiedAt: location.lastModifiedAt?.toISOString() ?? null,
-          productionDate: location.productionDate?.toISOString() ?? null,
-          createdAt: location.createdAt.toISOString(),
-          updatedAt: location.updatedAt.toISOString(),
-          ...(assessmentReads && { siteAssessment }),
-        },
-      }),
+      panel: {
+        id: location.id,
+        placeId: location.placeId,
+        createdBy: location.createdBy,
+        name: location.name,
+        address: location.address,
+        street: location.street,
+        number: location.number,
+        city: location.city,
+        state: location.state,
+        zipcode: location.zipcode,
+        lat: location.lat,
+        lng: location.lng,
+        type: location.type,
+        productionNotes: location.productionNotes,
+        details: location.details,
+        entryPoint: location.entryPoint,
+        parking: location.parking,
+        access: location.access,
+        photoUrls: null,
+        rating: location.rating,
+        isPermanent: location.isPermanent,
+        permitRequired: location.permitRequired,
+        permitCost: location.permitCost,
+        contactPerson: canViewContacts ? location.contactPerson : null,
+        contactPhone: canViewContacts ? location.contactPhone : null,
+        operatingHours: location.operatingHours,
+        restrictions: location.restrictions,
+        indoorOutdoor: location.indoorOutdoor,
+        bestTimeOfDay: location.bestTimeOfDay,
+        lastModifiedBy: location.lastModifiedBy,
+        lastModifiedAt: location.lastModifiedAt?.toISOString() ?? null,
+        productionDate: location.productionDate?.toISOString() ?? null,
+        createdAt: location.createdAt.toISOString(),
+        updatedAt: location.updatedAt.toISOString(),
+        ...(assessmentReads && { siteAssessment }),
+      },
     };
   } catch (error) {
     metric("share.resolve", 1, { outcome: "error" });

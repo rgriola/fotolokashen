@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import SearchBar from "@/components/search/SearchBar";
 import UserSearchCard from "@/components/search/UserSearchCard";
 import SearchFilters from "@/components/search/SearchFilters";
@@ -74,8 +75,26 @@ interface SearchResponse {
   };
 }
 
+async function fetchConnections(
+  username: string,
+  kind: "following" | "followers",
+  signal: AbortSignal,
+): Promise<ApiResponse> {
+  const response = await fetch(
+    `/api/v1/users/${encodeURIComponent(username)}/${kind}?limit=50`,
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) throw new Error(`Could not load ${kind} (${response.status})`);
+  const data: ApiResponse = await response.json();
+  if (!Array.isArray(data[kind]) || typeof data.pagination?.total !== "number") {
+    throw new Error(`Invalid ${kind} response`);
+  }
+  return data;
+}
+
 function SearchPageInner() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
   const requestedTab = searchParams.get("tab");
@@ -102,14 +121,36 @@ function SearchPageInner() {
   });
   const [currentQuery, setCurrentQuery] = useState(initialQuery);
 
-  // Following/Followers state
-  const [following, setFollowing] = useState<UserData[]>([]);
-  const [followers, setFollowers] = useState<UserData[]>([]);
-  const [loadingFollowing, setLoadingFollowing] = useState(false);
-  const [loadingFollowers, setLoadingFollowers] = useState(false);
-  const [followingTotal, setFollowingTotal] = useState(0);
-  const [followersTotal, setFollowersTotal] = useState(0);
   const [approvalEnabled, setApprovalEnabled] = useState(false);
+  const followingQuery = useQuery({
+    queryKey: ["people-connections", user?.id, user?.username, "following"],
+    queryFn: ({ signal }) => {
+      if (!user) throw new Error("Cannot load following without an account");
+      return fetchConnections(user.username, "following", signal);
+    },
+    enabled: !!user && activeTab === "following",
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 120_000,
+  });
+  const followersQuery = useQuery({
+    queryKey: ["people-connections", user?.id, user?.username, "followers"],
+    queryFn: ({ signal }) => {
+      if (!user) throw new Error("Cannot load followers without an account");
+      return fetchConnections(user.username, "followers", signal);
+    },
+    enabled: !!user && activeTab === "followers",
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 120_000,
+  });
+  const following = followingQuery.data?.following ?? [];
+  const followers = followersQuery.data?.followers ?? [];
+  const followingTotal = followingQuery.data?.pagination.total ?? 0;
+  const followersTotal = followersQuery.data?.pagination.total ?? 0;
+  const refreshConnections = () => {
+    void queryClient.invalidateQueries({ queryKey: ["people-connections", user?.id] });
+  };
 
   // Onboarding state
   const [peopleOnboardingCompleted, setPeopleOnboardingCompleted] =
@@ -196,59 +237,12 @@ function SearchPageInner() {
     }
   };
 
-  const fetchFollowing = async () => {
-    if (!user) return;
-    setLoadingFollowing(true);
-    try {
-      const response = await fetch(
-        `/api/v1/users/${user.username}/following?limit=50`,
-      );
-      if (response.ok) {
-        const data: ApiResponse = await response.json();
-        setFollowing(data.following || []);
-        setFollowingTotal(data.pagination.total);
-      }
-    } catch (error) {
-      console.error("Error fetching following:", error);
-    } finally {
-      setLoadingFollowing(false);
-    }
-  };
-
-  const fetchFollowers = async () => {
-    if (!user) return;
-    setLoadingFollowers(true);
-    try {
-      const response = await fetch(
-        `/api/v1/users/${user.username}/followers?limit=50`,
-      );
-      if (response.ok) {
-        const data: ApiResponse = await response.json();
-        setFollowers(data.followers || []);
-        setFollowersTotal(data.pagination.total);
-      }
-    } catch (error) {
-      console.error("Error fetching followers:", error);
-    } finally {
-      setLoadingFollowers(false);
-    }
-  };
-
   // Initial search on mount
   useEffect(() => {
     if (initialQuery && activeTab === "discover") {
       performSearch(initialQuery);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Load following/followers when switching tabs
-  useEffect(() => {
-    if (activeTab === "following" && user) {
-      fetchFollowing();
-    } else if (activeTab === "followers" && user) {
-      fetchFollowers();
-    }
-  }, [activeTab, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-search when filters change
   useEffect(() => {
@@ -311,14 +305,16 @@ function SearchPageInner() {
           </div>
         </Link>
         <FollowButton
+          key={`${userData.id}-${initialStatus?.isFollowing}-${initialStatus?.requestPending}`}
           username={userData.username}
           variant="compact"
           initialStatus={initialStatus}
+          onChanged={refreshConnections}
         />
         {activeTab === "followers" && approvalEnabled && (
           <RemoveFollowerButton
             username={userData.username}
-            onRemoved={fetchFollowers}
+            onRemoved={refreshConnections}
           />
         )}
       </div>
@@ -474,9 +470,14 @@ function SearchPageInner() {
                     Please log in to see people you follow
                   </p>
                 </div>
-              ) : loadingFollowing ? (
+              ) : followingQuery.isLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : followingQuery.isError ? (
+                <div role="alert" className="space-y-2 rounded-lg border border-destructive p-4">
+                  <p>Could not load people you follow.</p>
+                  <Button variant="outline" onClick={() => void followingQuery.refetch()}>Retry</Button>
                 </div>
               ) : following.length > 0 ? (
                 <>
@@ -512,7 +513,7 @@ function SearchPageInner() {
             <TabsContent value="followers" className="space-y-4">
               {user && (
                 <FollowRequests
-                  onChanged={fetchFollowers}
+                  onChanged={refreshConnections}
                   onAvailabilityChange={setApprovalEnabled}
                 />
               )}
@@ -522,9 +523,14 @@ function SearchPageInner() {
                     Please log in to see your followers
                   </p>
                 </div>
-              ) : loadingFollowers ? (
+              ) : followersQuery.isLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : followersQuery.isError ? (
+                <div role="alert" className="space-y-2 rounded-lg border border-destructive p-4">
+                  <p>Could not load your followers.</p>
+                  <Button variant="outline" onClick={() => void followersQuery.refetch()}>Retry</Button>
                 </div>
               ) : followers.length > 0 ? (
                 <>

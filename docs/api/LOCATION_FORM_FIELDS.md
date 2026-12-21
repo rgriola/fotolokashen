@@ -1,6 +1,6 @@
 # JSON location create/edit fields
 
-**Last updated:** December 17, 2026, 6:17 PM EST
+**Last updated:** December 21, 2026, 2:32 PM EST
 
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
@@ -89,8 +89,13 @@ location. A preview contains only `expiresAt`, `name`, `address`,
 `expiresAt`, and `isPrimary`). It omits coordinates, logistics, assessments,
 contacts, and other photos. A signed-in viewer with current legal acceptance
 receives `view: "full"` when creator visibility permits; contact fields are
-redacted for untrusted public viewers, and `siteAssessment` is included only
-when the assessment read flag is enabled. Missing creator saves default to
+available to the creator and people the creator follows (and to admins when
+privacy ceilings are disabled), and are otherwise redacted. This share-link
+contact rule applies regardless of the visibility-policy flags. A viewer must
+still satisfy the location and account visibility rules. `siteAssessment` is
+included only when the assessment read flag is enabled. Full responses include a `panel`
+projection so signed-in web viewers open the location details panel; non-owner
+panels are read-only and use the same contact redaction. Missing creator saves default to
 private except for the creator and site-wide admins. Auth verification failures
 return 503 and required legal acceptance returns 403 rather than silently
 granting full access. Share responses are private, no-store, and no-referrer.

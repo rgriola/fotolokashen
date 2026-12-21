@@ -20,6 +20,7 @@ interface FollowButtonProps {
   };
   variant?: "default" | "compact";
   className?: string;
+  onChanged?: () => void;
 }
 
 export function FollowButton({
@@ -28,6 +29,7 @@ export function FollowButton({
   initialStatus,
   variant = "default",
   className = "",
+  onChanged,
 }: FollowButtonProps) {
   const router = useRouter();
   const [isFollowing, setIsFollowing] = useState(
@@ -117,6 +119,7 @@ export function FollowButton({
         !isFollowing && !requestPending && data.status !== "pending",
       );
       setRequestPending(data.status === "pending");
+      onChanged?.();
 
       // Show success message
       toast.success(
