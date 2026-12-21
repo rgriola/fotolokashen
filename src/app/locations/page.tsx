@@ -297,6 +297,25 @@ function LocationsPageInner() {
     }
   };
 
+  const handleEdit = (location: Location) => {
+    setEditLocation(location);
+    setIsFavorite(location.userSave?.isFavorite || false);
+    setIndoorOutdoor(
+      (location.indoorOutdoor as "indoor" | "outdoor") || "outdoor",
+    );
+    setShowPhotoUpload(false);
+    setShowDetailModal(false);
+    setSharedToken(null);
+    setShowEditPanel(true);
+  };
+
+  const handleViewOnMap = (location: Location) => {
+    const userSaveId = location.userSave?.id || location.id;
+    router.push(
+      `/map?lat=${location.lat}&lng=${location.lng}&zoom=17&edit=${userSaveId}`,
+    );
+  };
+
   return (
     <div className="fixed inset-0 top-16 flex flex-col">
       {/* Fixed Controls Section - Compact Mobile Layout */}
@@ -514,15 +533,7 @@ function LocationsPageInner() {
             <LocationList
               locations={filteredLocations}
               isLoading={isLoading || isLoadingPublic || isLoadingFriends}
-              onEdit={(location) => {
-                setEditLocation(location);
-                setIsFavorite(location.userSave?.isFavorite || false);
-                setIndoorOutdoor(
-                  (location.indoorOutdoor as "indoor" | "outdoor") || "outdoor",
-                );
-                setShowPhotoUpload(false);
-                setShowEditPanel(true);
-              }}
+              onEdit={handleEdit}
               onDelete={handleDelete}
               onShare={setShareLocation}
               onClick={(location) => {
@@ -605,7 +616,17 @@ function LocationsPageInner() {
           </SheetHeader>
           <div className="flex-1 min-h-0 overflow-hidden">
             {sharedToken && (
-              <SharedLocationPanel token={sharedToken} onClose={() => setSharedToken(null)} />
+              <SharedLocationPanel
+                token={sharedToken}
+                onClose={() => setSharedToken(null)}
+                onOwnerEdit={handleEdit}
+                onOwnerDelete={(id) => {
+                  handleDelete(id);
+                  setSharedToken(null);
+                }}
+                onOwnerShare={setShareLocation}
+                onOwnerViewOnMap={handleViewOnMap}
+              />
             )}
           </div>
         </SheetContent>
@@ -634,17 +655,7 @@ function LocationsPageInner() {
                   user?.role === "super_admin" ||
                   selectedLocation.createdBy === user?.id
                 }
-                onEdit={(location) => {
-                  setEditLocation(location);
-                  setIsFavorite(location.userSave?.isFavorite || false);
-                  setIndoorOutdoor(
-                    (location.indoorOutdoor as "indoor" | "outdoor") ||
-                      "outdoor",
-                  );
-                  setShowPhotoUpload(false);
-                  setShowDetailModal(false);
-                  setShowEditPanel(true);
-                }}
+                onEdit={handleEdit}
                 onDelete={(id) => {
                   handleDelete(id);
                   setShowDetailModal(false);
@@ -653,12 +664,7 @@ function LocationsPageInner() {
                 onShare={(location) => {
                   setShareLocation(location);
                 }}
-                onViewOnMap={(location) => {
-                  const userSaveId = location.userSave?.id || location.id;
-                  router.push(
-                    `/map?lat=${location.lat}&lng=${location.lng}&zoom=17&edit=${userSaveId}`,
-                  );
-                }}
+                onViewOnMap={handleViewOnMap}
                 onClose={() => setShowDetailModal(false)}
               />
             )}
