@@ -118,6 +118,24 @@ export function getShareVisibilityWarning(
 export function visibleLocationSaves(
   viewerId: number | null,
 ): Prisma.UserSaveWhereInput {
+  if (locationPrivacyCeilingsEnabled()) {
+    if (viewerId === null) {
+      return { visibility: "public", user: { profileVisibility: "public" } };
+    }
+    return {
+      OR: [
+        { userId: viewerId },
+        { visibility: "public", user: { profileVisibility: "public" } },
+        {
+          visibility: { in: ["public", "following"] },
+          user: {
+            profileVisibility: { in: ["public", "followers"] },
+            followers: { some: { followerId: viewerId } },
+          },
+        },
+      ],
+    };
+  }
   if (viewerId === null) return { visibility: "public" };
 
   return {

@@ -92,20 +92,26 @@ function shareLinkConditions(token: string, now: Date) {
     ...(locationPrivacyCeilingsEnabled() && {
       userSave: {
         visibility: { in: ["public", "following"] },
+        user: { profileVisibility: { in: ["public", "followers"] } },
         location: { creator: { profileVisibility: { in: ["public", "followers"] } } },
       },
     }),
   };
 }
 
-async function creatorShareSave(location: { id: number; createdBy: number }) {
+async function creatorShareSave(
+  location: { id: number; createdBy: number },
+  link: { userSaveId: number; createdById: number },
+) {
   if (!locationPrivacyCeilingsEnabled()) return undefined;
-  return prisma.userSave.findUnique({
+  if (link.createdById !== location.createdBy) return null;
+  const save = await prisma.userSave.findUnique({
     where: {
       userId_locationId: { userId: location.createdBy, locationId: location.id },
     },
     select: { id: true, visibility: true },
   });
+  return save?.id === link.userSaveId ? save : null;
 }
 
 export function createShareToken(): string {
@@ -138,6 +144,8 @@ export async function resolveShareLink(
       where: shareLinkConditions(token, now),
       select: {
         expiresAt: true,
+        userSaveId: true,
+        createdById: true,
         userSave: {
           select: {
             caption: true,
@@ -208,7 +216,7 @@ export async function resolveShareLink(
       return null;
     }
     const location = link.userSave.location;
-    const creatorSave = await creatorShareSave(location);
+    const creatorSave = await creatorShareSave(location, link);
     const creatorVisibility = creatorSave?.visibility;
     if (creatorSave !== undefined && creatorVisibility !== "public" && creatorVisibility !== "following") {
       metric("share.resolve", 1, { outcome: "unavailable" });
@@ -337,6 +345,8 @@ export async function resolveShareOpenGraphImageUrl(
   const link = await prisma.shareLink.findFirst({
     where: shareLinkConditions(token, now),
     select: {
+      userSaveId: true,
+      createdById: true,
       userSave: {
         select: {
           location: {
@@ -356,7 +366,7 @@ export async function resolveShareOpenGraphImageUrl(
   });
 
   if (!link) return null;
-  const creatorSave = await creatorShareSave(link.userSave.location);
+  const creatorSave = await creatorShareSave(link.userSave.location, link);
   if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
   const photo = link.userSave.location.photos[0];
   return photo
@@ -377,6 +387,8 @@ export async function resolveShareLinkMetadata(
   const link = await prisma.shareLink.findFirst({
     where: shareLinkConditions(token, now),
     select: {
+      userSaveId: true,
+      createdById: true,
       userSave: {
         select: {
           location: {
@@ -398,7 +410,7 @@ export async function resolveShareLinkMetadata(
 
   const location = link?.userSave.location;
   if (location) {
-    const creatorSave = await creatorShareSave(location);
+    const creatorSave = await creatorShareSave(location, link);
     if (creatorSave !== undefined && creatorSave?.visibility !== "public" && creatorSave?.visibility !== "following") return null;
   }
   return location

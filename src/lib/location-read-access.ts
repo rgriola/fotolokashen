@@ -93,6 +93,26 @@ function creatorAccessSql(viewer: LocationViewer, publicOnly = false) {
   )`;
 }
 
+function saverAccountAccessSql(viewer: LocationViewer, publicOnly = false) {
+  if (!locationPrivacyCeilingsEnabled()) return Prisma.sql`TRUE`;
+  const publicAccount = Prisma.sql`EXISTS (
+    SELECT 1 FROM "users" AS saver
+    WHERE saver."id" = saved."userId" AND saver."profileVisibility" = 'public'
+  )`;
+  if (publicOnly || !viewer) return publicAccount;
+  return Prisma.sql`(
+    saved."userId" = ${viewer.id}
+    OR ${publicAccount}
+    OR EXISTS (
+      SELECT 1 FROM "users" AS saver
+      JOIN "user_follows" AS saver_follow ON saver_follow."followingId" = saver."id"
+      WHERE saver."id" = saved."userId"
+        AND saver."profileVisibility" = 'followers'
+        AND saver_follow."followerId" = ${viewer.id}
+    )
+  )`;
+}
+
 export async function visiblePublicSaveCount(userId: number): Promise<number> {
   const startedAt = performance.now();
   try {
@@ -100,6 +120,7 @@ export async function visiblePublicSaveCount(userId: number): Promise<number> {
       SELECT COUNT(*) AS count FROM "user_saves" AS saved
       JOIN "locations" AS location ON location."id" = saved."locationId"
       WHERE saved."userId" = ${userId} AND saved."visibility" = 'public'
+        AND ${saverAccountAccessSql(null, true)}
         AND ${creatorAccessSql(null)}
     `;
     metric("location.profile_visibility_checks", 1, { outcome: "success" });
@@ -151,6 +172,7 @@ export async function visibleSocialFeedPageIds(
       SELECT saved."id" FROM "user_saves" AS saved
       JOIN "locations" AS location ON location."id" = saved."locationId"
       WHERE ${saverFilter}
+        AND ${saverAccountAccessSql(viewer, options.feed === "public")}
         AND ${creatorAccessSql(viewer, options.feed === "public")}
         ${typeFilter} ${boundsFilter} ${cursorFilter}
       ORDER BY saved."savedAt" DESC, saved."id" DESC
@@ -181,7 +203,7 @@ export async function visibleProfileSavePage(
       )))`
     : Prisma.sql`saved."visibility" = 'public'`;
   const where = Prisma.sql`saved."userId" = ${userId}
-    AND ${saverAccess} AND ${creatorAccessSql(viewer)}`;
+    AND ${saverAccess} AND ${saverAccountAccessSql(viewer)} AND ${creatorAccessSql(viewer)}`;
   const startedAt = performance.now();
   try {
     const [rows, counts] = await prisma.$transaction([
