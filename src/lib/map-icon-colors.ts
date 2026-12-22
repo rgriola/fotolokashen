@@ -68,6 +68,17 @@ export function getColorForType(type: string): string {
   return TYPE_COLOR_MAP[type] || TYPE_COLOR_MAP["OTHER"];
 }
 
+export function getContrastTextColor(hexColor: string): "#000000" | "#ffffff" {
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = parseInt(hexColor.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return luminance > 0.179 ? "#000000" : "#ffffff";
+}
+
 const CLUSTER_THRESHOLDS = { veryLarge: 20, large: 10, medium: 5 };
 
 export function getClusterColor(count: number): string {

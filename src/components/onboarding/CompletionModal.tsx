@@ -4,6 +4,7 @@ import { useOnboarding } from "./OnboardingProvider";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -30,10 +31,10 @@ export function CompletionModal() {
             🎉 You&apos;re All Set!
           </DialogTitle>
           <div className="text-center pt-4 space-y-4">
-            <p className="text-base">
+            <DialogDescription className="text-base text-foreground">
               You&apos;ve completed the map tour. Ready to start saving your
               favorite locations?
-            </p>
+            </DialogDescription>
 
             {/* Info box about additional tours */}
             <div className="bg-primary/10 border border-primary/20 rounded-lg p-4 text-left">

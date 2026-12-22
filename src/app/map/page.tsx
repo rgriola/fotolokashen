@@ -50,6 +50,7 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -597,6 +598,7 @@ function MapPageInner() {
                 variant="ghost"
                 size="sm"
                 onClick={() => setShowLocationsPanel(false)}
+                aria-label="Close My Spots"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -698,6 +700,7 @@ function MapPageInner() {
                   locationToEdit?.userSave?.location?.name ||
                   "Location Details"}
               </SheetTitle>
+              <SheetDescription>View details and actions for this saved location.</SheetDescription>
             </VisuallyHidden>
           </SheetHeader>
           <div className="flex-1 min-h-0 overflow-hidden">
@@ -809,6 +812,7 @@ function MapPageInner() {
               <SheetTitle>
                 {selectedPublicLocation?.name || "Location Details"}
               </SheetTitle>
+              <SheetDescription>View details for this public location.</SheetDescription>
             </VisuallyHidden>
           </SheetHeader>
           <div className="flex-1 min-h-0 overflow-hidden">
@@ -938,6 +942,7 @@ function MapPageInner() {
                 size="icon"
                 onClick={() => setShowSearchDialog(false)}
                 className="shrink-0"
+                aria-label="Close search"
               >
                 <X className="w-4 h-4" />
               </Button>

@@ -44,7 +44,7 @@ import type { Location } from "@/types/location";
 import { useState, memo } from "react";
 import { useRouter } from "next/navigation";
 import { getOptimizedAvatarUrl } from "@/lib/storage";
-import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
+import { TYPE_COLOR_MAP, DEFAULT_MARKER_COLOR, getContrastTextColor } from "@/lib/map-icon-colors";
 
 // Get Google Maps API key for static images
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
@@ -272,7 +272,7 @@ export const LocationCard = memo(function LocationCard({
               className="shadow-lg font-semibold flex items-center gap-1"
               style={{
                 backgroundColor: typeColor,
-                color: "white",
+                color: getContrastTextColor(typeColor),
                 borderColor: typeColor,
               }}
             >
@@ -317,8 +317,8 @@ export const LocationCard = memo(function LocationCard({
 
         {/* GPS Coordinates - Above Location Name */}
         <div className="absolute bottom-14 left-3 right-3">
-          <div className="text-xs text-white/90 flex items-center gap-1.5 drop-shadow-lg">
-            <Navigation className="w-3 h-3 text-white" />
+          <div className="inline-flex items-center gap-1 rounded bg-foreground/90 px-2 py-1 text-xs text-background">
+            <Navigation className="w-3 h-3" />
             <span>
               {location.lat.toFixed(3)}, {location.lng.toFixed(3)}
             </span>
@@ -327,7 +327,7 @@ export const LocationCard = memo(function LocationCard({
 
         {/* Location Name */}
         <div className="absolute bottom-3 left-3 right-3">
-          <h3 className="font-bold text-lg text-white drop-shadow-lg line-clamp-2">
+          <h3 className="w-fit rounded bg-foreground/90 px-2 py-1 text-lg text-background line-clamp-2">
             {location.name}
           </h3>
         </div>

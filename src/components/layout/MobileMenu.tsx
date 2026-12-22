@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -74,6 +75,7 @@ export function MobileMenu() {
               <MapPin className="h-5 w-5 text-primary" />
               fotolokashen
             </SheetTitle>
+            <SheetDescription className="sr-only">Navigate your account and the app.</SheetDescription>
           </SheetHeader>
 
           <nav className="flex flex-col gap-1">

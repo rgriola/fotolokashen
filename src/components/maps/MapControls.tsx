@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -248,6 +249,9 @@ export function MapControls({
           >
             <SheetHeader className="shrink-0 pb-2">
               <SheetTitle className="text-left">Map Controls</SheetTitle>
+              <SheetDescription className="sr-only">
+                Search, filter, and navigate locations on the map.
+              </SheetDescription>
             </SheetHeader>
             <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-4">
               {/* Search */}

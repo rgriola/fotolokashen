@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -93,6 +93,9 @@ export function PhotoLightbox({
       <DialogContent className="max-w-[95vw] max-h-[95vh] w-auto h-auto p-0 overflow-hidden bg-black/95 border-none">
         <VisuallyHidden>
           <DialogTitle>{locationName}</DialogTitle>
+          <DialogDescription>
+            View photos for {locationName}.
+          </DialogDescription>
         </VisuallyHidden>
         {/* Header with controls */}
         <div className="absolute top-0 left-0 right-0 z-50 flex items-center justify-between p-4 bg-linear-to-b from-black/80 to-transparent">
@@ -111,6 +114,7 @@ export function PhotoLightbox({
             size="icon"
             onClick={() => onOpenChange(false)}
             className="text-white hover:bg-white/20"
+            aria-label="Close photo viewer"
           >
             <X className="w-5 h-5" />
           </Button>

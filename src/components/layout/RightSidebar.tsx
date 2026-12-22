@@ -172,6 +172,7 @@ export function RightSidebar({
               size="icon"
               onClick={onClose}
               className="shrink-0"
+              aria-label="Close sidebar"
             >
               <X className="w-5 h-5" />
             </Button>

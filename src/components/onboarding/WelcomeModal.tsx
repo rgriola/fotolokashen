@@ -29,9 +29,9 @@ export function WelcomeModal() {
         </DialogHeader>
 
         <div className="text-center pt-4 space-y-4">
-          <p className="text-base text-muted-foreground">
+          <DialogDescription className="text-base text-muted-foreground">
             Let&apos;s take a quick tour of fotolokashen!
-          </p>
+          </DialogDescription>
           <p className="text-sm text-muted-foreground">
             This will only take about{" "}
             {ONBOARDING_CONFIG.ESTIMATED_DURATION_MINUTES} minute and will help

@@ -71,6 +71,23 @@ function createClusterSvg(count: number, color: string): string {
 </svg>`;
 }
 
+export function createClusterMarker(count: number, position: google.maps.LatLng) {
+  const color = getClusterColor(count);
+  const width = getClusterWidth(count);
+  const svg = createClusterSvg(count, color);
+
+  return new google.maps.Marker({
+    position,
+    title: `${count} locations. Activate to zoom in.`,
+    icon: {
+      url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+      scaledSize: new google.maps.Size(width, 54),
+      anchor: new google.maps.Point(width / 2, 54),
+    },
+    zIndex: Number(google.maps.Marker.MAX_ZINDEX) + count,
+  });
+}
+
 /**
  * Component that renders markers with automatic clustering
  * Uses @googlemaps/markerclusterer for intelligent marker grouping
@@ -127,21 +144,7 @@ export function ClusteredMarkers({
       map,
       markers: newMarkers,
       renderer: {
-        render: ({ count, position }) => {
-          const color = getClusterColor(count);
-          const width = getClusterWidth(count);
-          const svg = createClusterSvg(count, color);
-
-          return new google.maps.Marker({
-            position,
-            icon: {
-              url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
-              scaledSize: new google.maps.Size(width, 54),
-              anchor: new google.maps.Point(width / 2, 54),
-            },
-            zIndex: Number(google.maps.Marker.MAX_ZINDEX) + count,
-          });
-        },
+        render: ({ count, position }) => createClusterMarker(count, position),
       },
     });
 
