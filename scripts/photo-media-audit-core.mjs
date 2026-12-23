@@ -23,12 +23,9 @@ async function auditPhoto(photo, duplicateFileId, getStorageFileDetails) {
     const statusCode =
       typeof error === "object" &&
       error !== null &&
-      "$ResponseMetadata" in error &&
-      typeof error.$ResponseMetadata === "object" &&
-      error.$ResponseMetadata !== null &&
-      "statusCode" in error.$ResponseMetadata &&
-      Number.isInteger(error.$ResponseMetadata.statusCode)
-        ? error.$ResponseMetadata.statusCode
+      "status" in error &&
+      Number.isInteger(error.status)
+        ? error.status
         : null;
     return {
       photoId: photo.id,

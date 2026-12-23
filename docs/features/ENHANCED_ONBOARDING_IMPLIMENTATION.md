@@ -1,5 +1,7 @@
 # Enhanced Multi-Page Onboarding with Terms Acceptance
 
+**Last updated: 2026-12-23 00:28 EST**
+
 **Implementation Plan: Mandatory onboarding flow that requires users to accept terms and complete all tours before accessing the app.**
 
 ---
@@ -58,7 +60,7 @@ Use this prompt to implement the enhanced onboarding system systematically.
 
 ### Context
 - **Tech Stack**: Next.js 16 (App Router), React 19, TypeScript, Prisma ORM, PostgreSQL (Neon)
-- **Current System**: Single-page map onboarding using react-joyride v2.9.3
+- **Original System**: Single-page map onboarding using react-joyride v2.9.3 (the current tours use v3.2.0)
 - **Existing Components**: OnboardingProvider, OnboardingTour, WelcomeModal, CompletionModal in `src/components/onboarding/`
 - **Current API**: 4 endpoints in `/api/onboarding/` (start, complete, skip, reset)
 

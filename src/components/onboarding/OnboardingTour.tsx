@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect } from "react";
-import Joyride, { CallBackProps, STATUS, EVENTS } from "react-joyride";
+import { Joyride, type EventData, STATUS, EVENTS } from "react-joyride";
 import { useOnboarding } from "./OnboardingProvider";
 import { ONBOARDING_STEPS } from "./onboarding-steps";
 import "./onboarding-fix.css";
 
 export function OnboardingTour() {
-  const { isRunning, currentStep, endTour, setStep } = useOnboarding();
+  const { isRunning, endTour } = useOnboarding();
 
   // Prevent body scroll/layout shifts during tour
   useEffect(() => {
     if (isRunning) {
+      const bodyOverflow = document.body.style.overflow;
+      const htmlOverflow = document.documentElement.style.overflow;
       document.body.classList.add("react-joyride-running");
 
       // Aggressively prevent scrollbar from appearing with MutationObserver
@@ -42,15 +44,20 @@ export function OnboardingTour() {
       return () => {
         observer.disconnect();
         document.body.classList.remove("react-joyride-running");
+        document.body.style.overflow = bodyOverflow;
+        document.documentElement.style.overflow = htmlOverflow;
       };
     }
   }, [isRunning]);
 
-  const handleJoyrideCallback = (data: CallBackProps) => {
-    const { status, index, type, action } = data;
+  const handleJoyrideCallback = (data: EventData) => {
+    const { status, type } = data;
 
     // Handle tour completion
-    if (status === STATUS.FINISHED || status === STATUS.SKIPPED) {
+    if (
+      type === EVENTS.TOUR_END &&
+      (status === STATUS.FINISHED || status === STATUS.SKIPPED)
+    ) {
       endTour();
     }
   };
@@ -60,26 +67,27 @@ export function OnboardingTour() {
       steps={ONBOARDING_STEPS}
       run={isRunning}
       continuous
-      showProgress
-      showSkipButton
       scrollToFirstStep={false}
-      disableScrolling={true}
-      disableScrollParentFix={true}
-      disableOverlay={true}
-      disableOverlayClose
-      spotlightPadding={8}
-      callback={handleJoyrideCallback}
+      onEvent={handleJoyrideCallback}
+      options={{
+        buttons: ["back", "close", "primary", "skip"],
+        showProgress: true,
+        skipScroll: true,
+        hideOverlay: true,
+        overlayClickAction: false,
+        blockTargetInteraction: true,
+        spotlightPadding: 8,
+        zIndex: 10000,
+        primaryColor: "#4F46E5",
+        backgroundColor: "#ffffff",
+        textColor: "#1F2937",
+        overlayColor: "#00000080",
+        arrowColor: "#ffffff",
+        arrowSize: 8,
+        arrowBase: 24,
+      }}
       styles={{
-        options: {
-          zIndex: 10000,
-          primaryColor: "#4F46E5", // Indigo-600 (fotolokashen brand)
-          backgroundColor: "#ffffff",
-          textColor: "#1F2937",
-          overlayColor: "rgba(0, 0, 0, 0.5)",
-          spotlightShadow: "0 0 15px rgba(79, 70, 229, 0.5)",
-          arrowColor: "#ffffff",
-        },
-        buttonNext: {
+        buttonPrimary: {
           backgroundColor: "#4F46E5",
           fontSize: 14,
           borderRadius: 6,
@@ -109,19 +117,6 @@ export function OnboardingTour() {
         overlay: {
           transition: "none",
           animation: "none",
-        },
-        spotlight: {
-          transition: "none",
-          animation: "none",
-        },
-      }}
-      floaterProps={{
-        disableAnimation: true,
-        styles: {
-          arrow: {
-            length: 8,
-            spread: 12,
-          },
         },
       }}
       locale={{

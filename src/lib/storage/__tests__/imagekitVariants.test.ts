@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import ImageKit from "imagekit";
+import ImageKit from "@imagekit/nodejs";
 import {
   getPhotoVariants,
   attachPhotoSizes,
@@ -14,14 +14,12 @@ import {
 } from "@/lib/storage";
 
 describe("ImageKit SDK dependency compatibility", () => {
-  it("generates upload authentication with the patched UUID dependency", () => {
+  it("generates upload authentication with the maintained SDK", () => {
     const imagekit = new ImageKit({
-      publicKey: "public_test_key",
       privateKey: "private_test_key",
-      urlEndpoint: "https://example.com",
     });
 
-    const auth = imagekit.getAuthenticationParameters();
+    const auth = imagekit.helper.getAuthenticationParameters();
 
     expect(auth.token).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
@@ -264,17 +262,23 @@ describe("getStorageFileDetails", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it("uses the storage provider's canonical file details", async () => {
     vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
     vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
-    vi.spyOn(ImageKit.prototype, "getFileDetails").mockResolvedValue({
-      fileId: "test-file",
-      filePath: "/development/users/4/photos/test.jpg",
-      fileType: "image",
-      size: 8,
-    } as never);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          fileId: "test-file",
+          filePath: "/development/users/4/photos/test.jpg",
+          fileType: "image",
+          size: 8,
+        }),
+      ),
+    );
 
     await expect(getStorageFileDetails("test-file")).resolves.toEqual({
       fileId: "test-file",
@@ -287,12 +291,17 @@ describe("getStorageFileDetails", () => {
   it("does not accept metadata for a different file ID", async () => {
     vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
     vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
-    vi.spyOn(ImageKit.prototype, "getFileDetails").mockResolvedValue({
-      fileId: "different-file",
-      filePath: "/development/users/4/photos/test.jpg",
-      fileType: "image",
-      size: 8,
-    } as never);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          fileId: "different-file",
+          filePath: "/development/users/4/photos/test.jpg",
+          fileType: "image",
+          size: 8,
+        }),
+      ),
+    );
 
     await expect(getStorageFileDetails("test-file")).rejects.toThrow(
       "Storage returned invalid file details",
@@ -302,13 +311,16 @@ describe("getStorageFileDetails", () => {
   it("distinguishes a missing file from a storage outage", async () => {
     vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test_key");
     vi.stubEnv("NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY", "public_test_key");
-    const getDetails = vi.spyOn(ImageKit.prototype, "getFileDetails");
-    getDetails.mockRejectedValueOnce({
-      $ResponseMetadata: { statusCode: 404 },
-    });
+    const getDetails = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", getDetails);
+    getDetails.mockResolvedValueOnce(
+      Response.json({ message: "Not found" }, { status: 404 }),
+    );
     await expect(getStorageFileDetails("missing-file")).resolves.toBeNull();
 
-    getDetails.mockRejectedValueOnce(new Error("storage unavailable"));
+    getDetails.mockResolvedValueOnce(
+      Response.json({ message: "storage unavailable" }, { status: 503 }),
+    );
     await expect(getStorageFileDetails("test-file")).rejects.toThrow(
       "storage unavailable",
     );

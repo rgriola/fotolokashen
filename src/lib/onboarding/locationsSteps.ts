@@ -1,11 +1,11 @@
-import { Step } from "react-joyride";
+import type { Step } from "react-joyride";
 
 export const locationsSteps: Step[] = [
   {
     target: '[data-tour="locations-search"]',
     content:
       "Search your saved locations by name, address, city, state, or even your custom tags.",
-    disableBeacon: true,
+    skipBeacon: true,
     placement: "bottom",
   },
   {
@@ -32,11 +32,8 @@ export const locationsSteps: Step[] = [
       "Click any location card to view full details, photos, and all your notes.",
     placement: "right",
     isFixed: true,
-    styles: {
-      spotlight: {
-        transform: "translateY(65px)",
-      },
-    },
+    // Shift the SVG cutout down while preserving its original dimensions.
+    spotlightPadding: { top: -55, bottom: 75, left: 10, right: 10 },
   },
   {
     target: '[data-tour="location-share"]',
@@ -44,10 +41,6 @@ export const locationsSteps: Step[] = [
       "Share your favorite locations with friends via a link, or directly to other Fotolokashen users.",
     placement: "right",
     isFixed: true,
-    styles: {
-      spotlight: {
-        transform: "translateY(65px)",
-      },
-    },
+    spotlightPadding: { top: -55, bottom: 75, left: 10, right: 10 },
   },
 ];

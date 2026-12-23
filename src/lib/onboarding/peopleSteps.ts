@@ -1,11 +1,11 @@
-import { Step } from "react-joyride";
+import type { Step } from "react-joyride";
 
 export const peopleSteps: Step[] = [
   {
     target: '[data-tour="people-tabs"]',
     content:
       "Navigate between Discover, Following, and Followers tabs to explore different views of your connections.",
-    disableBeacon: true,
+    skipBeacon: true,
     placement: "bottom",
   },
   {

@@ -96,7 +96,7 @@ describe("auditPhotoReferences", () => {
       [{ ...validPhoto, imagekitFileId: "rate-limited" }],
       async () => {
         throw {
-          $ResponseMetadata: { statusCode: 429 },
+          status: 429,
           message: "provider response may contain sensitive details",
         };
       },

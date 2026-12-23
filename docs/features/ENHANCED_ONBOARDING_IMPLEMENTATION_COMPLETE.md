@@ -1,5 +1,7 @@
 # Enhanced Multi-Page Onboarding with Terms Acceptance
 
+**Last updated: 2026-12-23 00:28 EST**
+
 **Implementation Plan: Mandatory onboarding flow that requires users to accept terms and complete all tours before accessing the app.**
 
 ---
@@ -645,7 +647,7 @@ onboardingVersion       Int       @default(1) @map("onboarding_version")
 ```
 
 ### Library Used
-**react-joyride v2.9.3** - Tour/walkthrough library
+**react-joyride v3.2.0** - Tour/walkthrough library
 - Docs: https://docs.react-joyride.com/
 - GitHub: https://github.com/gilbarbara/react-joyride
 

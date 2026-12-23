@@ -7,8 +7,20 @@ import {
   useEffect,
   ReactNode,
 } from "react";
-import Joyride, { CallBackProps, STATUS, ACTIONS } from "react-joyride";
+import {
+  Joyride,
+  type EventData,
+  STATUS,
+  ACTIONS,
+  EVENTS,
+} from "react-joyride";
 import { peopleSteps } from "@/lib/onboarding/peopleSteps";
+import {
+  getNextTourStepIndex,
+  getReadyTooltipStep,
+  MISSING_TARGET_COMPLETION_STEP,
+  needsTourCompletionFallback,
+} from "@/lib/onboarding/tour-navigation";
 import { useAuth } from "@/lib/auth-context";
 
 interface PeopleOnboardingContextValue {
@@ -43,7 +55,21 @@ export function PeopleOnboardingProvider({
   const { user } = useAuth();
   const [runTour, setRunTour] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+  const [showCompletionFallback, setShowCompletionFallback] = useState(false);
+  const [readyStepIndex, setReadyStepIndex] = useState<number | null>(null);
   const [isCompleted, setIsCompleted] = useState(peopleOnboardingCompleted);
+  const tooltipReady = readyStepIndex === stepIndex;
+
+  // Joyride mounts its tooltip before scrolling finishes; focus it once it is interactive.
+  useEffect(() => {
+    if (runTour && tooltipReady) {
+      document
+        .querySelector<HTMLElement>(
+          "#react-joyride-portal [data-action=primary]",
+        )
+        ?.focus({ preventScroll: true });
+    }
+  }, [runTour, tooltipReady]);
 
   // Update local state when prop changes
   useEffect(() => {
@@ -61,12 +87,19 @@ export function PeopleOnboardingProvider({
     }
   }, [user, isCompleted]);
 
-  const handleJoyrideCallback = (data: CallBackProps) => {
+  const handleJoyrideCallback = (data: EventData) => {
     const { status, action, index, type } = data;
 
-    if (([STATUS.FINISHED, STATUS.SKIPPED] as string[]).includes(status)) {
+    const readyStep = getReadyTooltipStep(data);
+    if (readyStep !== undefined) setReadyStepIndex(readyStep);
+
+    if (
+      type === EVENTS.TOUR_END &&
+      (status === STATUS.FINISHED || status === STATUS.SKIPPED)
+    ) {
       setRunTour(false);
       setStepIndex(0);
+      setShowCompletionFallback(false);
 
       // Mark onboarding as complete
       if (status === STATUS.FINISHED) {
@@ -95,16 +128,22 @@ export function PeopleOnboardingProvider({
             console.error("Error details:", err.message);
           });
       }
-    } else if (([ACTIONS.CLOSE] as string[]).includes(action)) {
+    } else if (type === EVENTS.STEP_AFTER && action === ACTIONS.CLOSE) {
       setRunTour(false);
       setStepIndex(0);
-    } else if (type === "step:after") {
-      setStepIndex(index + 1);
+      setShowCompletionFallback(false);
+    } else if (type === EVENTS.STEP_AFTER || type === EVENTS.TARGET_NOT_FOUND) {
+      if (needsTourCompletionFallback(data, peopleSteps.length)) {
+        setShowCompletionFallback(true);
+      }
+      setStepIndex(getNextTourStepIndex({ action, index, type }));
     }
   };
 
   const restartTour = () => {
     setStepIndex(0);
+    setShowCompletionFallback(false);
+    setReadyStepIndex(null);
     setRunTour(true);
   };
 
@@ -112,20 +151,26 @@ export function PeopleOnboardingProvider({
     <PeopleOnboardingContext.Provider value={{ runTour, restartTour }}>
       {children}
       <Joyride
-        steps={peopleSteps}
+        steps={
+          showCompletionFallback
+            ? [...peopleSteps, MISSING_TARGET_COMPLETION_STEP]
+            : peopleSteps
+        }
         run={runTour}
         stepIndex={stepIndex}
         continuous
-        showProgress
-        showSkipButton
         scrollToFirstStep
-        disableScrolling={false}
-        callback={handleJoyrideCallback}
+        onEvent={handleJoyrideCallback}
+        options={{
+          buttons: ["back", "close", "primary", "skip"],
+          showProgress: true,
+          blockTargetInteraction: true,
+          overlayClickAction: tooltipReady ? "close" : false,
+          primaryColor: "#4f46e5",
+          zIndex: 10000,
+        }}
         styles={{
-          options: {
-            primaryColor: "#4f46e5", // primary
-            zIndex: 10000,
-          },
+          tooltip: { visibility: tooltipReady ? "visible" : "hidden" },
         }}
       />
     </PeopleOnboardingContext.Provider>

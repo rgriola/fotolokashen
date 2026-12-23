@@ -1,4 +1,4 @@
-import { Step } from "react-joyride";
+import type { Step } from "react-joyride";
 
 // Complete Tour: All Map Controls (9 Steps)
 export const ONBOARDING_STEPS: Step[] = [
@@ -9,8 +9,8 @@ export const ONBOARDING_STEPS: Step[] = [
     title: "Google World Wide Search",
     placement: "right",
     offset: 10,
-    disableBeacon: true,
-    spotlightClicks: false,
+    skipBeacon: true,
+    blockTargetInteraction: true,
   },
   {
     target: '[data-tour="gps-toggle"]',

@@ -6,7 +6,7 @@
  */
 
 import { PrismaClient } from "@prisma/client";
-import ImageKit from "imagekit";
+import ImageKit from "@imagekit/nodejs";
 
 const prisma = new PrismaClient();
 
@@ -27,9 +27,8 @@ console.log("");
 async function main() {
   // Initialize ImageKit
   const imagekit = new ImageKit({
-    publicKey: process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY || "",
     privateKey: process.env.IMAGEKIT_PRIVATE_KEY || "",
-    urlEndpoint: process.env.IMAGEKIT_URL_ENDPOINT || "",
+    maxRetries: 0,
   });
 
   console.log("📊 Step 1: Identifying orphaned locations...\n");
@@ -136,7 +135,7 @@ async function main() {
     for (const photo of location.photos) {
       try {
         console.log(`   🗑️  Deleting photo ${photo.id} from ImageKit...`);
-        await imagekit.deleteFile(photo.imagekitFileId);
+        await imagekit.files.delete(photo.imagekitFileId);
         console.log(`   ✅ Deleted photo ${photo.id} from ImageKit`);
         deletedPhotos++;
       } catch (error: any) {

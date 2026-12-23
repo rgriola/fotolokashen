@@ -1,6 +1,6 @@
 # fotolokashen
 
-**Last Updated**: 2026-05-03 13:42 EDT
+**Last Updated**: 2026-12-23 00:33 EST
 **Production**: [fotolokashen.com](https://fotolokashen.com) ✅ Live  
 **Status**: Active Development - v2.0.0
 
@@ -62,7 +62,8 @@ You will find photos of the location, exact GPS and Address, Descriptions of the
 
 ## 📋 Prerequisites
 
-- Node.js 18+ and npm
+- Node.js 22.18+ (22.x) or Node.js 24.x and npm. Vercel uses Node.js 24;
+  current ESLint dependencies no longer support Node.js 20.
 - PostgreSQL database (we use Neon Cloud)
 - Google Maps API Key
 - ImageKit account (for photo uploads)

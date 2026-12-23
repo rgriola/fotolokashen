@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import ImageKit from "imagekit";
+import ImageKit from "@imagekit/nodejs";
 import { auditPhotoReferences } from "./photo-media-audit-core.mjs";
 
 function requireImageKitConfiguration(target) {
@@ -78,15 +78,13 @@ function requireTargetConfiguration() {
 }
 
 async function main() {
-  const { target, databaseUrl, imageKitEndpoint } =
-    requireTargetConfiguration();
+  const { target, databaseUrl } = requireTargetConfiguration();
   const prisma = new PrismaClient({
     datasources: { db: { url: databaseUrl } },
   });
   const imageKit = new ImageKit({
-    publicKey: process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY,
     privateKey: process.env.IMAGEKIT_PRIVATE_KEY,
-    urlEndpoint: imageKitEndpoint,
+    maxRetries: 0,
   });
   let nextImageKitRequestAt = 0;
   const imageKitRequestIntervalMs = 250;
@@ -102,17 +100,14 @@ async function main() {
       if (delay > 0) await wait(delay);
 
       try {
-        return await imageKit.getFileDetails(fileId);
+        return await imageKit.files.get(fileId);
       } catch (error) {
         const statusCode =
           typeof error === "object" &&
           error !== null &&
-          "$ResponseMetadata" in error &&
-          typeof error.$ResponseMetadata === "object" &&
-          error.$ResponseMetadata !== null &&
-          "statusCode" in error.$ResponseMetadata &&
-          Number.isInteger(error.$ResponseMetadata.statusCode)
-            ? error.$ResponseMetadata.statusCode
+          "status" in error &&
+          Number.isInteger(error.status)
+            ? error.status
             : null;
 
         if (statusCode === 404) return null;

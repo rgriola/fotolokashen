@@ -1,7 +1,7 @@
 # Security Implementation Guide
 
 **Date**: December 25, 2024  
-**Last Updated**: December 23, 2026, 00:17 EST
+**Last Updated**: December 23, 2026, 00:58 EST
 
 **Features Implemented**: Rate Limiting & Security Headers
 
@@ -11,13 +11,26 @@
 
 - The lockfile uses patched `semver` releases within each dependency's existing
   major-version range to address GHSA-rfgr-cjwv-66j6.
-- `package.json` overrides only ImageKit's `uuid` dependency to `11.1.1` to address
-  GHSA-w5hq-g745-h8pq. ImageKit 6.0.0 still requests the unpatched v8 line.
-  Version 11.1.1 retains CommonJS support and the `v4()` API used by this SDK.
-  Remove the scoped override when ImageKit supports a patched UUID dependency
-  directly.
-- The storage tests exercise real ImageKit upload-authentication generation and
-  signed photo URLs to check compatibility with this override.
+- The maintained `@imagekit/nodejs` SDK replaces deprecated `imagekit`. The
+  legacy SDK's vulnerable `uuid` dependency (GHSA-w5hq-g745-h8pq) and temporary
+  override are no longer needed. Unused legacy browser SDKs were also removed;
+  uploads still use the existing server-side validation and scanning pipeline.
+- Storage tests exercise real SDK request serialization, HTTP error handling,
+  upload authentication, and expiring signed photo URLs. SDK retries are disabled
+  to preserve existing upload and cleanup retry behavior.
+- Storage API operations emit `storage.imagekit.operations` and
+  `storage.imagekit.duration_ms`, tagged only with bounded operation and outcome.
+- Joyride 3 replaces the tour dependencies that brought in deprecated
+  `deep-diff` and Popper v1. ESLint 10 replaces unsupported ESLint 9 without
+  weakening the existing lint rules. Its current dependency tree requires
+  Node.js 22.18+ locally; Vercel uses Node.js 24.
+  Tour controls wait for Joyride's matching tooltip-ready event before accepting
+  navigation, and missing final targets still require explicit completion.
+- `vercel.json` removes only the unsupported `npm_config_cache_dir` variable
+  (including its uppercase spelling) before install and build commands. This
+  [Vercel build-environment issue](https://community.vercel.com/t/npm-warn-unknown-env-config-cache-dir-caused-by-vercel-build-environment/51678)
+  is unrelated to npm's supported cache setting; other warnings remain visible.
+  Installs use `npm ci` for reproducibility.
 
 ---
 

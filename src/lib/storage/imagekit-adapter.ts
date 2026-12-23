@@ -2,11 +2,12 @@
  * ImageKit Storage Adapter
  *
  * Concrete implementation of `StorageAdapter` (see ./types) backed by ImageKit.
- * This is the ONLY file in the codebase that should import the `imagekit` SDK
+ * This is the ONLY production file that should import the `@imagekit/nodejs` SDK
  * or know about ImageKit-specific transform syntax. Everything else should
  * import from `@/lib/storage` (see ./index.ts).
  */
 
+import type ImageKit from "@imagekit/nodejs";
 import type {
   PhotoVariant,
   PhotoSizes,
@@ -81,10 +82,7 @@ const PHOTO_TRANSFORMS: Record<PhotoVariant, string> = {
   og: "w-1200,h-630,c-at_max,fo-auto,q-80", // Open Graph / social share
 };
 
-const SIGNED_PHOTO_TRANSFORMS: Record<
-  PhotoVariant,
-  Record<string, string | number>
-> = {
+const SIGNED_PHOTO_TRANSFORMS: Record<PhotoVariant, ImageKit.Transformation> = {
   thumbnail: {
     width: 200,
     height: 200,
@@ -152,11 +150,13 @@ export function getSignedPhotoVariantUrl(
   expireSeconds = PHOTO_URL_TTL_SECONDS,
 ): string {
   validateSignedPhotoRequest(filePath, expireSeconds);
-  return getImageKitInstance().url({
-    path: filePath.startsWith("/") ? filePath : `/${filePath}`,
+  return getImageKitInstance().helper.buildSrc({
+    urlEndpoint: IMAGEKIT_URL_ENDPOINT,
+    src: filePath.startsWith("/") ? filePath : `/${filePath}`,
     transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
+    transformationPosition: "path",
     signed: true,
-    expireSeconds,
+    expiresIn: expireSeconds,
   });
 }
 
@@ -170,11 +170,13 @@ export function getSignedPhotoVariants(
 
   const imagekit = getImageKitInstance();
   const signVariant = (variant: PhotoVariant) =>
-    imagekit.url({
-      path: filePath.startsWith("/") ? filePath : `/${filePath}`,
+    imagekit.helper.buildSrc({
+      urlEndpoint: IMAGEKIT_URL_ENDPOINT,
+      src: filePath.startsWith("/") ? filePath : `/${filePath}`,
       transformation: [SIGNED_PHOTO_TRANSFORMS[variant]],
+      transformationPosition: "path",
       signed: true,
-      expireSeconds,
+      expiresIn: expireSeconds,
     });
 
   return {
@@ -254,10 +256,11 @@ export function getSignedOriginalUrl(
   if (!filePath.startsWith("/")) {
     throw new Error("Invalid file path or signed URL lifetime");
   }
-  return getImageKitInstance().url({
-    path: filePath,
+  return getImageKitInstance().helper.buildSrc({
+    urlEndpoint: IMAGEKIT_URL_ENDPOINT,
+    src: filePath,
     signed: true,
-    expireSeconds,
+    expiresIn: expireSeconds,
   });
 }
 
@@ -321,14 +324,35 @@ export function getOptimizedAvatarUrl(
  */
 function getImageKitInstance() {
   // Dynamic import to ensure this only runs on server
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const ImageKit = require("imagekit");
+  const { default: ImageKit } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("@imagekit/nodejs") as typeof import("@imagekit/nodejs");
 
   return new ImageKit({
-    publicKey: process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY || "",
     privateKey: process.env.IMAGEKIT_PRIVATE_KEY || "",
-    urlEndpoint: IMAGEKIT_URL_ENDPOINT,
+    maxRetries: 0,
   });
+}
+
+async function trackStorageOperation<T>(
+  operation:
+    "upload" | "delete" | "delete-folder" | "get" | "purge" | "purge-status",
+  run: () => PromiseLike<T>,
+): Promise<T> {
+  const { metric } = await import("@vercel/functions");
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    const result = await run();
+    outcome = "success";
+    return result;
+  } finally {
+    metric("storage.imagekit.operations", 1, { operation, outcome });
+    metric("storage.imagekit.duration_ms", performance.now() - startedAt, {
+      operation,
+      outcome,
+    });
+  }
 }
 
 /**
@@ -349,13 +373,19 @@ export async function uploadToImageKit({
   try {
     const imagekit = getImageKitInstance();
 
-    const result = await imagekit.upload({
-      file,
-      fileName,
-      folder,
-      tags,
-      useUniqueFileName: true,
-    });
+    const result = await trackStorageOperation("upload", () =>
+      imagekit.files.upload({
+        file: typeof file === "string" ? file : file.toString("base64"),
+        fileName,
+        folder,
+        tags,
+        useUniqueFileName: true,
+      }),
+    );
+
+    if (!result.url || !result.fileId || !result.filePath) {
+      throw new Error("Storage returned an incomplete upload response");
+    }
 
     return {
       success: true,
@@ -384,7 +414,7 @@ export async function deleteFromImageKit(
 ): Promise<StorageDeleteResult> {
   try {
     const imagekit = getImageKitInstance();
-    await imagekit.deleteFile(fileId);
+    await trackStorageOperation("delete", () => imagekit.files.delete(fileId));
     return { success: true };
   } catch (error: unknown) {
     if (isStorageNotFound(error)) return { success: true };
@@ -405,7 +435,9 @@ export async function deleteImageKitFolder(
 ): Promise<StorageDeleteResult> {
   try {
     const imagekit = getImageKitInstance();
-    await imagekit.deleteFolder(folderPath);
+    await trackStorageOperation("delete-folder", () =>
+      imagekit.folders.delete({ folderPath }),
+    );
     return { success: true };
   } catch (error: unknown) {
     if (isStorageNotFound(error)) return { success: true };
@@ -419,14 +451,7 @@ export async function deleteImageKitFolder(
 
 function isStorageNotFound(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
-  if (!("$ResponseMetadata" in error)) return false;
-  const metadata = error.$ResponseMetadata;
-  return (
-    typeof metadata === "object" &&
-    metadata !== null &&
-    "statusCode" in metadata &&
-    metadata.statusCode === 404
-  );
+  return "status" in error && error.status === 404;
 }
 
 /** Read the canonical path and size from storage rather than from a client. */
@@ -434,7 +459,9 @@ export async function getStorageFileDetails(
   fileId: string,
 ): Promise<StorageFileDetails | null> {
   try {
-    const result: unknown = await getImageKitInstance().getFileDetails(fileId);
+    const result: unknown = await trackStorageOperation("get", () =>
+      getImageKitInstance().files.get(fileId),
+    );
     if (
       typeof result !== "object" ||
       result === null ||
@@ -464,7 +491,9 @@ export async function getStorageFileDetails(
 }
 
 export async function requestStoragePurge(url: string): Promise<string> {
-  const result = await getImageKitInstance().purgeCache(url);
+  const result = await trackStorageOperation("purge", () =>
+    getImageKitInstance().cache.invalidation.create({ url }),
+  );
   if (typeof result.requestId !== "string" || !result.requestId) {
     throw new Error("Storage purge response is missing a request ID");
   }
@@ -474,7 +503,9 @@ export async function requestStoragePurge(url: string): Promise<string> {
 export async function getStoragePurgeStatus(
   requestId: string,
 ): Promise<"pending" | "completed"> {
-  const result = await getImageKitInstance().getPurgeCacheStatus(requestId);
+  const result = await trackStorageOperation("purge-status", () =>
+    getImageKitInstance().cache.invalidation.get(requestId),
+  );
   if (result.status === "Completed") return "completed";
   if (result.status === "Pending") return "pending";
   throw new Error("Storage purge returned an unexpected status");
