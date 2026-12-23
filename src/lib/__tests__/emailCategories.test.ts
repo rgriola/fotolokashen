@@ -242,6 +242,48 @@ describe("sendEmail — deliverability headers", () => {
   });
 });
 
+describe("sendEmail — plain-text fallback", () => {
+  it("omits style and script content and preserves nested link text and URLs", async () => {
+    await sendEmail(
+      "user@example.com",
+      "Subject",
+      `<style>hidden-css { color: red }</style >
+       <script>hidden-script()</script >
+       <p>Readable &amp; clear</p>
+       <p><a href='https://example.test/path?x=1&amp;y=2'>Open <strong>details</strong></a></p>`,
+      { category: "transactional" },
+    );
+
+    const [{ text }] = resendSend.mock.calls[0];
+    expect(text).toContain("Readable & clear");
+    expect(text).toContain("Open details (https://example.test/path?x=1&y=2)");
+    expect(text).not.toContain("hidden-css");
+    expect(text).not.toContain("hidden-script");
+  });
+
+  it("decodes entities once without turning escaped text into markup", async () => {
+    await sendEmail(
+      "user@example.com",
+      "Subject",
+      "<p>Example: &amp;lt;style&amp;gt;</p>",
+      { category: "transactional" },
+    );
+
+    const [{ text }] = resendSend.mock.calls[0];
+    expect(text).toBe("Example: &lt;style&gt;");
+  });
+
+  it("keeps explicitly supplied plain text unchanged", async () => {
+    await sendEmail("user@example.com", "Subject", "<p>HTML</p>", {
+      category: "transactional",
+      text: "Custom plain text",
+    });
+
+    const [{ text }] = resendSend.mock.calls[0];
+    expect(text).toBe("Custom plain text");
+  });
+});
+
 describe("customer email links", () => {
   const recipient = "user@example.com";
   it.each([
