@@ -1,7 +1,7 @@
 # Security Implementation Guide
 
 **Date**: December 25, 2024  
-**Last Updated**: December 23, 2026, 00:58 EST
+**Last Updated**: December 23, 2026, 09:43 EST
 
 **Features Implemented**: Rate Limiting & Security Headers
 
@@ -9,6 +9,12 @@
 
 ## Dependency Security
 
+- Prisma 6.19.3 pins affected `@prisma/config` dependencies. Scoped overrides
+  use `effect` 3.22.1 (GHSA-7589-6fvf-x4pw) and `deepmerge-ts` 8.0.0
+  (GHSA-ggr8-5vv4-36mx). The latter is a major-version override outside
+  Prisma's tested dependency set and changes Map merging; validate Prisma
+  configuration loading and builds before deployment. Remove the overrides
+  when upgrading to a Prisma release that directly uses patched dependencies.
 - The lockfile uses patched `semver` releases within each dependency's existing
   major-version range to address GHSA-rfgr-cjwv-66j6.
 - The maintained `@imagekit/nodejs` SDK replaces deprecated `imagekit`. The
