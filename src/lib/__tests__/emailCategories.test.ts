@@ -242,6 +242,61 @@ describe("sendEmail — deliverability headers", () => {
   });
 });
 
+describe("sendEmail — preview text", () => {
+  it("inserts escaped preview text after the opening body tag without changing the HTML", async () => {
+    const opening = 'İ<!DOCTYPE html><HTML><BODY class="example">';
+    const content = "<p>Hello</p></BODY></HTML>";
+    await sendEmail("user@example.com", "Subject", opening + content, {
+      category: "transactional",
+      text: "Plain text",
+      previewText: `$& <"'>`,
+    });
+
+    const [{ html }] = resendSend.mock.calls[0];
+    expect(html?.startsWith(`${opening}<div style="display:none`)).toBe(true);
+    expect(html).toContain("$&amp; &lt;&quot;&#39;&gt;</div>");
+    expect(html?.endsWith(content)).toBe(true);
+  });
+
+  it("does not interpret replacement patterns in preview text", async () => {
+    await sendEmail("user@example.com", "Subject", "<body>Content</body>", {
+      category: "transactional",
+      text: "Plain text",
+      previewText: "$&",
+    });
+
+    expect(resendSend.mock.calls[0][0].html).toContain(
+      "$&amp;</div>Content</body>",
+    );
+  });
+
+  it.each([
+    ["absent", "<p>Hello</p>"],
+    ["incomplete and repeated", "<body=".repeat(10_000)],
+  ])("prepends the preview when a body tag is %s", async (_description, html) => {
+    await sendEmail("user@example.com", "Subject", html, {
+      category: "transactional",
+      text: "Plain text",
+      previewText: "Preview",
+    });
+
+    const [{ html: sentHtml }] = resendSend.mock.calls[0];
+    expect(sentHtml?.startsWith('<div style="display:none')).toBe(true);
+    expect(sentHtml?.endsWith(`Preview</div>${html}`)).toBe(true);
+  });
+
+  it("leaves HTML unchanged when preview text is blank", async () => {
+    const html = "<html><body>Content</body></html>";
+    await sendEmail("user@example.com", "Subject", html, {
+      category: "transactional",
+      text: "Plain text",
+      previewText: "  ",
+    });
+
+    expect(resendSend.mock.calls[0][0].html).toBe(html);
+  });
+});
+
 describe("sendEmail — plain-text fallback", () => {
   it("omits style and script content and preserves nested link text and URLs", async () => {
     await sendEmail(
