@@ -153,8 +153,12 @@ function injectPreviewText(html: string, previewText?: string): string {
 
   const hiddenPreview = `<div style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;max-height:0;max-width:0;overflow:hidden;mso-hide:all;">${escapedPreview}</div>`;
 
-  if (/<body[^>]*>/i.test(html)) {
-    return html.replace(/<body([^>]*)>/i, `<body$1>${hiddenPreview}`);
+  const bodyStart = /<body/i.exec(html);
+  const bodyEnd = bodyStart
+    ? html.indexOf(">", bodyStart.index + bodyStart[0].length)
+    : -1;
+  if (bodyEnd !== -1) {
+    return `${html.slice(0, bodyEnd + 1)}${hiddenPreview}${html.slice(bodyEnd + 1)}`;
   }
 
   return `${hiddenPreview}${html}`;
