@@ -13,6 +13,24 @@ import {
   PHOTO_URL_TTL_SECONDS,
 } from "@/lib/storage";
 
+describe("ImageKit SDK dependency compatibility", () => {
+  it("generates upload authentication with the patched UUID dependency", () => {
+    const imagekit = new ImageKit({
+      publicKey: "public_test_key",
+      privateKey: "private_test_key",
+      urlEndpoint: "https://example.com",
+    });
+
+    const auth = imagekit.getAuthenticationParameters();
+
+    expect(auth.token).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(auth.expire).toBeGreaterThan(Date.now() / 1000);
+    expect(auth.signature).toMatch(/^[0-9a-f]{40}$/);
+  });
+});
+
 describe("getPhotoVariants", () => {
   const filePath = "/development/users/123/photos/abc.jpg";
 

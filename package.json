@@ -84,7 +84,10 @@
   "overrides": {
     "@radix-ui/react-slot": "$@radix-ui/react-slot",
     "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "imagekit": {
+      "uuid": "11.1.1"
+    }
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

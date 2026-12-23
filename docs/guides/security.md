@@ -1,7 +1,23 @@
 # Security Implementation Guide
 
 **Date**: December 25, 2024  
+**Last Updated**: December 23, 2026, 00:17 EST
+
 **Features Implemented**: Rate Limiting & Security Headers
+
+---
+
+## Dependency Security
+
+- The lockfile uses patched `semver` releases within each dependency's existing
+  major-version range to address GHSA-rfgr-cjwv-66j6.
+- `package.json` overrides only ImageKit's `uuid` dependency to `11.1.1` to address
+  GHSA-w5hq-g745-h8pq. ImageKit 6.0.0 still requests the unpatched v8 line.
+  Version 11.1.1 retains CommonJS support and the `v4()` API used by this SDK.
+  Remove the scoped override when ImageKit supports a patched UUID dependency
+  directly.
+- The storage tests exercise real ImageKit upload-authentication generation and
+  signed photo URLs to check compatibility with this override.
 
 ---
 
