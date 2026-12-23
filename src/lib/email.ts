@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import {
   EMAIL_SUBJECTS,
   verificationEmailTemplate,
@@ -90,22 +91,50 @@ async function logEmailEvent(
   }
 }
 
-/** Strip HTML tags and decode common entities to produce a plain-text fallback. */
+/** Convert an HTML email to plain text, not to sanitized HTML. */
 function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n\n")
-    .replace(/<\/?(div|tr|li|h[1-6])[^>]*>/gi, "\n")
-    .replace(/<a[^>]+href="([^"]+)"[^>]*>([^<]*)<\/a>/gi, "$2 ($1)")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+  const output: string[] = [];
+  const pending: (DefaultTreeAdapterTypes.Node | string)[] = [parse(html)];
+
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (typeof node === "string") {
+      output.push(node);
+      continue;
+    }
+    if ("value" in node) {
+      output.push(node.value);
+      continue;
+    }
+    if ("tagName" in node) {
+      const { tagName } = node;
+      if (tagName === "style" || tagName === "script") continue;
+      if (tagName === "br") {
+        output.push("\n");
+        continue;
+      }
+      if (tagName === "p") {
+        pending.push("\n\n");
+      } else if (/^(div|tr|li|h[1-6])$/.test(tagName)) {
+        output.push("\n");
+        pending.push("\n");
+      } else if (tagName === "a") {
+        const href = node.attrs.find(
+          (attribute) => attribute.name === "href",
+        )?.value;
+        if (href) pending.push(` (${href})`);
+      }
+    }
+    if ("childNodes" in node) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) {
+        pending.push(node.childNodes[i]);
+      }
+    }
+  }
+
+  return output
+    .join("")
+    .replace(/\u00a0/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
