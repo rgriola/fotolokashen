@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@googlemaps/markerclusterer": "^2.6.2",
-    "@hookform/resolvers": "^5.2.2",
+    "@hookform/resolvers": "^7.0.24",
     "@imagekit/nodejs": "^7.15.0",
     "@monaco-editor/react": "^4.7.0",
     "@prisma/client": "^6.19.1",
