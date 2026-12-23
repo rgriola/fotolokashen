@@ -368,7 +368,9 @@ export function withAuth<C extends RouteContext = RouteContext>(
       return await handler(request, authResult.user, context);
     } catch (error) {
       console.error(
-        `[withAuth] Unhandled error on ${request.method} ${request.nextUrl.pathname}:`,
+        "[withAuth] Unhandled error on %s %s:",
+        request.method,
+        request.nextUrl.pathname,
         error,
       );
       return apiError("Internal server error", 500);
@@ -402,7 +404,9 @@ export function withOptionalAuth(
       return await handler(request, user, context);
     } catch (error) {
       console.error(
-        `[withOptionalAuth] Unhandled error on ${request.method} ${request.nextUrl.pathname}:`,
+        "[withOptionalAuth] Unhandled error on %s %s:",
+        request.method,
+        request.nextUrl.pathname,
         error,
       );
       return apiError("Internal server error", 500);
@@ -444,7 +448,9 @@ export function withAdmin(
       return await handler(request, authResult.user, context);
     } catch (error) {
       console.error(
-        `[withAdmin] Unhandled error on ${request.method} ${request.nextUrl.pathname}:`,
+        "[withAdmin] Unhandled error on %s %s:",
+        request.method,
+        request.nextUrl.pathname,
         error,
       );
       return apiError("Internal server error", 500);

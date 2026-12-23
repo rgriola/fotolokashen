@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { format } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { POST as acceptTerms } from "@/app/api/onboarding/accept-terms/route";
 import {
@@ -7,6 +8,7 @@ import {
   requireAuth,
   withAuth,
   withAdmin,
+  withOptionalAuth,
 } from "./api-middleware";
 
 const mocks = vi.hoisted(() => ({
@@ -170,5 +172,48 @@ describe("API legal acceptance enforcement", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: "FORBIDDEN" });
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("API wrapper error logging", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.verifyToken.mockReturnValue({ userId: 42 });
+    mocks.session.mockResolvedValue({
+      userId: 42,
+      isActive: true,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    mocks.user.mockResolvedValue({ ...user, isAdmin: true });
+  });
+
+  it.each([
+    ["withAuth", withAuth],
+    ["withOptionalAuth", withOptionalAuth],
+    ["withAdmin", withAdmin],
+  ])("%s logs request paths as data and retains the error", async (_name, wrap) => {
+    const error = new Error("handler failed");
+    const handler = vi.fn(async () => {
+      throw error;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const response = await wrap(handler)(request("/api/%s/%d"), {
+        params: Promise.resolve({}),
+      });
+
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({
+        error: "Internal server error",
+        code: "ERROR_500",
+      });
+      expect(log).toHaveBeenCalledOnce();
+      const rendered = format(...log.mock.calls[0]);
+      expect(rendered).toContain("GET /api/%s/%d:");
+      expect(rendered).toContain("handler failed");
+    } finally {
+      log.mockRestore();
+    }
   });
 });
