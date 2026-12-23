@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  createPhotoDownloadUrl,
   inspectPhotoGps,
   PhotoGpsDiagnosticError,
   type PhotoGpsDiagnostic as DiagnosticResult,
@@ -36,7 +37,7 @@ export function PhotoGpsDiagnostic() {
     if (downloadUrlRef.current) {
       URL.revokeObjectURL(downloadUrlRef.current);
     }
-    const url = file ? URL.createObjectURL(file) : null;
+    const url = file ? createPhotoDownloadUrl(file) : null;
     downloadUrlRef.current = url;
     setDownloadUrl(url);
     setFailureStage(null);
