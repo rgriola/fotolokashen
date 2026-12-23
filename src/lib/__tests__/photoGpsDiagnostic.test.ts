@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import {
+  createPhotoDownloadUrl,
   inspectPhotoGps,
   PhotoGpsDiagnosticError,
 } from "../photo-gps-diagnostic";
 
 describe("photo GPS diagnostic", () => {
+  it("serves selected file bytes as a generic download, not active content", async () => {
+    const contents =
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const file = new File([contents], "photo.svg", { type: "image/svg+xml" });
+    const url = createPhotoDownloadUrl(file);
+
+    try {
+      const response = await fetch(url);
+      expect(response.headers.get("content-type")).toBe(
+        "application/octet-stream",
+      );
+      expect(await response.text()).toBe(contents);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+
   it("reports GPS tags without exposing their values", async () => {
     const image = await sharp({
       create: { width: 8, height: 8, channels: 3, background: "blue" },

@@ -14,6 +14,13 @@ export class PhotoGpsDiagnosticError extends Error {
   }
 }
 
+export function createPhotoDownloadUrl(file: File): string {
+  // Do not let a selected HTML or SVG file become an active same-origin page.
+  return URL.createObjectURL(
+    new Blob([file], { type: "application/octet-stream" }),
+  );
+}
+
 export async function inspectPhotoGps(file: File): Promise<PhotoGpsDiagnostic> {
   const exifr = await import("exifr").catch(() => {
     throw new PhotoGpsDiagnosticError("Load reader");
