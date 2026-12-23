@@ -21,6 +21,7 @@ interface UseMapMarkersReturn {
   selectedMarker: MarkerData | null;
   setSelectedMarker: React.Dispatch<React.SetStateAction<MarkerData | null>>;
   locationsData: ReturnType<typeof useLocations>["data"];
+  initialMarkersPending: boolean;
   createTemporaryMarkerFromClick: (
     position: { lat: number; lng: number },
     map: google.maps.Map | null,
@@ -38,15 +39,31 @@ export function useMapMarkers({
 }: UseMapMarkersOptions): UseMapMarkersReturn {
   const [markers, setMarkers] = useState<MarkerData[]>([]);
   const [selectedMarker, setSelectedMarker] = useState<MarkerData | null>(null);
+  const [initialMarkersApplied, setInitialMarkersApplied] = useState(false);
 
   // Load saved locations
-  const { data: locationsData } = useLocations();
+  const {
+    data: locationsData,
+    isPending: locationsPending,
+    error: locationsError,
+  } = useLocations();
 
   // Load public locations when enabled
-  const { data: publicLocationsData } = usePublicLocations({
+  const {
+    data: publicLocationsData,
+    isPending: publicLocationsPending,
+    error: publicLocationsError,
+  } = usePublicLocations({
     bounds: mapBounds || undefined,
     enabled: showPublicLocations,
   });
+
+  useEffect(() => {
+    if (locationsError) console.error("Failed to load saved map locations:", locationsError);
+    if (showPublicLocations && publicLocationsError) {
+      console.error("Failed to load public map locations:", publicLocationsError);
+    }
+  }, [locationsError, publicLocationsError, showPublicLocations]);
 
   // Helper function to expand bounds for loading locations outside viewport
   const expandBounds = useCallback(
@@ -116,9 +133,14 @@ export function useMapMarkers({
         );
       });
     }
+    if (!locationsPending && (!showPublicLocations || !publicLocationsPending)) {
+      setInitialMarkersApplied(true);
+    }
   }, [
     locationsData,
     publicLocationsData,
+    locationsPending,
+    publicLocationsPending,
     showPublicLocations,
     targetPublicLocationId,
   ]);
@@ -263,6 +285,7 @@ export function useMapMarkers({
     selectedMarker,
     setSelectedMarker,
     locationsData,
+    initialMarkersPending: !initialMarkersApplied,
     createTemporaryMarkerFromClick,
     createTemporaryMarkerFromSearch,
     removeTemporaryMarkers,

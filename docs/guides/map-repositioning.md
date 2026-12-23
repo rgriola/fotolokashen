@@ -1,8 +1,25 @@
 # Map Repositioning Implementation
 
 **Date**: 2026-01-06  
+**Last Updated**: 2026-12-23 00:07 EST
+
 **Feature**: Auto-reposition map when save/edit panel opens  
 **Status**: ✅ **IMPLEMENTED**
+
+---
+
+## Marker Hover Previews
+
+Hover previews do not pan the map. Their placement uses the marker's projected
+position within the map viewport and the preview's rendered dimensions:
+
+- Prefer above the marker; flip below when there is not enough space above.
+- Clamp both axes to keep an 8px inset from the map's edges.
+- Constrain preview width and height on small viewports, scrolling the content
+  when necessary.
+
+The map overlay recalculates placement as the map moves or the viewport resizes.
+Existing hover dismissal, keyboard focus, and preview links remain unchanged.
 
 ---
 

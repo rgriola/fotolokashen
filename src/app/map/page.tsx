@@ -65,18 +65,28 @@ import { useMapMarkers } from "./useMapMarkers";
 import { useGpsHandlers } from "./useGpsHandlers";
 import { useMapNavigation } from "./useMapNavigation";
 import { MapInfoWindowContent } from "./MapInfoWindowContent";
-import { createMarkerHover } from "./markerHover";
+import { createMarkerHover, getMarkerPreviewOffset } from "./markerHover";
 import { publicLocationMarker } from "./map-marker-utils";
 import { sharedLocationMapPin } from "@/lib/shared-location-map";
-
-function previewOffset(width: number, height: number) {
-  return { x: -width / 2, y: -height - 54 };
-}
+import { useGoogleMaps } from "@/lib/GoogleMapsProvider";
+import { getInitialMapView, getUrlMapPosition } from "./initial-map-view";
 
 function MapPageInner() {
   const { user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { loadError } = useGoogleMaps();
+  const urlPosition = useMemo(() => getUrlMapPosition(searchParams), [searchParams]);
+  const [initialGps, setInitialGps] = useState<{
+    ready: boolean;
+    position: { lat: number; lng: number } | null;
+  }>({ ready: false, position: null });
+  const handleInitialGpsResolved = useCallback(
+    (position: { lat: number; lng: number } | null) => {
+      setInitialGps({ ready: true, position });
+    },
+    [],
+  );
   const sharedPin = useMemo(
     () => sharedLocationMapPin(searchParams),
     [searchParams],
@@ -114,6 +124,7 @@ function MapPageInner() {
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const handledProfileLocationId = useRef<number | null>(null);
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
+  const previewOverlay = useRef<google.maps.OverlayView | null>(null);
   const hover = useMemo(() => createMarkerHover(setHoveredMarkerId), []);
   useEffect(() => hover.cancelDismissal, [hover]);
 
@@ -143,17 +154,30 @@ function MapPageInner() {
     removeTemporaryMarkers,
     handleInfoWindowClose: hookInfoWindowClose,
     expandBounds,
+    initialMarkersPending,
   } = useMapMarkers({
     showPublicLocations,
     mapBounds,
     targetPublicLocationId,
   });
 
-  const { map, handleMapLoad, panToWithOffset } = useMapNavigation({
+  const [markersTimedOut, setMarkersTimedOut] = useState(false);
+  useEffect(() => {
+    if (!initialGps.ready || initialGps.position || urlPosition || !initialMarkersPending) return;
+    const timer = setTimeout(() => {
+      console.warn("Initial map locations took too long to load; using the default view.");
+      setMarkersTimedOut(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [initialGps, urlPosition, initialMarkersPending]);
+
+  const { map, hasInitialFit, handleMapLoad, panToWithOffset } = useMapNavigation({
     markers,
     showPublicLocations,
     expandBounds,
     setMapBounds,
+    hasInitialGpsPosition: initialGps.position !== null,
+    initialMarkersPending: initialMarkersPending && !markersTimedOut,
     onLocationFromUrl: (markerData) => {
       setLocationToEdit(markerData);
       setShowDetailsSheet(true);
@@ -173,10 +197,15 @@ function MapPageInner() {
     handleWelcomeBannerDismiss,
     handleUserLocationClick,
     handleHomeLocationClick,
-  } = useGpsHandlers(map);
+  } = useGpsHandlers(map, urlPosition !== null, handleInitialGpsResolved);
 
   // Map center for GoogleMap initial render
-  const [center, setCenter] = useState({ lat: 40.7128, lng: -74.006 });
+  const [center, setCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const initialView = useMemo(
+    () => getInitialMapView(searchParams, initialGps.position),
+    [searchParams, initialGps.position],
+  );
+  const showMapLoading = !initialGps.ready || (!hasInitialFit && !loadError);
 
   // --- Map Click Handler ---
   const handleMapClick = useCallback(
@@ -254,6 +283,7 @@ function MapPageInner() {
       setSelectedPublicLocation(loc);
       setPublicLocationPhotos([]);
       setShowPublicDetailsSheet(true);
+      panToWithOffset(marker.position, 18);
 
       try {
         const res = await fetch(`/api/locations/${loc.id}/photos?limit=100`, {
@@ -267,7 +297,6 @@ function MapPageInner() {
         // Fall back to single primary photo already on the marker
       }
 
-      panToWithOffset(marker.position, 18);
     },
     [selectedMarker, panToWithOffset],
   );
@@ -446,9 +475,10 @@ function MapPageInner() {
     <div className="fixed inset-0 top-16 flex flex-col">
       {/* Map Container */}
       <div className="flex-1 relative">
-        <GoogleMap
-          center={center}
-          zoom={12}
+        <div className="absolute inset-0" style={{ visibility: showMapLoading ? "hidden" : "visible" }}>
+        {initialGps.ready && <GoogleMap
+          center={center ?? initialView.center}
+          zoom={initialView.zoom}
           onMapLoad={handleMapLoad}
           onClick={handleMapClick}
           className="w-full h-full"
@@ -506,14 +536,25 @@ function MapPageInner() {
             <OverlayViewF
               position={hoveredMarker.position}
               mapPaneName={OVERLAY_MOUSE_TARGET}
-              getPixelPositionOffset={previewOffset}
+              onLoad={(overlay) => { previewOverlay.current = overlay; }}
+              onUnmount={() => { previewOverlay.current = null; }}
+              getPixelPositionOffset={(width, height) => {
+                const anchor = previewOverlay.current?.getProjection()
+                  ?.fromLatLngToContainerPixel(new google.maps.LatLng(hoveredMarker.position));
+                if (!map || !anchor) return { x: -width / 2, y: -height - 54 };
+                const viewport = map.getDiv();
+                return getMarkerPreviewOffset(width, height, anchor, {
+                  width: viewport.clientWidth,
+                  height: viewport.clientHeight,
+                });
+              }}
               zIndex={1}
             >
               <div
                 ref={(element) => {
                   if (element) google.maps.OverlayView.preventMapHitsFrom(element);
                 }}
-                className="w-56 rounded-lg border border-border bg-card shadow-lg"
+                className="w-56 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
                 onMouseEnter={hover.enterPreview}
                 onMouseLeave={hover.leavePreview}
                 onFocusCapture={hover.focusPreview}
@@ -559,8 +600,15 @@ function MapPageInner() {
               />
             </InfoWindow>
           )}
-        </GoogleMap>
+        </GoogleMap>}
+        </div>
+        {showMapLoading && (
+          <div role="status" className="absolute inset-0 flex items-center justify-center bg-muted text-sm text-muted-foreground">
+            Loading map…
+          </div>
+        )}
 
+        {!showMapLoading && <>
         <GpsToggle
           enabled={gpsEnabled}
           location={userLocation}
@@ -584,6 +632,7 @@ function MapPageInner() {
             markers.filter((m) => !m.isTemporary && !m.isPublic).length
           }
         />
+        </>}
 
         {/* Locations Panel - Slide in from right, same width as save/edit panels */}
         {showLocationsPanel && (

@@ -1,7 +1,20 @@
 # Google Maps API Configuration for Vercel Preview Deployments
 
 **Status**: Configuration Guide  
-**Last Updated**: January 9, 2026
+**Last Updated**: December 22, 2026, 23:56 EST
+
+## Map Rendering and Content Security Policy
+
+The shared web map requests vector rendering to avoid raster tiles and their
+labels being magnified during large cluster-click zoom jumps. Integer zoom levels
+and the clusterer's bounds-fitting behavior are preserved. Google Maps may fall
+back to raster rendering on devices or browsers without vector support.
+
+Vector maps use Google's default POI labels rather than the raster-only inline
+`styles` option. The `connect-src` directive in `next.config.ts` must include
+`https://www.gstatic.com/maps/` so the vector map can fetch its style resources.
+After changing this directive, restart the development server if it does not
+restart automatically, and reload the page to receive the updated CSP header.
 
 ---
 

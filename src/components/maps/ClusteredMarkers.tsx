@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { MarkerClusterer } from "@googlemaps/markerclusterer";
+import { MarkerClusterer, SuperClusterAlgorithm } from "@googlemaps/markerclusterer";
 import { getClusterColor, DEFAULT_MARKER_COLOR } from "@/lib/map-icon-colors";
+
+export const CLUSTER_ALGORITHM_OPTIONS = { maxZoom: 10 };
 
 interface ClusteredMarkersProps {
   map: google.maps.Map | null;
@@ -143,6 +145,7 @@ export function ClusteredMarkers({
     clustererRef.current = new MarkerClusterer({
       map,
       markers: newMarkers,
+      algorithm: new SuperClusterAlgorithm(CLUSTER_ALGORITHM_OPTIONS),
       renderer: {
         render: ({ count, position }) => createClusterMarker(count, position),
       },

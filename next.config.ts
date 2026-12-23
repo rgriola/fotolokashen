@@ -61,7 +61,7 @@ const nextConfig: NextConfig = {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
       "font-src 'self' https://fonts.gstatic.com https://vercel.live data:",
       "img-src 'self' data: blob: https://ik.imagekit.io https://maps.googleapis.com https://maps.gstatic.com https://*.tile.openstreetmap.org https://vercel.live https://vercel.com",
-      "connect-src 'self' https://maps.googleapis.com https://upload.imagekit.io https://ik.imagekit.io https://cdn.jsdelivr.net https://va.vercel-scripts.com https://vitals.vercel-insights.com https://vercel.live https://vercel.com https://tweakcn.com",
+      "connect-src 'self' https://maps.googleapis.com https://www.gstatic.com/maps/ https://upload.imagekit.io https://ik.imagekit.io https://cdn.jsdelivr.net https://va.vercel-scripts.com https://vitals.vercel-insights.com https://vercel.live https://vercel.com https://tweakcn.com",
       "worker-src 'self' blob:",
       "frame-src 'self' https://vercel.live https://tweakcn.com https://challenges.cloudflare.com",
       "object-src 'none'",

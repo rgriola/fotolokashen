@@ -1,12 +1,18 @@
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useJsApiLoader, useLoadScript } from "@react-google-maps/api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GoogleMap as GoogleMapComponent,
+  useJsApiLoader,
+  useLoadScript,
+} from "@react-google-maps/api";
 import { GoogleMapsProvider, useGoogleMaps } from "@/lib/GoogleMapsProvider";
+import { GoogleMap } from "@/components/maps/GoogleMap";
 import { CreateLocationWithPhoto } from "@/components/locations/CreateLocationWithPhoto";
 import { PhotoUploadWithGPS } from "@/components/photos/PhotoUploadWithGPS";
 
 vi.mock("@react-google-maps/api", () => ({
+  GoogleMap: vi.fn(() => null),
   useJsApiLoader: vi.fn(),
   useLoadScript: vi.fn(() => ({ isLoaded: false, loadError: undefined })),
 }));
@@ -48,6 +54,8 @@ function renderPhotoWorkflows() {
 }
 
 describe("shared Maps loading", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(useJsApiLoader).mockReturnValue({
@@ -86,5 +94,36 @@ describe("shared Maps loading", () => {
     expect(() => renderToStaticMarkup(createElement(MissingProvider))).toThrow(
       "useGoogleMaps must be used within GoogleMapsProvider",
     );
+  });
+
+  it("renders the map loading state before the Google SDK exists", () => {
+    vi.stubGlobal("google", undefined);
+
+    const markup = renderToStaticMarkup(
+      createElement(GoogleMapsProvider, null, createElement(GoogleMap)),
+    );
+
+    expect(markup).toContain("Loading map");
+    expect(GoogleMapComponent).not.toHaveBeenCalled();
+  });
+
+  it("requests vector rendering without unsupported inline styles once the SDK loads", () => {
+    vi.stubGlobal("google", { maps: { RenderingType: { VECTOR: "VECTOR" } } });
+    vi.mocked(useJsApiLoader).mockReturnValue({
+      isLoaded: true,
+      loadError: undefined,
+    });
+
+    renderToStaticMarkup(
+      createElement(GoogleMapsProvider, null, createElement(GoogleMap)),
+    );
+
+    const options = vi.mocked(GoogleMapComponent).mock.calls[0][0].options;
+    expect(options).toMatchObject({
+      renderingType: "VECTOR",
+      isFractionalZoomEnabled: false,
+      clickableIcons: true,
+    });
+    expect(options).not.toHaveProperty("styles");
   });
 });

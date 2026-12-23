@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import type { MarkerData, MapBounds } from "./types";
+import { getInitialMapView, getUrlMapPosition } from "./initial-map-view";
 
 interface UseMapNavigationOptions {
   markers: MarkerData[];
   showPublicLocations: boolean;
   expandBounds: (bounds: google.maps.LatLngBounds) => MapBounds;
   setMapBounds: (bounds: MapBounds) => void;
+  hasInitialGpsPosition: boolean;
+  initialMarkersPending: boolean;
   onLocationFromUrl?: (markerData: MarkerData) => void;
 }
 
@@ -27,14 +30,19 @@ export function useMapNavigation({
   showPublicLocations,
   expandBounds,
   setMapBounds,
+  hasInitialGpsPosition,
+  initialMarkersPending,
   onLocationFromUrl,
 }: UseMapNavigationOptions): UseMapNavigationReturn {
   const searchParams = useSearchParams();
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [hasFittedMarkers, setHasFittedMarkers] = useState(false);
+  const fitStarted = useRef(false);
+  const fitCleanup = useRef<(() => void) | null>(null);
   const hasInitialFit =
     hasFittedMarkers ||
-    Boolean(searchParams.get("lat") && searchParams.get("lng"));
+    hasInitialGpsPosition ||
+    Boolean(getUrlMapPosition(searchParams));
 
   // Shared utility: pan to position with optional panel offset for desktop
   const panToWithOffset = useCallback(
@@ -76,54 +84,56 @@ export function useMapNavigation({
     return () => listener.remove();
   }, [showPublicLocations, map, hasInitialFit, expandBounds, setMapBounds]);
 
-  // Fit map bounds to show all markers on initial load
+  useEffect(() => () => {
+    fitCleanup.current?.();
+    fitCleanup.current = null;
+    fitStarted.current = false;
+  }, [map]);
+
   useEffect(() => {
-    const hasUrlCoords = searchParams.get("lat") && searchParams.get("lng");
-
-    if (map && markers.length > 0 && !hasInitialFit && !hasUrlCoords) {
-      const bounds = new google.maps.LatLngBounds();
-      let hasValidMarkers = false;
-
-      markers.forEach((marker) => {
-        if (!marker.isTemporary) {
-          bounds.extend(marker.position);
-          hasValidMarkers = true;
-        }
-      });
-
-      if (hasValidMarkers) {
-        map.fitBounds(bounds);
-
-        setTimeout(() => {
-          if (map.getZoom()! > 16) {
-            map.setZoom(16);
-          }
-          setHasFittedMarkers(true);
-        }, 100);
-      }
+    if (hasInitialFit && fitCleanup.current) {
+      fitCleanup.current();
+      fitCleanup.current = null;
     }
-  }, [
-    map,
-    markers,
-    hasInitialFit,
-    searchParams,
-    showPublicLocations,
-    expandBounds,
-  ]);
+  }, [hasInitialFit]);
+
+  // Fit only after the initial marker data has been applied.
+  useEffect(() => {
+    if (!map || hasInitialFit || initialMarkersPending || fitStarted.current) return;
+    const savedMarkers = markers.filter((marker) => !marker.isTemporary);
+    if (savedMarkers.length === 0) {
+      setHasFittedMarkers(true);
+      return;
+    }
+
+    fitStarted.current = true;
+    const bounds = new google.maps.LatLngBounds();
+    savedMarkers.forEach((marker) => bounds.extend(marker.position));
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      fitCleanup.current?.();
+      fitCleanup.current = null;
+      if ((map.getZoom() ?? 0) > 16) map.setZoom(16);
+      setHasFittedMarkers(true);
+    };
+    const listener = map.addListener("idle", finish);
+    const timer = setTimeout(finish, 1500);
+    fitCleanup.current = () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
+    map.fitBounds(bounds);
+  }, [map, markers, hasInitialFit, initialMarkersPending]);
 
   // Handle URL parameters (from My Locations page navigation)
   useEffect(() => {
-    const lat = searchParams.get("lat");
-    const lng = searchParams.get("lng");
-    const zoom = searchParams.get("zoom");
+    const position = getUrlMapPosition(searchParams);
+    const zoom = getInitialMapView(searchParams, null).zoom;
     const editLocationId = searchParams.get("edit");
 
-    if (lat && lng && map) {
-      const position = {
-        lat: parseFloat(lat),
-        lng: parseFloat(lng),
-      };
-
+    if (position && map) {
       if (editLocationId && onLocationFromUrl) {
         fetch(`/api/locations/${editLocationId}`)
           .then((res) => res.json())
@@ -170,19 +180,19 @@ export function useMapNavigation({
             } as unknown as MarkerData;
 
             onLocationFromUrl(markerData);
-            panToWithOffset(position, zoom ? parseInt(zoom) : 17);
+            panToWithOffset(position, zoom);
           })
           .catch((err) => {
             console.error("Failed to fetch location:", err);
             map.setOptions({
               center: position,
-              zoom: zoom ? parseInt(zoom) : 17,
+              zoom,
             });
           });
       } else {
         map.setOptions({
           center: position,
-          zoom: zoom ? parseInt(zoom) : 17,
+          zoom,
         });
       }
     }

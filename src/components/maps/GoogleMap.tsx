@@ -1,7 +1,7 @@
 "use client";
 
 import { GoogleMap as GoogleMapComponent } from "@react-google-maps/api";
-import { ReactNode, useCallback, useState } from "react";
+import { ReactNode, useCallback, useMemo, useState } from "react";
 import { useGoogleMaps } from "@/lib/GoogleMapsProvider";
 
 const containerStyle = {
@@ -67,28 +67,26 @@ export function GoogleMap({
     [onClick],
   );
 
-  const options: google.maps.MapOptions = {
-    disableDefaultUI: true, // Disable all default UI controls
-    zoomControl: false, // Disable default zoom controls (we'll use custom ones)
-    panControl: false, // Keep pan control disabled
-    mapTypeControl: false, // Disable default map type control (we'll use custom one)
-    scaleControl: true, // Keep scale bar
-    streetViewControl: false, // Disabled
-    rotateControl: false, // Disabled
-    fullscreenControl: false, // Disabled
+  const options = useMemo<google.maps.MapOptions>(
+    () => ({
+      // Keep constructor-only renderingType stable across React re-renders.
+      renderingType: isLoaded ? google.maps.RenderingType.VECTOR : undefined,
+      isFractionalZoomEnabled: false,
+      disableDefaultUI: true, // Disable all default UI controls
+      zoomControl: false, // Disable default zoom controls (we'll use custom ones)
+      panControl: false, // Keep pan control disabled
+      mapTypeControl: false, // Disable default map type control (we'll use custom one)
+      scaleControl: true, // Keep scale bar
+      streetViewControl: false, // Disabled
+      rotateControl: false, // Disabled
+      fullscreenControl: false, // Disabled
 
-    // Better user experience
-    clickableIcons: true,
-    gestureHandling: "greedy", // Better for mobile - allows pan/zoom without two fingers
-
-    styles: [
-      {
-        featureType: "poi",
-        elementType: "labels",
-        stylers: [{ visibility: "on" }],
-      },
-    ],
-  };
+      // Better user experience
+      clickableIcons: true,
+      gestureHandling: "greedy", // Better for mobile - allows pan/zoom without two fingers
+    }),
+    [isLoaded],
+  );
 
   if (loadError) {
     return (

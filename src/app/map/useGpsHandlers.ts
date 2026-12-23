@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useRouter } from "next/navigation";
 import { useGpsLocation } from "@/hooks/useGpsLocation";
@@ -9,6 +9,7 @@ import { LocationData } from "@/lib/maps-utils";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
 import type { MarkerData } from "./types";
+import { getInitialGpsPosition } from "./initial-map-view";
 
 interface UseGpsHandlersReturn {
   userLocation: { lat: number; lng: number } | null;
@@ -34,6 +35,8 @@ interface UseGpsHandlersReturn {
 
 export function useGpsHandlers(
   map: google.maps.Map | null,
+  hasUrlPosition: boolean,
+  onInitialGpsResolved: (position: { lat: number; lng: number } | null) => void,
 ): UseGpsHandlersReturn {
   const { user } = useAuth();
   const router = useRouter();
@@ -43,6 +46,7 @@ export function useGpsHandlers(
     lng: number;
   } | null>(null);
   const [gpsEnabled, setGpsEnabled] = useState(false);
+  const initialGpsDone = useRef(false);
   const [showGpsDialog, setShowGpsDialog] = useState(false);
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(() => {
     if (typeof window !== "undefined") {
@@ -51,6 +55,29 @@ export function useGpsHandlers(
     }
     return false;
   });
+
+  useEffect(() => {
+    if (initialGpsDone.current) return;
+    if (hasUrlPosition || user?.gpsPermission !== "granted") {
+      initialGpsDone.current = true;
+      onInitialGpsResolved(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    void getInitialGpsPosition(navigator, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      initialGpsDone.current = true;
+      const position = result.status === "available" ? result.position : null;
+      if (position) {
+        setUserLocation(position);
+        setGpsEnabled(true);
+      }
+      onInitialGpsResolved(position);
+    });
+
+    return () => controller.abort();
+  }, [hasUrlPosition, user?.gpsPermission, onInitialGpsResolved]);
 
   // Hide welcome banner if user is not eligible
   useEffect(() => {
