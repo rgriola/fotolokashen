@@ -184,6 +184,27 @@ export function PhotoUploadWithGPS({
     });
   }, [browserSupportsGeo]);
 
+  const handleReset = useCallback(() => {
+    if (preview) {
+      URL.revokeObjectURL(preview);
+    }
+    setFile(null);
+    setOriginalFilename("");
+    setPreview(null);
+    setPreviewError(false);
+    setIsConverting(false);
+    setShowMetadata(false);
+    setGpsData(null);
+    setGpsSource(null);
+    setManualLocation(null);
+    setIsManualLocationMode(false);
+    setAddressData(null);
+    setError(null);
+    // Keep userLocation - it is for map centering, not photo-specific.
+    setIsProcessing(false);
+    setIsRequestingLocation(false);
+  }, [preview]);
+
   const handleFileSelect = useCallback(
     async (selectedFile: File) => {
       // Validate file type
@@ -369,7 +390,7 @@ export function PhotoUploadWithGPS({
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
-    [browserSupportsGeo, requestDeviceLocation],
+    [browserSupportsGeo, handleReset, requestDeviceLocation],
   );
 
   const handleDrop = useCallback(
@@ -396,28 +417,6 @@ export function PhotoUploadWithGPS({
     },
     [handleFileSelect],
   );
-
-  const handleReset = () => {
-    // Revoke object URL to prevent memory leaks
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
-    setFile(null);
-    setOriginalFilename("");
-    setPreview(null);
-    setPreviewError(false);
-    setIsConverting(false);
-    setShowMetadata(false);
-    setGpsData(null);
-    setGpsSource(null);
-    setManualLocation(null);
-    setIsManualLocationMode(false);
-    setAddressData(null);
-    setError(null); // Clear any error messages
-    // Keep userLocation - it's for map centering, not photo-specific
-    setIsProcessing(false);
-    setIsRequestingLocation(false);
-  };
 
   const handlePlaceSelected = useCallback(
     async (place: LocationData) => {

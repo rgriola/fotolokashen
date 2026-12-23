@@ -30,6 +30,10 @@ vi.mock("@/lib/photo-upload-ownership", () => ({
   photoUploadsBelongToUser: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("@/lib/storage", () => ({ attachSignedPhotoUrls: vi.fn() }));
+vi.mock("@/lib/site-assessment-read", () => ({
+  siteAssessmentReadsEnabled: () => false,
+  siteAssessmentSelect: {},
+}));
 
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";

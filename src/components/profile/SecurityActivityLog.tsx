@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -35,11 +35,7 @@ export function SecurityActivityLog() {
   const [logs, setLogs] = useState<SecurityLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    fetchSecurityLogs();
-  }, []);
-
-  const fetchSecurityLogs = async () => {
+  const fetchSecurityLogs = useCallback(async () => {
     try {
       const response = await fetch("/api/auth/security-logs");
       const result = await response.json();
@@ -56,7 +52,11 @@ export function SecurityActivityLog() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchSecurityLogs();
+  }, [fetchSecurityLogs]);
 
   const getEventIcon = (eventType: string, success: boolean) => {
     if (!success) {

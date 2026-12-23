@@ -328,7 +328,7 @@ export default function AdminInboxPage() {
     } finally {
       setIsSendingAlert(false);
     }
-  }, [health?.windowHours]);
+  }, [health]);
 
   useEffect(() => {
     void fetchList();

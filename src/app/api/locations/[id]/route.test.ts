@@ -9,6 +9,20 @@ vi.mock("@/lib/api-middleware", () => ({
     new Response(JSON.stringify({ error: message, code }), { status }),
 }));
 
+vi.mock("@/lib/rate-limit", () => ({
+  enforceRateLimit: vi.fn().mockResolvedValue(null),
+  RateLimitPresets: {
+    PUBLIC_READ: {},
+    PHOTO_ASSOCIATION: {},
+    SOCIAL: {},
+  },
+}));
+
+vi.mock("@/lib/site-assessment-read", () => ({
+  siteAssessmentReadsEnabled: () => false,
+  siteAssessmentSelect: {},
+}));
+
 vi.mock("@/lib/prisma", () => ({
   default: {
     location: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
