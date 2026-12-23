@@ -1,4 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/env", () => ({
+  env: {
+    EMAIL_REPLY_TO: "reply@example.test",
+    SUPPORT_EMAIL: "support@example.test",
+  },
+}));
+
 import {
   normalizeEmail,
   isBlocked,
@@ -82,23 +90,11 @@ describe("classifyBounce", () => {
 
 describe("isProtectedAddress", () => {
   it("returns true for the configured reply-to address in mixed case", () => {
-    const replyTo = process.env.EMAIL_REPLY_TO;
-    if (!replyTo) {
-      throw new Error(
-        "EMAIL_REPLY_TO must be set for this test to be meaningful",
-      );
-    }
-    expect(isProtectedAddress(replyTo.toUpperCase())).toBe(true);
+    expect(isProtectedAddress("reply@example.test".toUpperCase())).toBe(true);
   });
 
   it("returns true for the configured support address in mixed case", () => {
-    const supportEmail = process.env.SUPPORT_EMAIL;
-    if (!supportEmail) {
-      throw new Error(
-        "SUPPORT_EMAIL must be set for this test to be meaningful",
-      );
-    }
-    expect(isProtectedAddress(supportEmail.toUpperCase())).toBe(true);
+    expect(isProtectedAddress("support@example.test".toUpperCase())).toBe(true);
   });
 
   it("returns false for an unrelated address", () => {
