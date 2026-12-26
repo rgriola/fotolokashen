@@ -4,6 +4,8 @@ description: Deploy to Vercel + Neon production environment
 
 # 🚀 Production Deployment Guide: Vercel + Neon + Resend
 
+**Last updated:** 2026-12-26 15:17 EST
+
 This guide will walk you through deploying your fotolokashen location discovery platform to production.
 
 ## 📋 Prerequisites Checklist
@@ -61,10 +63,11 @@ curl -X POST 'https://api.resend.com/emails' \
 **Environment Variables Needed:**
 
 ```bash
-EMAIL_SERVICE="resend"
 EMAIL_API_KEY="re_xxxxxxxxxxxxxxxxxxxxx"  # Your Resend API key
+EMAIL_MODE="production"
 EMAIL_FROM_ADDRESS="noreply@yourdomain.com"  # Must match verified domain
 EMAIL_FROM_NAME="fotolokashen"
+SUPPORT_EMAIL="support@yourdomain.com"
 ```
 
 ---
@@ -283,10 +286,11 @@ IMAGEKIT_PRIVATE_KEY=YOUR_IMAGEKIT_PRIVATE_KEY
 IMAGEKIT_URL_ENDPOINT=https://ik.imagekit.io/YOUR_ID
 
 # Email (from Resend - Step 1.3)
-EMAIL_SERVICE=resend
 EMAIL_API_KEY=re_xxxxxxxxxxxxxxxxxxxxx
+EMAIL_MODE=production
 EMAIL_FROM_ADDRESS=noreply@yourdomain.com
 EMAIL_FROM_NAME=fotolokashen
+SUPPORT_EMAIL=support@yourdomain.com
 
 # ClamAV Virus Scanning (REQUIRED for production)
 # Option 1: Self-hosted ClamAV (Docker sidecar or separate service)

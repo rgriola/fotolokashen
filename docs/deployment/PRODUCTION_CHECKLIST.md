@@ -1,6 +1,7 @@
 # 🚀 Production Readiness Checklist
 
 **Date:** January 1, 2026  
+**Last Updated:** December 26, 2026, 15:17 EST
 **Domain:** fotolokashen.com  
 **Current Host:** Render  
 **Target Host:** Vercel  
@@ -18,7 +19,6 @@
 - [x] `NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY` - CDN configured
 - [x] `IMAGEKIT_PRIVATE_KEY` - Server-side key
 - [x] `IMAGEKIT_URL_ENDPOINT` - CDN endpoint
-- [x] `EMAIL_SERVICE` - "resend"
 - [x] `EMAIL_API_KEY` - Resend API key present
 - [x] `EMAIL_FROM_ADDRESS` - rod@fotolokashen.com
 - [x] `EMAIL_FROM_NAME` - fotolokashen
@@ -39,31 +39,28 @@ EMAIL_MODE=production
 NEXT_PUBLIC_APP_URL=https://fotolokashen.com
 NODE_ENV=production
 
-# Database (Vercel Postgres auto-adds these when you connect)
-# POSTGRES_PRISMA_URL=<auto-added>
-# POSTGRES_URL_NON_POOLING=<auto-added>
-# Or use your Neon DB:
-DATABASE_URL=postgresql://neondb_owner:npg_NleqRP7KmjQ0@ep-cool-star-a4dyxqi4-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require
+# Database (Neon)
+DATABASE_URL=<configure-in-vercel>
 
 # Security (GENERATE NEW FOR PRODUCTION!)
-JWT_SECRET=<run: openssl rand -base64 48>
+JWT_SECRET=<configure-in-vercel>
 
 # Email (Resend)
-EMAIL_SERVICE=resend
-EMAIL_API_KEY=re_RdrdiRUi_CkQx4pPcrMVxvC71pvqng6u1
+EMAIL_API_KEY=<configure-in-vercel>
+SUPPORT_EMAIL=<configure-in-vercel>
 EMAIL_FROM_NAME=fotolokashen
 EMAIL_FROM_ADDRESS=admin@fotolokashen.com
 
 # Google Maps
-NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=AIzaSyCHQECnK2DXcNXIQR0ZfvIEPrAJWIH8JsM
+NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<configure-in-vercel>
 
 # ImageKit CDN
-NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY=public_O/9pxeXVXghCIZD8o8ySi04JvK4=
-IMAGEKIT_PRIVATE_KEY=private_z98e1q+JMejEDabjjvzijXlKH84=
-IMAGEKIT_URL_ENDPOINT=https://ik.imagekit.io/rgriola
+NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY=<configure-in-vercel>
+IMAGEKIT_PRIVATE_KEY=<configure-in-vercel>
+IMAGEKIT_URL_ENDPOINT=<configure-in-vercel>
 
 # Sentry Error Tracking
-NEXT_PUBLIC_SENTRY_DSN=https://1e6219bd27e095b18fc73fec018da187@o4510596205838336.ingest.us.sentry.io/4510596233101312
+NEXT_PUBLIC_SENTRY_DSN=<configure-in-vercel>
 ```
 
 ---
@@ -128,7 +125,7 @@ npm run build
 
 #### Current Status
 - **Service:** Resend
-- **API Key:** Present (re_RdrdiRUi_CkQx4pPcrMVxvC71pvqng6u1)
+- **API Key:** Configure in Vercel.
 - **From Address:** rod@fotolokashen.com
 - **Domain:** fotolokashen.com
 

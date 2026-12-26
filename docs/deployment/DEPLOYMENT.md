@@ -1,6 +1,6 @@
 # 🚀 Fotolokashen - Deployment Guide
 
-**Last Updated:** January 13, 2026  
+**Last Updated:** December 26, 2026, 15:17 EST
 **Project:** Fotolokashen  
 **Status:** Production Ready ✅
 
@@ -98,10 +98,10 @@ Add these to Vercel Dashboard → Project → Settings → Environment Variables
 JWT_SECRET=<generate with: openssl rand -base64 48>
 
 # Email (Resend)
-EMAIL_SERVICE=resend
 EMAIL_API_KEY=re_xxxxxxxxxxxxxxxxxxxxx
 EMAIL_FROM_ADDRESS=admin@fotolokashen.com
 EMAIL_MODE=production
+SUPPORT_EMAIL=support@yourdomain.com
 
 # Google Maps
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<from .env.local>

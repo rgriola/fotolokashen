@@ -18,10 +18,8 @@ const envSchema = z.object({
   // ============================================
   // Database
   // ============================================
-  // Support both standard DATABASE_URL and Vercel Postgres POSTGRES_PRISMA_URL
-  // We allow empty strings or undefined to pass initial validation, but the refine block below ensures at least one is valid
+  // Prisma reads DATABASE_URL directly.
   DATABASE_URL: z.string().url().or(z.literal("")).optional(),
-  POSTGRES_PRISMA_URL: z.string().url().or(z.literal("")).optional(),
 
   // ============================================
   // Authentication & Security
@@ -58,20 +56,12 @@ const envSchema = z.object({
     .describe("ImageKit CDN URL endpoint"),
 
   // ============================================
-  // Email Service (Resend/Mailtrap)
+  // Email Service (Resend)
   // ============================================
-  EMAIL_SERVICE: z
-    .enum(["mailtrap", "resend"])
-    .default("mailtrap")
-    .describe(
-      "Email service provider (mailtrap for dev, resend for production)",
-    ),
-
-  // Resend API (for production)
   EMAIL_API_KEY: z
     .string()
     .optional()
-    .describe("Resend API key (required when EMAIL_SERVICE=resend)"),
+    .describe("Resend API key (required when EMAIL_MODE=production)"),
 
   RESEND_WEBHOOK_SECRET: z
     .string()
@@ -92,27 +82,6 @@ const envSchema = z.object({
     .email("RESEND_INBOUND_FORWARD_FROM must be a valid email")
     .optional()
     .describe("Optional sender address used when forwarding inbound emails"),
-
-  // SMTP Configuration (for Mailtrap in development)
-  EMAIL_HOST: z
-    .string()
-    .optional()
-    .describe("SMTP host (required when EMAIL_SERVICE=mailtrap)"),
-
-  EMAIL_PORT: z
-    .string()
-    .optional()
-    .describe("SMTP port (required when EMAIL_SERVICE=mailtrap)"),
-
-  EMAIL_USER: z
-    .string()
-    .optional()
-    .describe("SMTP username (required when EMAIL_SERVICE=mailtrap)"),
-
-  EMAIL_PASS: z
-    .string()
-    .optional()
-    .describe("SMTP password (required when EMAIL_SERVICE=mailtrap)"),
 
   // Common Email Configuration
   EMAIL_MODE: z
@@ -162,18 +131,10 @@ const envSchema = z.object({
  */
 const runtimeEnvSchema = envSchema
   .extend({
-    // Optional: Slack Integration
-    SLACK_WEBHOOK_URL: z.string().url().optional(),
-    SLACK_BOT_TOKEN: z.string().optional(),
-    SLACK_SIGNING_SECRET: z.string().optional(),
-
     // Optional: Upstash Redis (for distributed rate limiting in production)
     // If both are present, the rate limiter uses Redis. Otherwise, falls back to in-memory.
     UPSTASH_REDIS_REST_URL: z.string().url().optional(),
     UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
-
-    // Optional: Analytics
-    GOOGLE_ANALYTICS_ID: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     // Prevent EMAIL_MODE=development in a real production deployment.
