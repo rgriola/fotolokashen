@@ -4,6 +4,8 @@
 **Production URL**: https://fotolokashen.com  
 **Status**: ✅ Live in Production | 📱 iOS App v1.6.0
 
+> Review note (2026-12-25 16:25 EST): This snapshot has not been reconciled with the current repository since 2026-05-08. Verify its status and priorities before treating them as current.
+
 ## Current Focus
 
 ### 🎯 Recent Completions (May 2026)

@@ -1,13 +1,12 @@
 # Documentation Index
 
-_Last updated: 2026-12-17 09:21 EST_
+_Last updated: 2026-12-25 16:25 EST_
 
 ## Root Docs (for quick access)
 
 - [README.md](../README.md)
-- [PROJECT_STATUS.md](../PROJECT_STATUS.md)
-- [TASKS.md](../TASKS.md)
-- [agent_auth_plan.md](../agent_auth_plan.md)
+- [PROJECT_STATUS.md](../PROJECT_STATUS.md) - Status snapshot last updated 2026-05-08; verify before relying on its current-focus section.
+- [TASKS.md](TASKS.md) - Checklist last updated 2026-05-03; verify before treating its priorities as active.
 
 ## Active Implementation Plans
 
@@ -18,7 +17,7 @@ _Last updated: 2026-12-17 09:21 EST_
 
 - Legacy review docs were moved from root into [archive/reviews/](archive/reviews/).
 - Strategy and marketing planning docs were moved into [planning/strategy/](planning/strategy/).
-- Root-doc and prompts handoff policy: [process/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md](process/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md).
+- Historical root-doc and prompts handoff policy: [archive/process-old/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md](archive/process-old/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md).
 
 ## Main Documentation Folders
 

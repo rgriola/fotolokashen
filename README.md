@@ -1,48 +1,24 @@
 # fotolokashen
 
-**Last Updated**: 2026-12-23 00:33 EST
+**Last Updated**: 2026-12-25 16:25 EST
 **Production**: [fotolokashen.com](https://fotolokashen.com) ✅ Live  
 **Status**: Active Development - v2.0.0
 
-This project is a knowledgebase for production management and scouting. We pair specific data pulled from real active productions married to specific useful information about those locations. This dataset can be easily parsed, shared and put into practical use over and over. Locations with Purpose.
+Fotolokashen helps media-production professionals discover, save, and share filming locations. Location records can include coordinates, addresses, photos, production notes, contacts, and parking details, with sharing controlled by privacy settings.
 
-USE CASES:
-
-- Micheal needs a space for an interview, it needs to attractive, accessable (for gear being brought in), quiet (zero to few people), inexpensive to free and for about 4 hours. Carrie had used a place for an interview, a resturant in DC. It was quiet between Lunch and dinner and the Owner was open to her crew using the space.
-- Bob usually works in the Boston area but is in Arizona. Bonnie from NY needs a live locatoin that says BOSTON but isn't in a busy downtown and had a place to Park a Truck for the Live Anchor Position.
-
-In these scenarios Had Bob and Carrie collected their location knowledge this can easily be shared with fotolokashen to colleauges in need. Searching and Details, including contact info is shared.
-
-You will find photos of the location, exact GPS and Address, Descriptions of the space, local contacts, info on parking. All in one location - Fotolokashen.
-
-- How did this project arise? Many years ago a photographer David Rust collected details about places he had been, and he had been about everywhere. Resturants, Hotels, Shops - shooting locations, productions, how to get in and out of specific spots.
-
-- Some years later a couple of Producers in Atlanta tried, and I think did, make an app to help our field teams, event planners collect their experiences in one place. However I know it was released but from there ...
-
-- In April of 2025 a Manager in DC sent an email to Field Production about the 50 State PJ Guide, this was built on MicroSoft Share Point. Essentially software designed "for document management, secure file storage, team collaboration, and building intranet portals. It enables users to create customizable sites to share information, automate workflows, and co-author documents in real-time, functioning as a centralized hub for organizational content. - Microsoft Support
-
-- The issue? No one uses it. It is not used for any of the above tasks in field production.
-- On a good day it takes 2 login's to get to sharepoint. Its great for people only working at desks.
-
-- So the Guide ? It was last updated 1 month prior to our Team email. When I tried to look through it I nearly deleted some of the pictures in a location.
-- issue > too many people are allowed to edit, but then updating becomes harder since fewer people can moderate content.
-- It was a good idea, with the wrong software and access to the people who needed to use it.
-
-- Fotolokashen can be used on the fly on your phone. It can place you on a map and show you the locations around you we have collected and what to exspect there. Go to a courthouse - here are the bathrooms and resturants in 2 blocks that have bathrooms. WE all need a bathroom at somepoint.
-
-- Future features: Assignments, Project Managment and Workspaces - Readable Useful Emails, Slack integration, Calendars. This will allow us better access and share team data, team planning, including budgeting, keeping hours and producing reports and sharing this across the company.
+The web app is the source of truth; the companion iOS app integrates selected workflows.
 
 ## 🚀 Technology Stack
 
 ### Core
 
-- **Framework**: Next.js 16.1.6 (App Router, React 19.2.1, TypeScript 5)
+- **Framework**: Next.js 16.5.0 (App Router, React 19.3.1, TypeScript 5)
 - **Database**: PostgreSQL (Neon Cloud)
-- **ORM**: Prisma 6.19.1
+- **ORM**: Prisma 6.19.x
 - **CDN**: ImageKit (photo storage)
 - **Deployment**: Vercel
 - **Authentication**: Custom JWT-based authentication
-- **Monitoring**: Vercel Speed Insights, Sentry
+- **Monitoring**: Vercel Speed Insights
 
 ### Frontend
 
@@ -227,8 +203,6 @@ fotolokashen/
 - Production date tracking for filming/shoots
 - Favorite marking and categorization
 - Indoor/outdoor classification
-- AI-powered description improvements
-- AI tag suggestions
 
 ### Photo System
 
@@ -295,13 +269,13 @@ npm run db:seed      # Seed database with templates
 
 ## 📚 Documentation
 
-- **[TASKS.md](./TASKS.md)** - Active priorities and execution checklist
+- **[docs/TASKS.md](./docs/TASKS.md)** - Task list snapshot (last content update: 2026-05-03; verify before treating as current)
 - **[docs/archive/reviews/SECURITY_REVIEW_2026-04-17.md](./docs/archive/reviews/SECURITY_REVIEW_2026-04-17.md)** - Archived full security audit
 - **[docs/archive/reviews/fotolokashen_comprehensive_review_2026-04-15.md](./docs/archive/reviews/fotolokashen_comprehensive_review_2026-04-15.md)** - Archived full architecture audit
-- **[PROJECT_STATUS.md](./PROJECT_STATUS.md)** - Current status, priorities, and recent updates
+- **[PROJECT_STATUS.md](./PROJECT_STATUS.md)** - Status snapshot (last updated: 2026-05-08; verify before treating as current)
 - **[docs/CODEBASE_REVIEW_PLAN.md](./docs/CODEBASE_REVIEW_PLAN.md)** - 6-phase codebase review plan (all phases complete)
 - **[docs/planning/strategy/](./docs/planning/strategy/)** - Strategy and marketing direction docs
-- **[docs/process/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md](./docs/process/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md)** - Root-doc policy and prompts-folder handoff workflow
+- **[Archived root-doc policy](./docs/archive/process-old/ROOT_DOC_POLICY_PROMPTS_HANDOFF.md)** - Historical root-doc and prompts-folder guidance
 - **[docs/](./docs/)** - Complete documentation archive
   - `api/` - API documentation (Follow System, Search System, Mobile API Schemas)
   - `features/` - Feature specifications
