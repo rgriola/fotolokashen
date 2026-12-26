@@ -1,6 +1,6 @@
 # fotolokashen
 
-**Last Updated**: 2026-12-25 16:25 EST
+**Last Updated**: 2026-12-26 15:17 EST
 **Production**: [fotolokashen.com](https://fotolokashen.com) ✅ Live  
 **Status**: Active Development - v2.0.0
 
@@ -101,11 +101,11 @@ IMAGEKIT_PRIVATE_KEY="your-private-key"
 IMAGEKIT_URL_ENDPOINT="https://ik.imagekit.io/your-id"
 
 # Email (Resend)
-EMAIL_SERVICE="resend"
 EMAIL_API_KEY="re_..."
 EMAIL_MODE="development"   # Set to "production" in Vercel for real emails
 EMAIL_FROM_NAME="Fotolokashen"
 EMAIL_FROM_ADDRESS="noreply@yourdomain.com"
+SUPPORT_EMAIL="support@yourdomain.com" # Required when EMAIL_MODE is production
 
 # App URL
 NEXT_PUBLIC_APP_URL="http://localhost:3000"

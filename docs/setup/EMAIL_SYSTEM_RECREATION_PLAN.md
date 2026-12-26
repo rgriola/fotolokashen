@@ -1,6 +1,6 @@
 # Email System Recreation Plan
 
-> Last Updated: 2026-05-03 23:17:30 EDT
+> Last Updated: 2026-12-26 16:01 EST
 > Goal: Recreate the current production-grade email system end-to-end after a fresh setup, migration, or disaster recovery event.
 
 ## Target State
@@ -13,8 +13,10 @@ This runbook recreates the current setup that is live in the app:
 4. Inbound email persistence in database (including attachments metadata).
 5. Inbound forward attempt tracking (`ok`, `failed`, `not_configured`).
 6. Admin inbox visibility and health metrics.
-7. Manual and cron-triggered Slack alerts for forwarding failures.
-8. Subdomain sender strategy (`mail.fotolokashen.com`) for deliverability.
+7. Subdomain sender strategy (`mail.fotolokashen.com`) for deliverability.
+
+Forwarding failures are visible in the admin inbox; no automatic forwarding
+failure notifications are configured.
 
 ## Source of Truth (Code Paths)
 
@@ -22,17 +24,13 @@ This runbook recreates the current setup that is live in the app:
 2. Verification flow: `src/app/api/auth/verify-email/route.ts`, `src/app/verify-email/page.tsx`
 3. Resend webhook: `src/app/api/webhooks/resend/route.ts`
 4. Admin inbox health: `src/app/api/admin/inbound-emails/health/route.ts`
-5. Manual alert endpoint: `src/app/api/admin/inbound-emails/health/alert/route.ts`
-6. Cron alert endpoint: `src/app/api/cron/inbound-email-forward-alert/route.ts`
-7. Shared alert logic: `src/lib/inbound-email-alerts.ts`
-8. Schedule config: `vercel.json`
+5. Detailed health snapshot: `src/app/api/admin/inbound-emails/health/alert/route.ts`
 
 ## Phase 0 - Prerequisites
 
 1. Access to Vercel project, Resend project, DNS provider for `fotolokashen.com`, and production database.
 2. Access to deploy branch (`main`) and ability to run production deploy.
-3. A Slack incoming webhook URL for alert delivery (optional at bootstrap, required for full completion).
-4. Confirm required sender domain exists and is verified in Resend:
+3. Confirm required sender domain exists and is verified in Resend:
    - Recommended sender: `noreply@mail.fotolokashen.com`
 
 ## Phase 1 - Database and App Baseline
@@ -72,12 +70,12 @@ Configure these in Production first, then Preview as needed for validation parit
 ### Required for Production Send Path
 
 ```bash
-EMAIL_SERVICE=resend
 EMAIL_MODE=production
 EMAIL_API_KEY=<resend_api_key>
 EMAIL_FROM_NAME=Fotolokashen
 EMAIL_FROM_ADDRESS=noreply@mail.fotolokashen.com
 EMAIL_REPLY_TO=support@fotolokashen.com
+SUPPORT_EMAIL=support@fotolokashen.com
 NEXT_PUBLIC_APP_URL=https://fotolokashen.com
 ```
 
@@ -89,30 +87,10 @@ RESEND_INBOUND_FORWARD_FROM=noreply@mail.fotolokashen.com
 RESEND_INBOUND_FORWARD_TO=<comma_separated_recipients>
 ```
 
-### Required for Cron Alert Auth
-
-```bash
-CRON_SECRET=<strong_random_token>
-```
-
-Notes:
-
-1. `INBOUND_ALERT_CRON_TOKEN` is supported as fallback, but `CRON_SECRET` is preferred.
-2. Cron and admin alert endpoint both accept bearer auth using this secret path.
-
-### Required for Slack Alert Delivery (Full Completion)
-
-```bash
-SLACK_WEBHOOK_URL=<slack_incoming_webhook_url>
-```
-
 ## Phase 4 - Deploy
 
 1. Deploy to production after env updates.
 2. Confirm build success in Vercel (build command comes from `vercel.json`: `npm run build:production`).
-3. Confirm cron route is present in deployment:
-   - Path: `/api/cron/inbound-email-forward-alert`
-   - Schedule: `0 12 * * *` (daily, UTC)
 
 ## Phase 5 - Functional Validation Checklist
 
@@ -146,30 +124,11 @@ SLACK_WEBHOOK_URL=<slack_incoming_webhook_url>
 1. Validate duplicate lifecycle webhooks do not append duplicate lifecycle lines for same message/event pair.
 2. Confirm webhook endpoint returns success for valid signed payloads.
 
-### F) Health + Alerts
+### F) Health Monitoring
 
 1. Open admin inbox page and confirm health card loads 24h metrics.
-2. Test manual alert endpoint from admin UI (or API).
-3. Test cron endpoint authorization:
-
-```bash
-curl -i "https://fotolokashen.com/api/cron/inbound-email-forward-alert"
-```
-
-Expected: `401` without token.
-
-4. Test authorized cron trigger:
-
-```bash
-curl -i -H "Authorization: Bearer $CRON_SECRET" \
-  "https://fotolokashen.com/api/cron/inbound-email-forward-alert?force=true"
-```
-
-Expected:
-
-1. `200` response.
-2. If `SLACK_WEBHOOK_URL` is set, alert message sent to Slack.
-3. If not set, response indicates `ALERT_CHANNEL_NOT_CONFIGURED`.
+2. Verify failed and not-configured forwarding statuses appear in the inbox.
+3. Confirm access to the health endpoints is restricted.
 
 ## Phase 6 - Deliverability Matrix
 
@@ -198,9 +157,7 @@ The recreation is complete when all are true:
 3. Inbound messages persist and appear in admin inbox.
 4. Forwarding status is captured with actionable errors.
 5. Health endpoint reports metrics correctly.
-6. Manual and cron alert paths execute successfully.
-7. Slack alert channel is configured and verified.
-8. Gmail and Outlook matrix entries are validated (corporate may remain deferred if explicitly documented).
+6. Gmail and Outlook matrix entries are validated (corporate may remain deferred if explicitly documented).
 
 ## Suggested Execution Order (Fast Path)
 
