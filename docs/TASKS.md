@@ -1,7 +1,8 @@
-# Fotolokashen — Active Tasks
+# Fotolokashen — Task List Snapshot
 
-> Tracked from [docs/archive/reviews/SECURITY_REVIEW_2026-04-17.md](./docs/archive/reviews/SECURITY_REVIEW_2026-04-17.md) and [docs/archive/reviews/fotolokashen_comprehensive_review_2026-04-15.md](./docs/archive/reviews/fotolokashen_comprehensive_review_2026-04-15.md).  
+> Tracked from [SECURITY_REVIEW_2026-04-17.md](archive/reviews/SECURITY_REVIEW_2026-04-17.md) and [fotolokashen_comprehensive_review_2026-04-15.md](archive/reviews/fotolokashen_comprehensive_review_2026-04-15.md).
 > Last updated: 2026-05-03 13:42 EDT  
+> Review note (2026-12-25 16:25 EST): This checklist has not been reconciled with the current repository since its last update. Verify the listed priorities and completion status before treating them as active.
 > Test status: ✅ `npm run test` passed (51/51 tests on 2026-05-03)
 
 ---
