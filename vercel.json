@@ -15,6 +15,12 @@
       "schedule": "0 12 * * *"
     }
   ],
+   "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  },
   "github": {
     "silent": false
   },
