@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { TransactionClient } from "@/lib/prisma";
 import { PHOTO_LIMITS } from "@/lib/constants/upload";
 
 export class LocationPhotoLimitError extends Error {
@@ -18,7 +18,7 @@ export class LocationDeletionPendingError extends Error {
 }
 
 export async function lockLocationForPhotoWrite(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   locationId: number,
 ) {
   const rows = await tx.$queryRaw<{ mediaDeletionPending: boolean }[]>`
@@ -30,7 +30,7 @@ export async function lockLocationForPhotoWrite(
 }
 
 export async function assertLocationPhotoCapacity(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   locationId: number,
   additionalPhotos: number,
 ): Promise<void> {

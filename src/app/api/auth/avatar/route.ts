@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
-import { uploadToImageKit, deleteFromImageKit } from "@/lib/storage";
+import {
+  uploadToImageKit,
+  deleteFromImageKit,
+  IMAGEKIT_URL_ENDPOINT,
+} from "@/lib/storage";
+import {
+  relativeProfileImage,
+  resolveProfileImage,
+} from "@/lib/storage/profile-images";
 import prisma from "@/lib/prisma";
 import { FOLDER_PATHS, FILE_SIZE_LIMITS } from "@/lib/constants/upload";
 import { scanFile } from "@/lib/virus-scan";
@@ -12,6 +21,8 @@ import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
  * Upload user avatar
  */
 export async function POST(request: NextRequest) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(request);
 
@@ -25,7 +36,6 @@ export async function POST(request: NextRequest) {
       identity: `user:${authResult.user.id}`,
     });
     if (limited) return limited;
-
     const contentType = request.headers.get("content-type");
     let avatarUrl: string;
     let fileId: string | undefined;
@@ -36,7 +46,7 @@ export async function POST(request: NextRequest) {
       avatarUrl = body.avatarUrl;
       fileId = body.fileId;
 
-      if (!avatarUrl) {
+      if (typeof avatarUrl !== "string" || !avatarUrl) {
         return apiError("No avatar URL provided", 400, "NO_URL");
       }
     }
@@ -90,11 +100,15 @@ export async function POST(request: NextRequest) {
         tags: ["avatar", `user-${authResult.user.id}`],
       });
 
-      if (!uploadResult.success || !uploadResult.url) {
+      if (
+        !uploadResult.success ||
+        !uploadResult.url ||
+        !uploadResult.filePath
+      ) {
         return apiError("Failed to upload image", 500, "UPLOAD_FAILED");
       }
 
-      avatarUrl = uploadResult.url;
+      avatarUrl = uploadResult.filePath;
       fileId = uploadResult.fileId;
     }
 
@@ -129,19 +143,27 @@ export async function POST(request: NextRequest) {
     await prisma.user.update({
       where: { id: authResult.user.id },
       data: {
-        avatar: avatarUrl,
+        avatar: relativeProfileImage(avatarUrl, IMAGEKIT_URL_ENDPOINT),
         avatarFileId: fileId,
       },
     });
 
+    outcome = "success";
     return apiResponse({
       success: true,
       message: "Avatar uploaded successfully",
-      avatarUrl: avatarUrl,
+      avatarUrl: resolveProfileImage(avatarUrl, IMAGEKIT_URL_ENDPOINT),
     });
-  } catch (error: any) {
+  } catch (error) {
+    outcome = "error";
     console.error("Avatar upload error:", error);
     return apiError("Failed to upload avatar", 500, "SERVER_ERROR");
+  } finally {
+    metric("profile.image_updates", 1, { type: "avatar", outcome });
+    metric("profile.image_update_duration_ms", performance.now() - startedAt, {
+      type: "avatar",
+      outcome,
+    });
   }
 }
 

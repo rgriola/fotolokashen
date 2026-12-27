@@ -1,6 +1,6 @@
 # fotolokashen
 
-**Last Updated**: 2026-12-26 15:17 EST
+**Last Updated**: 2026-12-26 19:27 EST
 **Production**: [fotolokashen.com](https://fotolokashen.com) ✅ Live  
 **Status**: Active Development - v2.0.0
 
@@ -120,6 +120,9 @@ UPSTASH_REDIS_REST_TOKEN="your-token"
 CLAMAV_HOST="localhost"
 CLAMAV_PORT="3310"
 ```
+
+For profile-image rollout and migration instructions, see
+[ImageKit environment setup](docs/setup/IMAGEKIT_ENV_SETUP.md).
 
 ### 4. Database Setup
 

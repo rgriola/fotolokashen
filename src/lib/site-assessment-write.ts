@@ -1,4 +1,5 @@
-import type { Location, Prisma } from "@prisma/client";
+import type { Location } from "@prisma/client";
+import type { TransactionClient } from "@/lib/prisma";
 import type { z } from "zod";
 import type { siteAssessmentInputSchema } from "@/lib/location-input";
 
@@ -11,7 +12,7 @@ type LegacyFields = Pick<
 >;
 
 export async function writeSiteAssessment(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   location: LegacyFields & { id: number },
   changes: AssessmentChanges,
 ) {

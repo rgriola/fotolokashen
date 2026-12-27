@@ -1,7 +1,6 @@
 /** Verifies durable deletion fencing, legacy exclusion and retry behavior. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type TransactionClient } from "@/lib/prisma";
 import { deleteFromImageKit } from "@/lib/storage";
 import {
   associateStagedPhotos,
@@ -36,7 +35,7 @@ const staged = {
   expiresAt: new Date("2026-12-01T12:00:00Z"),
   nextAttemptAt: new Date("2026-12-01T12:00:00Z"),
 };
-const tx = prisma as unknown as Prisma.TransactionClient;
+const tx = prisma as unknown as TransactionClient;
 const reference = { fileId: staged.fileId, filePath: staged.filePath };
 
 describe("staged photo lifecycle", () => {

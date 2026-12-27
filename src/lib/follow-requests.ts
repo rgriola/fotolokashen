@@ -1,5 +1,5 @@
 import { metric } from "@vercel/functions";
-import type { Prisma } from "@prisma/client";
+import type { TransactionClient } from "@/lib/prisma";
 import type { NextResponse } from "next/server";
 
 export function followApprovalEnabled() {
@@ -7,7 +7,7 @@ export function followApprovalEnabled() {
 }
 
 export async function lockFollowPair(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   requesterId: number,
   recipientId: number,
 ) {

@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import { requireAuth, apiResponse, apiError, authErrorResponse } from "@/lib/api-middleware";
 import {
   uploadToImageKit,
   getImageKitFolder,
   deleteFromImageKit,
+  IMAGEKIT_URL_ENDPOINT,
 } from "@/lib/storage";
+import {
+  relativeProfileImage,
+  resolveProfileImage,
+} from "@/lib/storage/profile-images";
 import prisma from "@/lib/prisma";
-import { FOLDER_PATHS, FILE_SIZE_LIMITS } from "@/lib/constants/upload";
+import { FILE_SIZE_LIMITS } from "@/lib/constants/upload";
 import { scanFile } from "@/lib/virus-scan";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
@@ -16,6 +22,8 @@ import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
  * Upload user banner image
  */
 export async function POST(request: NextRequest) {
+  const startedAt = performance.now();
+  let outcome = "rejected";
   try {
     const authResult = await requireAuth(request);
 
@@ -29,7 +37,6 @@ export async function POST(request: NextRequest) {
       identity: `user:${authResult.user.id}`,
     });
     if (limited) return limited;
-
     const contentType = request.headers.get("content-type");
     let bannerUrl: string;
     let fileId: string | undefined;
@@ -40,7 +47,7 @@ export async function POST(request: NextRequest) {
       bannerUrl = body.bannerUrl;
       fileId = body.fileId;
 
-      if (!bannerUrl) {
+      if (typeof bannerUrl !== "string" || !bannerUrl) {
         return apiError("No banner URL provided", 400, "NO_URL");
       }
     }
@@ -94,11 +101,15 @@ export async function POST(request: NextRequest) {
         tags: ["banner", `user-${authResult.user.id}`],
       });
 
-      if (!uploadResult.success || !uploadResult.url) {
+      if (
+        !uploadResult.success ||
+        !uploadResult.url ||
+        !uploadResult.filePath
+      ) {
         return apiError("Failed to upload image", 500, "UPLOAD_FAILED");
       }
 
-      bannerUrl = uploadResult.url;
+      bannerUrl = uploadResult.filePath;
       fileId = uploadResult.fileId;
     }
 
@@ -139,21 +150,29 @@ export async function POST(request: NextRequest) {
     await prisma.user.update({
       where: { id: authResult.user.id },
       data: {
-        bannerImage: bannerUrl,
+        bannerImage: relativeProfileImage(bannerUrl, IMAGEKIT_URL_ENDPOINT),
         bannerFileId: fileId,
       },
     });
 
     console.log("[Banner API] Banner saved successfully");
 
+    outcome = "success";
     return apiResponse({
       success: true,
       message: "Banner uploaded successfully",
-      bannerUrl: bannerUrl,
+      bannerUrl: resolveProfileImage(bannerUrl, IMAGEKIT_URL_ENDPOINT),
     });
-  } catch (error: any) {
+  } catch (error) {
+    outcome = "error";
     console.error("Banner upload error:", error);
     return apiError("Failed to upload banner", 500, "SERVER_ERROR");
+  } finally {
+    metric("profile.image_updates", 1, { type: "banner", outcome });
+    metric("profile.image_update_duration_ms", performance.now() - startedAt, {
+      type: "banner",
+      outcome,
+    });
   }
 }
 
