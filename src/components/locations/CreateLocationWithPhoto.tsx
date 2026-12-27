@@ -488,7 +488,7 @@ export function CreateLocationWithPhoto({
           <CardContent>
             <Button
               type="button"
-              variant="outline"
+              className="mb-2.5 bg-success text-success-foreground hover:bg-success/90"
               disabled={isSaving}
               onClick={() => setIsManualLocationMode(true)}
             >
