@@ -468,6 +468,27 @@ describe.skipIf(!databaseUrl)("account deletion (isolated PostgreSQL)", () => {
         bannerImage: getImageKitUrl(`/development/users/${user.id}/banner.jpg`),
       },
     });
+
+    it("includes relative profile image paths in cache cleanup", async () => {
+      const user = await createUser();
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          avatar: "/legacy/avatar.jpg?updatedAt=1",
+          bannerImage: `/development/users/${user.id}/banner.jpg`,
+        },
+      });
+      const id = await deletion.deleteAccountAndQueueMedia(user.id);
+      const job = await db.accountMediaCleanup.findUniqueOrThrow({
+        where: { id: id! },
+      });
+      expect(job.purgeUrls.sort()).toEqual(
+        [
+          getImageKitUrl(`/development/users/${user.id}/`) + "*",
+          getImageKitUrl("/legacy/avatar.jpg") + "*",
+        ].sort(),
+      );
+    });
     const id = await deletion.deleteAccountAndQueueMedia(user.id);
     const job = await db.accountMediaCleanup.findUniqueOrThrow({
       where: { id: id! },

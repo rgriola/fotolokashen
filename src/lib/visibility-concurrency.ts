@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { TransactionClient } from "@/lib/prisma";
 import {
   isLocationVisibilityPolicy,
   locationVisibilityPolicy,
@@ -69,7 +70,7 @@ export class VisibilityConflictError extends Error {
 
 // Keep the conditional write and returned version in the caller's transaction.
 export async function updateVersionedVisibility(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   id: number,
   userId: number,
   expectedVisibilityVersion: number,

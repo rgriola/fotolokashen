@@ -1,6 +1,5 @@
 /** Durable upload ledger and the shared PostgreSQL association/cleanup lock. */
-import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type TransactionClient } from "@/lib/prisma";
 import { deleteFromImageKit } from "@/lib/storage";
 import type { PhotoUploadReference } from "@/lib/photo-upload-ownership";
 import {
@@ -19,7 +18,7 @@ export class PhotoUploadUnavailableError extends Error {
 }
 
 export async function lockPhotoFile(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   fileId: string,
   filePath?: string,
 ) {
@@ -29,7 +28,7 @@ export async function lockPhotoFile(
   ]);
 }
 
-async function lockPhotoKeys(tx: Prisma.TransactionClient, keys: string[]) {
+async function lockPhotoKeys(tx: TransactionClient, keys: string[]) {
   // Transaction-scoped across serverless instances. Hash collisions only serialize
   // unrelated files; they cannot weaken exclusion.
   for (const key of [...new Set(keys)].sort()) {
@@ -38,7 +37,7 @@ async function lockPhotoKeys(tx: Prisma.TransactionClient, keys: string[]) {
 }
 
 export async function associateStagedPhotos(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   references: PhotoUploadReference[],
   userId: number,
 ) {
@@ -102,7 +101,7 @@ export async function completeStagedPhotoUpload(
 }
 
 export async function fencePhotoDeletion(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   file: { fileId: string; filePath: string; userId: number },
   excludingPhotoId?: number,
   excludingLocationId?: number,

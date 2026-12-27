@@ -7,6 +7,8 @@ import prisma from "./prisma";
 import { Prisma } from "@prisma/client";
 import { approvedFollowerLocationAccessEnabled, visibleLocationSaves } from "./location-visibility";
 import { locationReadAccess } from "./location-read-access";
+import { IMAGEKIT_URL_ENDPOINT } from "@/lib/storage";
+import { resolveProfileImage } from "@/lib/storage/profile-images";
 
 export interface SearchResult {
   id: number;
@@ -93,6 +95,7 @@ export async function searchByUsername(
 
     return users.map((user) => ({
       ...user,
+      avatar: resolveProfileImage(user.avatar, IMAGEKIT_URL_ENDPOINT),
       matchType: "username" as const,
       matchScore: user.score,
     }));
@@ -178,6 +181,7 @@ export async function searchByBio(
 
     return users.map((user) => ({
       ...user,
+      avatar: resolveProfileImage(user.avatar, IMAGEKIT_URL_ENDPOINT),
       matchType: "bio" as const,
       matchScore: user.score,
     }));

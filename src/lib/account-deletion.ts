@@ -8,6 +8,7 @@ import {
   getStoragePurgeStatus,
   requestStoragePurge,
 } from "@/lib/storage";
+import { resolveProfileImage } from "@/lib/storage/profile-images";
 
 const LEASE_MS = 5 * 60 * 1000;
 const RETRY_MS = 60 * 60 * 1000;
@@ -63,8 +64,8 @@ export async function deleteAccountAndQueueMedia(
       }
       for (const profileUrl of [user.avatar, user.bannerImage]) {
         if (!profileUrl) continue;
-        const url = new URL(profileUrl);
         const endpoint = new URL(getImageKitUrl("/"));
+        const url = new URL(resolveProfileImage(profileUrl, endpoint.href));
         if (
           url.origin !== endpoint.origin ||
           !url.pathname.startsWith(endpoint.pathname)
