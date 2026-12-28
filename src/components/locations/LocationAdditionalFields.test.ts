@@ -13,7 +13,7 @@ function Fixture() {
     defaultValues: locationAdditionalFieldDefaults(),
   });
   return createElement(LocationAdditionalFields, {
-    register: (name, options) => form.register(name, options),
+    register: (name) => form.register(name),
     errors: {},
   });
 }
@@ -24,7 +24,6 @@ describe("additional location fields", () => {
     for (const label of [
       "Contact Person",
       "Contact Phone",
-      "Permit Required",
       "Permit Cost",
       "Restrictions",
     ]) {
@@ -33,5 +32,7 @@ describe("additional location fields", () => {
     expect(markup).toContain('maxLength="2000"');
     expect(markup).not.toContain("Location Details");
     expect(markup).not.toContain("Environment");
+    expect(markup).not.toContain("Permit Required");
+    expect(markup).toContain('inputMode="decimal"');
   });
 });

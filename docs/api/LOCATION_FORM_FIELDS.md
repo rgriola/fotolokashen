@@ -1,6 +1,6 @@
 # JSON location create/edit fields
 
-**Last updated:** December 21, 2026, 2:32 PM EST
+**Last updated:** December 28, 2026, 1:08 PM EST
 
 `POST /api/locations` and `PATCH /api/locations/[id]` accept the same optional
 location metadata. PATCH uses the **Location ID**, not a UserSave ID.
@@ -30,6 +30,14 @@ are unchanged.
 | restrictions | Text, 2000 |
 | bestTimeOfDay | Text, 100 |
 | tags | Up to 20 strings, each 1–25 characters |
+
+Web and iOS create/edit forms do not expose `permitRequired`; existing values
+are preserved. Their permit cost field requires a number from 0.00 to 99999.99
+with at most two decimal places, defaults to 0.00, and has no currency symbol.
+Existing null costs default to 0.00 in the editor and are saved as zero when
+the permitted form is saved. Invalid legacy costs must be corrected before
+saving. If iOS cannot confirm access to permit fields, it does not change them.
+These are form rules: the API continues accepting its legacy nullable contract.
 
 Production Date is a calendar day, independent of the viewer's time zone.
 Clients should send `YYYY-MM-DD`. For compatibility, ISO datetimes are accepted;

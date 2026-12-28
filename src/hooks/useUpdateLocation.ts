@@ -9,7 +9,8 @@ import type { Location } from "@/types/location";
 import type { LocationVisibility, LocationVisibilityPolicy } from "@/lib/location-visibility";
 import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
-interface UpdateLocationFields extends LocationAdditionalFields {
+interface UpdateLocationFields extends Omit<LocationAdditionalFields, "permitCost"> {
+  permitCost?: number | null;
   id: number;
   name?: string;
   address?: string;

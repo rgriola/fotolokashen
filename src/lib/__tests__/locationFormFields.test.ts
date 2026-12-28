@@ -48,30 +48,24 @@ describe("location form fields", () => {
         locationNotesSchema("Production notes").safeParse(text).success,
       ).toBe(length === 2000);
       expect(
-        locationAdditionalFieldsSchema.safeParse({ details: text }).success,
+        locationAdditionalFieldsSchema.safeParse({ ...locationAdditionalFieldDefaults(), details: text }).success,
       ).toBe(length === 2000);
     }
   });
 
-  it("preserves a free permit and accepts clearing optional fields", () => {
-    const result = locationAdditionalFieldsSchema.parse({
-      ...locationAdditionalFieldDefaults(),
-      permitRequired: false,
-      permitCost: 0,
-      details: "",
-    });
-    expect(result.permitRequired).toBe(false);
-    expect(result.permitCost).toBe(0);
-    expect(result.details).toBe("");
-    expect(
-      locationAdditionalFieldsSchema.parse({ permitCost: null }).permitCost,
-    ).toBeNull();
-    expect(
-      locationAdditionalFieldsSchema.safeParse({ permitCost: -1 }).success,
-    ).toBe(false);
-    expect(parsePermitCost("")).toBeNull();
-    expect(parsePermitCost(null)).toBeNull();
-    expect(parsePermitCost("0")).toBe(0);
+  it("requires a decimal permit cost between zero and 99999.99", () => {
+    const defaults = locationAdditionalFieldDefaults();
+    expect(defaults.permitCost).toBe("0.00");
+    for (const permitCost of ["0", "0.00", "1.5", "12,34", "99999.99"]) {
+      expect(locationAdditionalFieldsSchema.safeParse({ ...defaults, permitCost }).success).toBe(true);
+    }
+    for (const permitCost of ["", "-1", "1.234", "100000", "1e2", "1.", "12x", "$1"]) {
+      expect(locationAdditionalFieldsSchema.safeParse({ ...defaults, permitCost }).success).toBe(false);
+    }
+    expect(locationAdditionalFieldsSchema.safeParse({ ...defaults, permitCost: null }).success).toBe(false);
+    expect(parsePermitCost("12,34")).toBe(12.34);
+    expect(parsePermitCost("99999.99")).toBe(99999.99);
+    expect(() => parsePermitCost("")).toThrow();
   });
 
   it.each([
@@ -82,11 +76,11 @@ describe("location form fields", () => {
     ["bestTimeOfDay", 100],
   ])("matches the server limit for %s", (field, max) => {
     expect(
-      locationAdditionalFieldsSchema.safeParse({ [field]: "x".repeat(max) })
+      locationAdditionalFieldsSchema.safeParse({ ...locationAdditionalFieldDefaults(), [field]: "x".repeat(max) })
         .success,
     ).toBe(true);
     expect(
-      locationAdditionalFieldsSchema.safeParse({ [field]: "x".repeat(max + 1) })
+      locationAdditionalFieldsSchema.safeParse({ ...locationAdditionalFieldDefaults(), [field]: "x".repeat(max + 1) })
         .success,
     ).toBe(false);
   });
@@ -103,14 +97,14 @@ describe("location form fields", () => {
       productionNotes: "n".repeat(2000),
       details: "d".repeat(2000),
       permitRequired: false,
-      permitCost: 0,
+      permitCost: "0.00",
     };
     const edit = { ...create, id: 1 };
     expect(createLocationFormSchema.parse(create)).toMatchObject(create);
     expect(editLocationFormSchema.parse(edit)).toMatchObject({
       name: "Studio",
       permitRequired: false,
-      permitCost: 0,
+      permitCost: "0.00",
     });
     for (const field of [
       "productionNotes",
@@ -195,7 +189,7 @@ describe("location form fields", () => {
       contactPerson: "Manager",
       indoorOutdoor: "both",
       permitRequired: false,
-      permitCost: 0,
+      permitCost: "0.00",
       personalRating: 0,
       details: "",
       siteAssessment: {
@@ -210,12 +204,13 @@ describe("location form fields", () => {
       ...defaults,
       productionDate: "",
       contactPerson: "",
-      permitCost: null,
+      permitCost: "",
     };
-    expect(editLocationFormSchema.parse(edited)).toMatchObject({
+    expect(editLocationFormSchema.safeParse(edited).success).toBe(false);
+    expect(editLocationFormSchema.parse({ ...edited, permitCost: "0.00" })).toMatchObject({
       productionDate: "",
       contactPerson: "",
-      permitCost: null,
+      permitCost: "0.00",
     });
     expect(editLocationFormDefaults(7, location, userSave)).toEqual(defaults);
     const withAssessment = {

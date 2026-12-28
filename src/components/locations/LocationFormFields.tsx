@@ -175,7 +175,7 @@ export function LocationFormFields({
 
       <TagInput tags={tags} onTagsChange={onTagsChange} />
       <LocationAdditionalFields
-        register={(name, options) => form.register(name, options)}
+        register={(name) => form.register(name)}
         errors={errors}
       />
 

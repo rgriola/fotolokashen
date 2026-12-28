@@ -28,6 +28,7 @@ import { deletePhotoRecord } from "@/lib/photo-delete-client";
 import {
   editLocationFormDefaults,
   editLocationFormSchemaFor,
+  parsePermitCost,
   siteAssessmentChanges,
   type EditLocationFormValues,
 } from "@/lib/location-form-fields";
@@ -111,7 +112,6 @@ export function EditLocationForm({
       "operatingHours",
       "contactPerson",
       "contactPhone",
-      "permitRequired",
       "permitCost",
       "restrictions",
     ],
@@ -183,8 +183,6 @@ export function EditLocationForm({
       changedFields.push("Operating hours updated");
     if (dirtyFields.contactPerson) changedFields.push("Contact person updated");
     if (dirtyFields.contactPhone) changedFields.push("Contact phone updated");
-    if (dirtyFields.permitRequired)
-      changedFields.push("Permit requirement updated");
     if (dirtyFields.permitCost) changedFields.push("Permit cost updated");
     if (dirtyFields.restrictions) changedFields.push("Restrictions updated");
     for (const [field, changed] of Object.entries(dirtyFields.siteAssessment ?? {})) {
@@ -402,8 +400,7 @@ export function EditLocationForm({
         ...(dirtyFields.operatingHours && { operatingHours: data.operatingHours }),
         contactPerson: data.contactPerson,
         contactPhone: data.contactPhone,
-        permitRequired: data.permitRequired,
-        permitCost: data.permitCost,
+        permitCost: parsePermitCost(data.permitCost),
         restrictions: data.restrictions,
         ...(dirtyFields.entryPoint && { entryPoint: data.entryPoint }),
         ...(dirtyFields.parking && { parking: data.parking }),
