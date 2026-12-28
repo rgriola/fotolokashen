@@ -82,6 +82,12 @@ function renderLocation(value: Location) {
 }
 
 describe("location assessment details", () => {
+  it("does not display the stored indoor/outdoor classification", () => {
+    const markup = renderLocation({ ...location, indoorOutdoor: "indoor" });
+    expect(markup).not.toContain("Environment");
+    expect(markup).not.toContain(">indoor<");
+  });
+
   it("displays authorized assessment and logistics fields from social responses", () => {
     const markup = renderLocation(location);
     for (const value of [

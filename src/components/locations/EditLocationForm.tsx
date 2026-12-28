@@ -19,7 +19,6 @@ import { ImageKitUploader } from "@/components/ui/ImageKitUploader";
 import { PhotoCarouselManager } from "@/components/ui/PhotoCarouselManager";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 import { UnsavedChangesBanner } from "@/components/locations/UnsavedChangesBanner";
-import { DEFAULT_INDOOR_OUTDOOR } from "@/lib/form-constants";
 import { Location, UserSave } from "@/types/location";
 import Image from "next/image";
 import { toast } from "sonner";
@@ -99,10 +98,6 @@ export function EditLocationForm({
   const watchedProductionNotes = useWatch({
     control: form.control,
     name: "productionNotes",
-  });
-  const watchedIndoorOutdoor = useWatch({
-    control: form.control,
-    name: "indoorOutdoor",
   });
   const watchedParking = useWatch({ control: form.control, name: "parking" });
   const watchedEntryPoint = useWatch({
@@ -184,9 +179,6 @@ export function EditLocationForm({
     if (dirtyFields.access) {
       changedFields.push("Access info updated");
     }
-    if (dirtyFields.indoorOutdoor) {
-      changedFields.push(`Setting: ${watchedIndoorOutdoor}`);
-    }
     if (dirtyFields.operatingHours)
       changedFields.push("Operating hours updated");
     if (dirtyFields.contactPerson) changedFields.push("Contact person updated");
@@ -246,7 +238,6 @@ export function EditLocationForm({
     watchedParking,
     watchedEntryPoint,
     watchedAccess,
-    watchedIndoorOutdoor,
     JSON.stringify(watchedAdditionalFields),
     JSON.stringify(watchedAssessment),
     JSON.stringify(tags),
@@ -385,8 +376,6 @@ export function EditLocationForm({
         }
       }
 
-      const finalIndoorOutdoor = data.indoorOutdoor || DEFAULT_INDOOR_OUTDOOR;
-
       // Combine existing photos with newly uploaded photos
       const hasExistingPrimary = photos.some(
         (photo) => photo.isPrimary && !photosToDelete.includes(photo.id),
@@ -408,7 +397,6 @@ export function EditLocationForm({
         id: data.id,
         name: data.name,
         type: data.type,
-        indoorOutdoor: finalIndoorOutdoor,
         productionDate: data.productionDate || null,
         productionNotes: data.productionNotes,
         ...(dirtyFields.operatingHours && { operatingHours: data.operatingHours }),

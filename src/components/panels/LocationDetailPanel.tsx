@@ -24,7 +24,6 @@ import {
   User,
   Clock,
   Navigation,
-  Building2,
   DollarSign,
   Phone,
   AlertCircle,
@@ -649,19 +648,6 @@ function LocationDetailPanelContent({
                     {tag}
                   </Badge>
                 ))}
-              </div>
-            </div>
-          )}
-
-          {/* Indoor/Outdoor */}
-          {location.indoorOutdoor && (
-            <div className="space-y-2">
-              <h3 className="font-semibold text-sm text-muted-foreground">
-                Environment
-              </h3>
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-muted-foreground" />
-                <span className="capitalize">{location.indoorOutdoor}</span>
               </div>
             </div>
           )}

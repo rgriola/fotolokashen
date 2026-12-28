@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LocationAdditionalFields } from "./LocationAdditionalFields";
+import { ProductionDatePicker } from "./ProductionDatePicker";
 import { TagInput } from "./TagInput";
 import { useAuth } from "@/lib/auth-context";
 import { getAvailableTypes, TYPE_COLOR_MAP } from "@/lib/map-icon-colors";
@@ -76,7 +77,7 @@ export function LocationFormFields({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="type">Type *</Label>
           <Select
@@ -116,12 +117,17 @@ export function LocationFormFields({
             </p>
           )}
         </div>
-        <div className="space-y-2">
+        <div className="pointer-events-auto space-y-2">
           <Label htmlFor="productionDate">Production Date</Label>
-          <Input
-            id="productionDate"
-            type="date"
-            {...form.register("productionDate")}
+          <ProductionDatePicker
+            value={values.productionDate || ""}
+            onChange={(value) =>
+              form.setValue("productionDate", value, {
+                shouldDirty: true,
+                shouldTouch: true,
+                shouldValidate: true,
+              })
+            }
           />
         </div>
       </div>
@@ -170,10 +176,6 @@ export function LocationFormFields({
       <TagInput tags={tags} onTagsChange={onTagsChange} />
       <LocationAdditionalFields
         register={(name, options) => form.register(name, options)}
-        environment={values.indoorOutdoor}
-        onEnvironmentChange={(value) =>
-          form.setValue("indoorOutdoor", value, { shouldDirty: true })
-        }
         errors={errors}
       />
 

@@ -406,14 +406,6 @@ export const LocationCard = memo(function LocationCard({
 
         {/* Quick Info Grid */}
         <div className="grid grid-cols-2 gap-2 text-xs text-black">
-          {location.indoorOutdoor && (
-            <div className="bg-muted/50 px-2 py-1.5 rounded flex items-center gap-1">
-              <MapPinned className="w-3 h-3 text-black" />
-              <span className="font-medium capitalize">
-                {location.indoorOutdoor}
-              </span>
-            </div>
-          )}
           {location.parking && (
             <div
               className="bg-muted/50 px-2 py-1.5 rounded truncate flex items-center gap-1"

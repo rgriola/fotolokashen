@@ -4,15 +4,7 @@ import type { UseFormRegisterReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { VALIDATION_CONFIG } from "@/lib/validation-config";
-import type { IndoorOutdoorType } from "@/lib/form-constants";
 import { parsePermitCost } from "@/lib/location-form-fields";
 import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
@@ -24,39 +16,15 @@ type Register = (
 
 interface Props {
   register: Register;
-  environment: IndoorOutdoorType | undefined;
-  onEnvironmentChange: (value: IndoorOutdoorType) => void;
   errors: Partial<Record<FieldName, { message?: string }>>;
 }
 
 export function LocationAdditionalFields({
   register,
-  environment,
-  onEnvironmentChange,
   errors,
 }: Props) {
   return (
     <div className="space-y-5">
-      <div className="space-y-2">
-        <Label htmlFor="indoorOutdoor">Environment</Label>
-        <Select
-          value={environment}
-          onValueChange={(value) => {
-            if (value === "indoor" || value === "outdoor" || value === "both") {
-              onEnvironmentChange(value);
-            }
-          }}
-        >
-          <SelectTrigger id="indoorOutdoor">
-            <SelectValue placeholder="Select environment" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="indoor">Indoor</SelectItem>
-            <SelectItem value="outdoor">Outdoor</SelectItem>
-            <SelectItem value="both">Both</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
       <div className="space-y-2">
         <Label htmlFor="contactPerson">Contact Person</Label>
         <Input

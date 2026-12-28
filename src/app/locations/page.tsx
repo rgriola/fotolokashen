@@ -82,9 +82,6 @@ function LocationsPageInner() {
 
   // Panel state for Edit
   const [isFavorite, setIsFavorite] = useState(false);
-  const [indoorOutdoor, setIndoorOutdoor] = useState<"indoor" | "outdoor">(
-    "outdoor",
-  );
   const [showPhotoUpload, setShowPhotoUpload] = useState(false);
 
   // Fetch locations (search is handled client-side)
@@ -203,9 +200,6 @@ function LocationsPageInner() {
         setTimeout(() => {
           setEditLocation(locationToEdit);
           setIsFavorite(locationToEdit.userSave?.isFavorite || false);
-          setIndoorOutdoor(
-            (locationToEdit.indoorOutdoor as "indoor" | "outdoor") || "outdoor",
-          );
           setShowPhotoUpload(false);
           setShowEditPanel(true);
         }, 0);
@@ -300,9 +294,6 @@ function LocationsPageInner() {
   const handleEdit = (location: Location) => {
     setEditLocation(location);
     setIsFavorite(location.userSave?.isFavorite || false);
-    setIndoorOutdoor(
-      (location.indoorOutdoor as "indoor" | "outdoor") || "outdoor",
-    );
     setShowPhotoUpload(false);
     setShowDetailModal(false);
     setSharedToken(null);
@@ -582,7 +573,6 @@ function LocationsPageInner() {
                 location={editLocation}
                 userSave={editLocation.userSave}
                 isFavorite={isFavorite}
-                indoorOutdoor={indoorOutdoor}
                 showPhotoUpload={showPhotoUpload}
                 onPhotoUploadToggle={() => setShowPhotoUpload(!showPhotoUpload)}
                 onSuccess={() => {
