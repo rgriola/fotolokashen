@@ -414,6 +414,60 @@ describe("PATCH /api/locations/[id] visibility validation", () => {
     expect(prisma.location.update).not.toHaveBeenCalled();
   });
 
+  it.each([[false, true], [true, false]])(
+    "rejects a non-admin changing permanent status from %s to %s",
+    async (original, requested) => {
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({ id: 1, isPermanent: original } as never);
+      vi.mocked(canEditLocation).mockReturnValue(true);
+      const response = await PATCH(makeRequest({ isPermanent: requested }), {
+        params: Promise.resolve({ id: "1" }),
+      });
+      expect(response.status).toBe(403);
+      expect(prisma.location.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves unchanged permanent status submitted by an owner", async () => {
+    vi.mocked(prisma.location.findUnique).mockResolvedValue({ id: 1, isPermanent: true } as never);
+    vi.mocked(canEditLocation).mockReturnValue(true);
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: unknown) => unknown) => fn(prisma)) as never);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
+    expect((await PATCH(makeRequest({ isPermanent: true, name: "Updated" }), {
+      params: Promise.resolve({ id: "1" }),
+    })).status).toBe(200);
+    expect(prisma.location.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ isPermanent: expect.anything() }),
+    }));
+  });
+
+  it.each([[false, true], [true, false]])(
+    "allows an admin to change permanent status from %s to %s",
+    async (original, requested) => {
+      vi.mocked(requireAuth).mockResolvedValue({
+        authorized: true, user: { id: 1, isAdmin: true },
+      } as never);
+      vi.mocked(prisma.location.findUnique).mockResolvedValue({ id: 1, isPermanent: original } as never);
+      vi.mocked(canEditLocation).mockReturnValue(true);
+      vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: unknown) => unknown) => fn(prisma)) as never);
+      vi.mocked(prisma.photo.findMany).mockResolvedValue([]);
+      expect((await PATCH(makeRequest({ isPermanent: requested }), {
+        params: Promise.resolve({ id: "1" }),
+      })).status).toBe(200);
+      expect(prisma.location.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ isPermanent: requested }),
+      }));
+    },
+  );
+
+  it("rejects invalid permanent status", async () => {
+    vi.mocked(prisma.location.findUnique).mockResolvedValue({ id: 1, isPermanent: false } as never);
+    vi.mocked(canEditLocation).mockReturnValue(true);
+    expect((await PATCH(makeRequest({ isPermanent: null }), {
+      params: Promise.resolve({ id: "1" }),
+    })).status).toBe(400);
+    expect(prisma.location.update).not.toHaveBeenCalled();
+  });
+
   it("allows a 25th photo and rejects a 26th during location edits", async () => {
     vi.mocked(prisma.location.findUnique).mockResolvedValue({
       id: 1,

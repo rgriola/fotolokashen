@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { metric } from "@vercel/functions";
 import prisma from "@/lib/prisma";
 import {
   apiResponse,
@@ -235,6 +236,20 @@ export async function POST(request: NextRequest) {
       identity: `user:${user.id}`,
     });
     if (limited) return limited;
+
+    if (body.isPermanent !== undefined) {
+      if (typeof body.isPermanent !== "boolean") {
+        return apiError("isPermanent must be a boolean", 400, "VALIDATION_ERROR");
+      }
+      const allowed = !body.isPermanent || user.isAdmin === true;
+      metric("location.permanent_status_requests", 1, {
+        operation: "create",
+        outcome: allowed ? "allowed" : "rejected",
+      });
+      if (!allowed) {
+        return apiError("Only admins can change permanent status", 403, "FORBIDDEN");
+      }
+    }
 
     const fields = locationInputSchema.safeParse(body);
     const parsedTags = locationTagsSchema.safeParse(body.tags);
