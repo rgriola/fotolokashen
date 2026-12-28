@@ -28,7 +28,7 @@ function Fixture({
       productionNotes: "Notes",
       details: "Details",
       contactPerson: "Manager",
-      permitCost: 0,
+      permitCost: "0.00",
     }),
   });
   const providerProps = {
@@ -57,7 +57,6 @@ describe("shared location form fields", () => {
       "Operating Hours",
       "Contact Person",
       "Contact Phone",
-      "Permit Required",
       "Permit Cost",
       "Restrictions",
       "Lighting",
@@ -74,6 +73,7 @@ describe("shared location form fields", () => {
     expect(markup).toContain("Test address");
     expect(markup).toContain("Dec 10, 2026");
     expect(markup).not.toContain("Environment");
+    expect(markup).not.toContain("Permit Required");
     expect(markup).toContain("5/2000 characters");
     expect(markup).not.toContain("<form");
     expect(markup).not.toContain("Location Details");

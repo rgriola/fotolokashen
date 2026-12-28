@@ -14,11 +14,13 @@ import { useSiteAssessmentAvailability } from "@/hooks/useSiteAssessmentAvailabi
 import {
   createLocationFormDefaults,
   createLocationFormSchema,
+  parsePermitCost,
   type CreateLocationFormValues,
 } from "@/lib/location-form-fields";
 import type { CachedPhoto, UploadedPhotoData } from "@/types/photo-cache";
 
-type SaveLocationData = Omit<CreateLocationFormValues, "siteAssessment"> & {
+type SaveLocationData = Omit<CreateLocationFormValues, "siteAssessment" | "permitCost"> & {
+  permitCost: number;
   siteAssessment?: CreateLocationFormValues["siteAssessment"];
   tags?: string[];
   photos?: UploadedPhotoData[];
@@ -100,6 +102,8 @@ export function SaveLocationForm({
     try {
       await onSubmit({
         ...data,
+        permitRequired: undefined,
+        permitCost: parsePermitCost(data.permitCost),
         details: undefined,
         bestTimeOfDay: undefined,
         personalRating: undefined,

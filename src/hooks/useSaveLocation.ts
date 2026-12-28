@@ -8,7 +8,8 @@ import {
 import type { UploadedPhotoData } from "@/types/photo-cache";
 import type { LocationAdditionalFields, SiteAssessmentFormValues } from "@/lib/location-form-fields";
 
-interface SaveLocationData extends LocationAdditionalFields {
+interface SaveLocationData extends Omit<LocationAdditionalFields, "permitCost"> {
+  permitCost?: number | null;
   placeId: string;
   name: string;
   address?: string;

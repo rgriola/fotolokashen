@@ -32,6 +32,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   createLocationFormDefaults,
   createLocationFormSchema,
+  parsePermitCost,
   type CreateLocationFormValues,
 } from "@/lib/location-form-fields";
 import { LocationFormFields } from "@/components/locations/LocationFormFields";
@@ -353,6 +354,8 @@ export function CreateLocationWithPhoto({
       // Step 3: Save location with photo
       await saveLocationRequest({
         ...data,
+        permitRequired: undefined,
+        permitCost: parsePermitCost(data.permitCost),
         details: undefined,
         bestTimeOfDay: undefined,
         personalRating: undefined,

@@ -5,14 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VALIDATION_CONFIG } from "@/lib/validation-config";
-import { parsePermitCost } from "@/lib/location-form-fields";
 import type { LocationAdditionalFields } from "@/lib/location-form-fields";
 
-type FieldName = Exclude<keyof LocationAdditionalFields, "indoorOutdoor">;
-type Register = (
-  name: FieldName,
-  options?: { setValueAs: (value: string) => number | null },
-) => UseFormRegisterReturn;
+type FieldName = Exclude<keyof LocationAdditionalFields, "indoorOutdoor" | "permitRequired">;
+type Register = (name: FieldName) => UseFormRegisterReturn;
 
 interface Props {
   register: Register;
@@ -52,27 +48,19 @@ export function LocationAdditionalFields({
           </p>
         )}
       </div>
-      <div className="flex items-center gap-2">
-        <input
-          id="permitRequired"
-          type="checkbox"
-          {...register("permitRequired")}
-        />
-        <Label htmlFor="permitRequired">Permit Required</Label>
-      </div>
       <div className="space-y-2">
         <Label htmlFor="permitCost">Permit Cost</Label>
         <Input
           id="permitCost"
-          type="number"
-          min="0"
-          step="0.01"
-          {...register("permitCost", {
-            setValueAs: parsePermitCost,
-          })}
+          type="text"
+          inputMode="decimal"
+          required
+          aria-invalid={Boolean(errors.permitCost)}
+          aria-describedby={errors.permitCost ? "permitCost-error" : undefined}
+          {...register("permitCost")}
         />
         {errors.permitCost?.message && (
-          <p className="text-sm text-destructive">
+          <p id="permitCost-error" className="text-sm text-destructive">
             {errors.permitCost.message}
           </p>
         )}

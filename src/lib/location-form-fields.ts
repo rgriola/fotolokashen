@@ -42,11 +42,9 @@ export const locationAdditionalFieldsSchema = z.object({
   ),
   permitRequired: z.boolean().optional(),
   permitCost: z
-    .number()
-    .finite()
-    .min(0, "Permit cost cannot be negative")
-    .nullable()
-    .optional(),
+    .string()
+    .regex(/^[0-9]+(?:[.,][0-9]{1,2})?$/, "Enter a permit cost with up to 2 decimal places")
+    .refine((value) => Number(value.replace(",", ".")) <= 99999.99, "Permit cost cannot exceed 99999.99"),
   restrictions: optionalText(
     VALIDATION_CONFIG.location.restrictions.max,
     "Restrictions",
@@ -61,16 +59,16 @@ export type LocationAdditionalFields = z.infer<
   typeof locationAdditionalFieldsSchema
 >;
 
-export function parsePermitCost(value: unknown): number | null {
-  return value === "" || value === null || value === undefined
-    ? null
-    : Number(value);
+export function parsePermitCost(value: string): number {
+  const valid = locationAdditionalFieldsSchema.shape.permitCost.parse(value);
+  return Number(valid.replace(",", "."));
 }
 
 export function locationAdditionalFieldDefaults(
   location?: Location,
 ): LocationAdditionalFields {
   const environment = location?.indoorOutdoor;
+  const cost = String(location?.permitCost ?? 0);
   return {
     indoorOutdoor:
       environment === "indoor" ||
@@ -83,7 +81,9 @@ export function locationAdditionalFieldDefaults(
     contactPerson: location?.contactPerson ?? "",
     contactPhone: location?.contactPhone ?? "",
     permitRequired: location?.permitRequired ?? false,
-    permitCost: location?.permitCost ?? null,
+    permitCost: /^[0-9]+(?:\.[0-9]{1,2})?$/.test(cost)
+      ? Number(cost).toFixed(2)
+      : cost,
     restrictions: location?.restrictions ?? "",
     bestTimeOfDay: location?.bestTimeOfDay ?? "",
   };
