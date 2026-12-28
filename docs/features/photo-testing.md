@@ -2,6 +2,7 @@
 
 **Feature**: Create locations from photos with GPS data  
 **Date**: December 26, 2024  
+**Updated**: December 28, 2026 11:26 EST
 **Status**: Ready for Testing ✅
 
 ---
@@ -93,7 +94,7 @@ The form should be **pre-filled** with:
 **What to Fill In**:
 1. **Type** (REQUIRED) - Select from dropdown:
    - BROLL, STORY, INTERVIEW, etc.
-2. **Indoor/Outdoor** - Defaults to "outdoor"
+2. Indoor/Outdoor is not shown in the form; existing API defaults remain unchanged.
 3. **Production Notes** (Optional)
 4. **Tags** (Optional)
 5. **Rating** (Optional)
