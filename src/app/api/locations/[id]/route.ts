@@ -246,6 +246,20 @@ export async function PATCH(
       );
     }
 
+    if (body.isPermanent !== undefined) {
+      if (typeof body.isPermanent !== "boolean") {
+        return apiError("isPermanent must be a boolean", 400, "VALIDATION_ERROR");
+      }
+      const allowed = user.isAdmin === true || body.isPermanent === location.isPermanent;
+      metric("location.permanent_status_requests", 1, {
+        operation: "edit",
+        outcome: allowed ? "allowed" : "rejected",
+      });
+      if (!allowed) {
+        return apiError("Only admins can change permanent status", 403, "FORBIDDEN");
+      }
+    }
+
     const fields = locationInputSchema.safeParse(body);
     const parsedTags = locationTagsSchema.safeParse(body.tags);
     const assessment = siteAssessmentInputSchema.safeParse(body.siteAssessment);
@@ -343,7 +357,7 @@ export async function PATCH(
             zipcode: sanitizeUserInput(body.zipcode),
           }),
           // Metadata
-          ...(body.isPermanent !== undefined && {
+          ...(user.isAdmin === true && body.isPermanent !== undefined && {
             isPermanent: body.isPermanent,
           }),
           // Location group: pass groupId to link, null to unlink

@@ -1,6 +1,7 @@
 # Database Schema Decisions
 
-**Last updated:** December 15, 2026, 10:38 PM EST  
+**Last updated:** December 28, 2026, 2:34 PM EST
+
 **Status:** Decisions are being recorded; no schema changes implemented.
 
 ## How to use this document
@@ -46,6 +47,9 @@ site assessment are reviewed.
 Keep the ability to group locations. Whether `groupId` remains on `Location`
 or moves to a linking table remains open. Admin-only creation, editing, and
 removal of permanent locations is a desired rule, not currently enforced.
+As of December 28, 2026, 2:34 PM EST, only admins may change the
+`isPermanent` status through the location APIs; restricting edits or removal of
+the entire permanent location remains separate work.
 
 ### Team and project membership
 
@@ -98,7 +102,7 @@ Source: [Location model](../../prisma/schema.prisma).
 | `access` | Free-text information about accessing the location. | Consolidate into future site assessment information; preserve existing text. | Consolidate | This can move to the site assestment info or table. |
 | `city` | City component of the address. | Keep for display and potential filtering. | Discuss |  |
 | `entryPoint` | Free-text information about where to enter. | Consolidate into future site assessment information; preserve existing text. | Consolidate |  |
-| `isPermanent` | Boolean flag named “permanent,” currently accepted by location APIs. | Keep and implement admin-only management; it is not currently enforced. | Keep | Permanent locations are created, edited, and removed by admins only; examples include headquarters, bureaus, studios, and remote offices. |
+| `isPermanent` | Boolean flag named “permanent,” accepted by location APIs. | Keep; status changes are admin-only. Restrictions on editing and removing the entire permanent location remain open. | Keep | Permanent locations include headquarters, bureaus, studios, and remote offices. |
 | `number` | Street number component of the address. | Keep initially; review how it is populated and displayed. | Discuss | For address fields [number, street, state, city, zipcode];  I am open to a better way to save addresses for parsing since international addresses can be significantly different than the United States. For our app we need a review on how address is displayed, filtered and searched across Web/iOS. This is significant. Orginaily these fields were created to help with app search and filtering.  When searching a knowledge base I believe the more important data points are city/state/zipcode, gps (to quickly find a place near a users current location) rather than street number, street name.  The map with markers also helps search. |
 | `parking` | Free-text parking information. | Consolidate into the proposed site assessment parking description; preserve existing text. | Consolidate | Move this to parking/site assesment |
 | `productionNotes` | Free-text description of the location. | Keep initially; distinguish general scouting notes from project-specific or team-private notes. | Keep | Overall production notes/description. |

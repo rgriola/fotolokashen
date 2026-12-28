@@ -17,8 +17,19 @@ a timeout/conflict: explicitly refresh, show the current setting and let the
 user confirm again. New saves start at version 0 without a precondition.
 See [Visibility API](VISIBILITY_API_VERIFICATION.md).
 
-**Last Updated**: December 18, 2026, 10:38 PM EST
+**Last Updated**: December 28, 2026, 2:34 PM EST
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
+
+---
+
+## Permanent locations
+
+GET and PATCH `/api/v1/users/me` return `isAdmin` and `role` for the
+authenticated user. Only `isAdmin: true` may change a location's permanent
+status. POST `/api/locations` accepts non-admin `isPermanent: false` for
+compatibility but rejects `true` with 403; PATCH `/api/locations/{id}` rejects
+non-admin status changes with 403 and ignores an unchanged submitted status.
+Missing or unconfirmed admin status must not enable the client control.
 
 ---
 

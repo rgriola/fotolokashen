@@ -39,7 +39,7 @@ import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/api-middleware";
 import { POST } from "./route";
 
-function requestWithPhotos(count: number, primaryIndex?: number) {
+function requestWithPhotos(count: number, primaryIndex?: number, isPermanent?: unknown) {
   return new NextRequest("https://example.test/api/locations", {
     method: "POST",
     body: JSON.stringify({
@@ -48,6 +48,7 @@ function requestWithPhotos(count: number, primaryIndex?: number) {
       address: "Address",
       latitude: 1,
       longitude: 2,
+      ...(isPermanent === undefined ? {} : { isPermanent }),
       photos: Array.from({ length: count }, (_, index) => ({
         fileId: `file-${index}`,
         filePath: `/photo-${index}.jpg`,
@@ -110,5 +111,24 @@ describe("POST /api/locations photo limit", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "PHOTO_UPLOAD_UNAVAILABLE" });
     expect(prisma.photo.createMany).not.toHaveBeenCalled();
+  });
+
+  it("allows non-admin false but rejects permanent creation and invalid values", async () => {
+    expect((await POST(requestWithPhotos(0, undefined, false))).status).toBe(201);
+    const forbidden = await POST(requestWithPhotos(0, undefined, true));
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ code: "FORBIDDEN" });
+    expect((await POST(requestWithPhotos(0, undefined, "true"))).status).toBe(400);
+    expect(prisma.location.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an admin to create a permanent location", async () => {
+    vi.mocked(requireAuth).mockResolvedValue({
+      authorized: true, user: { id: 1, isAdmin: true },
+    } as never);
+    expect((await POST(requestWithPhotos(0, undefined, true))).status).toBe(201);
+    expect(prisma.location.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ isPermanent: true }) }),
+    );
   });
 });
