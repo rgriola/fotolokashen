@@ -133,7 +133,6 @@ export function SharedLocationDetails({
         ["Entry point", details.entryPoint],
         ["Parking", details.parking],
         ["Best time", details.bestTimeOfDay],
-        ["Indoor / outdoor", details.indoorOutdoor],
         ["Hours", details.operatingHours],
       ].filter((field): field is [string, string] => Boolean(field[1]))
     : [];

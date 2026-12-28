@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -389,8 +388,8 @@ export function CreateLocationWithPhoto({
         </p>
       )}
       {/* Photo Upload Section */}
-      <Card>
-        <CardHeader className="pb-3">
+      <Card className="gap-2 pt-4">
+        <CardHeader>
           <div className="flex items-center gap-2">
             <Camera className="w-5 h-5 text-success" />
             <CardTitle className="text-lg">Photos</CardTitle>
@@ -409,7 +408,7 @@ export function CreateLocationWithPhoto({
           {firstPhoto && (
             <p className="mt-2 text-sm text-muted-foreground">
               {gpsSource === "exif"
-                ? "Location from the first photo. You can change it below."
+                ? "Location found"
                 : gpsSource === "manual"
                   ? "Location selected manually."
                   : "The first photo has no GPS. Select the location below."}
@@ -420,15 +419,12 @@ export function CreateLocationWithPhoto({
 
       {/* Manual Location Selection (shown when no GPS) */}
       {firstPhoto && isManualLocationMode && isMapsLoaded && (
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="gap-2 pt-4">
+          <CardHeader>
             <div className="flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-primary" />
-              <CardTitle className="text-lg">Select Location</CardTitle>
+              <MapPin className="w-5 text-primary" />
+              <CardTitle className="text-lg">Location</CardTitle>
             </div>
-            <CardDescription>
-              Search for an address or click on the map to set the location
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {/* Address Search */}
@@ -478,8 +474,8 @@ export function CreateLocationWithPhoto({
 
       {/* Location Preview Map (when location is set) */}
       {firstPhoto && hasLocation && isMapsLoaded && !isManualLocationMode && (
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="gap-2 pt-4">
+          <CardHeader>
             <div className="flex items-center gap-2">
               <MapPin className="w-5 h-5 text-success" />
               <CardTitle className="text-lg">Location Preview</CardTitle>
@@ -512,8 +508,8 @@ export function CreateLocationWithPhoto({
       )}
 
       {/* Location Details Form */}
-      <Card className={!firstPhoto ? "pointer-events-none" : ""}>
-        <CardHeader className="pb-3">
+      <Card className={`gap-2 pt-4 ${!firstPhoto ? "pointer-events-none" : ""}`}>
+        <CardHeader>
           <div className="flex items-center gap-2">
             <Tag className="w-5 h-5 text-success" />
             <CardTitle className="text-lg">Location Details</CardTitle>

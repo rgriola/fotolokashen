@@ -14,7 +14,6 @@ interface EditLocationPanelProps {
   onCancel?: () => void;
   onSavingChange?: (isSaving: boolean) => void;
   isFavorite?: boolean;
-  indoorOutdoor?: "indoor" | "outdoor";
   showPhotoUpload?: boolean;
   onPhotoUploadToggle?: () => void;
 }
@@ -27,7 +26,6 @@ export function EditLocationPanel({
   onCancel,
   onSavingChange,
   isFavorite,
-  indoorOutdoor,
   showPhotoUpload = false,
   onPhotoUploadToggle,
 }: EditLocationPanelProps) {
@@ -41,11 +39,10 @@ export function EditLocationPanel({
   const handleSubmit = async (data: any) => {
     console.log("[EditLocationPanel] Updating location");
 
-    // Merge isFavorite and indoorOutdoor from header with form data
+    // Merge favorite state from the header with form data.
     const updateData = {
       ...data,
       isFavorite: isFavorite ?? data.isFavorite,
-      indoorOutdoor: data.indoorOutdoor ?? indoorOutdoor,
     };
 
     await updateLocation.mutateAsync(updateData);

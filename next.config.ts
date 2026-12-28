@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
 
   // Dev-only: allow the iOS Debug build (BACKEND_BASE_URL = http://<mac>.local:3000)
   // to reach Next.js dev resources such as /_next/hmr.
-  allowedDevOrigins: ["rods-macbook-air.local", "*.local"],
+  allowedDevOrigins: ["rods-macbook-air.local", "*.local", "192.168.1.216"],
 
   // Turbopack is default in Next.js 16 - empty config silences webpack migration warning
   turbopack: {},

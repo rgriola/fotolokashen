@@ -14,8 +14,6 @@ function Fixture() {
   });
   return createElement(LocationAdditionalFields, {
     register: (name, options) => form.register(name, options),
-    environment: locationAdditionalFieldDefaults().indoorOutdoor,
-    onEnvironmentChange: (value) => form.setValue("indoorOutdoor", value),
     errors: {},
   });
 }
@@ -24,7 +22,6 @@ describe("additional location fields", () => {
   it("renders the retained editable fields", () => {
     const markup = renderToStaticMarkup(createElement(Fixture));
     for (const label of [
-      "Environment",
       "Contact Person",
       "Contact Phone",
       "Permit Required",
@@ -35,5 +32,6 @@ describe("additional location fields", () => {
     }
     expect(markup).toContain('maxLength="2000"');
     expect(markup).not.toContain("Location Details");
+    expect(markup).not.toContain("Environment");
   });
 });

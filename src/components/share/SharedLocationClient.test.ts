@@ -69,6 +69,12 @@ afterEach(() => {
 });
 
 describe("shared location", () => {
+  it("does not display the stored indoor/outdoor classification", () => {
+    const markup = renderShare({ ...full, indoorOutdoor: "indoor" });
+    expect(markup).not.toContain("Indoor / outdoor");
+    expect(markup).not.toContain(">indoor<");
+  });
+
   it("loads the owner's own save for shared-panel actions", async () => {
     const share = {
       ...full,

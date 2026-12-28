@@ -463,7 +463,6 @@ export default function PreviewPage() {
                     location={selectedLocation}
                     userSave={selectedLocation.userSave}
                     isFavorite={isFavorite}
-                    indoorOutdoor={indoorOutdoor}
                     showPhotoUpload={showPhotoUpload}
                     onPhotoUploadToggle={() =>
                       setShowPhotoUpload(!showPhotoUpload)

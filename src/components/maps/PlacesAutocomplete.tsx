@@ -77,7 +77,7 @@ function isValidCoordinate(lat: number, lng: number): boolean {
 export function PlacesAutocomplete({
   onPlaceSelected,
   className = "",
-  placeholder = "Find a Google Maps location or enter coordinates...",
+  placeholder = "Search Address or GPS ...",
 }: PlacesAutocompleteProps) {
   const [autocomplete, setAutocomplete] =
     useState<google.maps.places.Autocomplete | null>(null);

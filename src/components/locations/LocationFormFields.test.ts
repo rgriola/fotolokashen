@@ -7,6 +7,7 @@ import {
   type CreateLocationFormValues,
 } from "@/lib/location-form-fields";
 import { LocationFormFields } from "./LocationFormFields";
+import { productionDateValue } from "./ProductionDatePicker";
 
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: 1 } }),
@@ -53,7 +54,6 @@ describe("shared location form fields", () => {
       "Address",
       "Production Notes",
       "Tags",
-      "Environment",
       "Operating Hours",
       "Contact Person",
       "Contact Phone",
@@ -72,6 +72,8 @@ describe("shared location form fields", () => {
       expect(markup).toContain(label);
     }
     expect(markup).toContain("Test address");
+    expect(markup).toContain("Dec 10, 2026");
+    expect(markup).not.toContain("Environment");
     expect(markup).toContain("5/2000 characters");
     expect(markup).not.toContain("<form");
     expect(markup).not.toContain("Location Details");
@@ -88,5 +90,10 @@ describe("shared location form fields", () => {
     expect(markup).not.toContain('id="site-lighting"');
     expect(markup).toContain("Site assessment is unavailable");
     expect(markup).toContain("Parking");
+  });
+
+  it("serializes the selected calendar day without a timezone conversion", () => {
+    expect(productionDateValue(new Date(2024, 1, 29))).toBe("2024-02-29");
+    expect(productionDateValue(new Date(2030, 0, 1))).toBe("2030-01-01");
   });
 });
