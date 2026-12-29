@@ -1,6 +1,6 @@
 # fotolokashen
 
-**Last Updated**: 2026-12-26 19:27 EST
+**Last Updated**: 2026-12-28 19:35 EST
 **Production**: [fotolokashen.com](https://fotolokashen.com) ✅ Live  
 **Status**: Active Development - v2.0.0
 
@@ -110,6 +110,10 @@ SUPPORT_EMAIL="support@yourdomain.com" # Required when EMAIL_MODE is production
 # App URL
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 
+# Optional: local-network origin used only for share preview images in development.
+# Use the same host and port as the iOS Debug backend.
+LOCAL_SHARE_PREVIEW_ORIGIN="http://your-mac.local:3000"
+
 # Rate Limiting (Upstash Redis — required for production brute-force protection)
 # Create a free database at https://upstash.com and paste credentials here
 # Without these, the rate limiter falls back to in-memory (local dev only)
@@ -120,6 +124,10 @@ UPSTASH_REDIS_REST_TOKEN="your-token"
 CLAMAV_HOST="localhost"
 CLAMAV_PORT="3310"
 ```
+
+Local share links and their preview images require network access to the
+development server. HTTP links are unencrypted; messaging services may not
+be able to fetch local-network previews.
 
 For profile-image rollout and migration instructions, see
 [ImageKit environment setup](docs/setup/IMAGEKIT_ENV_SETUP.md).
