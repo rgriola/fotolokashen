@@ -38,7 +38,9 @@ The current share flow uses expiring token URLs rather than username/location UR
 
 Private accounts cannot create share links, and their existing links cannot be opened. Changing an account to private revokes its existing links; changing away from private also revokes any remaining legacy links instead of reactivating them.
 
-Public links can provide Open Graph and Twitter metadata, including a generated preview image. Restricted links use generic metadata and imagery. The token page is marked `noindex` and uses `no-referrer`. Until unsigned ImageKit access is disabled, an issued image URL may remain accessible after access is revoked.
+Public and "People I follow" links provide Open Graph and Twitter metadata, including the location name and primary photo, to anyone who has the link, including signed-out recipients. Opening a "People I follow" location still requires access. The token page is marked `noindex` and uses `no-referrer`. Until unsigned ImageKit access is disabled, an issued image URL may remain accessible after access is revoked. Messaging apps may also keep a cached preview.
+
+_Updated 2026-12-28 21:00 EST_
 
 Existing duplicate links remain active until revoked, expired, or a visibility change revokes them; no additional link can be created while any remain. Deploy all share and visibility writers together: older server instances can bypass the limit and revocation rules.
 

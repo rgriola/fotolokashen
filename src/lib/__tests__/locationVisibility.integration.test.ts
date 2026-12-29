@@ -353,7 +353,7 @@ describe.skipIf(!databaseUrl)(
       await db.userFollow.create({ data: { followerId: creator.id, followingId: follower.id } });
       expect((await resolve(restrictedToken, followerToken)).status).toBe(200);
       const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("@/lib/share-links");
-      expect(await resolveShareLinkMetadata(restrictedToken)).toBeNull();
+      expect(await resolveShareLinkMetadata(restrictedToken)).not.toBeNull();
       expect(await resolveShareOpenGraphImageUrl(restrictedToken)).toBeNull();
       expect((await changeVisibility("private", 1)).status).toBe(200);
       expect((await resolve(restrictedToken, followerToken)).status).toBe(404);

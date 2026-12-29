@@ -99,7 +99,7 @@ after all previous links expire or are revoked.
 | `GET /api/locations/{locationId}/share` | Saved-location owner | Lists active links' IDs and dates only; the creator sees all links for the location. Returns `canCreateShare` and `shareBlockReason` (`null`, `private_account`, `private_location`, `not_creator`, or `unavailable`). Token URLs are not recoverable. |
 | `DELETE /api/locations/{locationId}/share/{shareId}` | Creator or link's save owner | Revoke that link; returns `success` and `revokedAt`. |
 | `GET /api/share/{token}` | Public token, or token and authorized session | Resolve the permitted preview or details, including one-hour photo URLs. |
-| `GET /s/{token}/og-image` | Public token | Stream a signed primary-photo variant. Restricted and unavailable links use the generic preview. |
+| `GET /s/{token}/og-image` | Public token | Stream a signed primary-photo variant for public and following-restricted links (page metadata also includes the location name). Private, account-restricted and unavailable links use the generic preview. _(Updated 2026-12-28 21:00 EST)_ |
 
 Tokens contain 128 bits of randomness; only the SHA-256 token hash is stored.
 Public anonymous previews expose the location name, address, production notes,

@@ -116,6 +116,24 @@ async function creatorShareSave(
   return save;
 }
 
+/**
+ * Whether an anonymous link previewer may see the name and primary photo.
+ * Following-restricted links are included.
+ */
+function canPreviewShare(
+  creatorVisibility: string | undefined,
+  userSave: { visibility: string; user?: { profileVisibility: string } },
+  location: { creator?: { profileVisibility: string } },
+): boolean {
+  const visible = [creatorVisibility, userSave.visibility].every(
+    (value) => value === "public" || value === "following",
+  );
+  return visible && !(locationPrivacyCeilingsEnabled() && (
+    userSave.user?.profileVisibility !== "public" ||
+    location.creator?.profileVisibility !== "public"
+  ));
+}
+
 async function canViewRestrictedShare(
   viewerId: number | undefined,
   ownerIds: number[],
@@ -398,14 +416,7 @@ export async function resolveShareOpenGraphImageUrl(
 
   if (!link) return null;
   const creatorSave = await creatorShareSave(link.userSave.location, link);
-  if (
-    creatorSave?.visibility !== "public" ||
-    link.userSave.visibility !== "public" ||
-    (locationPrivacyCeilingsEnabled() && (
-      link.userSave.user.profileVisibility !== "public" ||
-      link.userSave.location.creator.profileVisibility !== "public"
-    ))
-  ) return null;
+  if (!canPreviewShare(creatorSave?.visibility, link.userSave, link.userSave.location)) return null;
   const photo = link.userSave.location.photos[0];
   return photo
     ? getSignedPhotoVariantUrl(
@@ -449,19 +460,10 @@ export async function resolveShareLinkMetadata(
     },
   });
 
-  const location = link?.userSave.location;
-  if (location) {
-    const creatorSave = await creatorShareSave(location, link);
-    if (
-      creatorSave?.visibility !== "public" ||
-      link.userSave.visibility !== "public" ||
-      (locationPrivacyCeilingsEnabled() && (
-        link.userSave.user.profileVisibility !== "public" ||
-        location.creator.profileVisibility !== "public"
-      ))
-    ) return null;
-  }
-  return location
+  if (!link) return null;
+  const location = link.userSave.location;
+  const creatorSave = await creatorShareSave(location, link);
+  return canPreviewShare(creatorSave?.visibility, link.userSave, location)
     ? {
         name: location.name,
         hasPrimaryPhoto: location.photos.length > 0,

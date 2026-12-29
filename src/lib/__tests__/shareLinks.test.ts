@@ -272,7 +272,7 @@ describe("share link tokens", () => {
     expect(await resolveShareLink(token, new Date(), { id: 2, isAdmin: false })).toBeNull();
   });
 
-  it("never exposes restricted location metadata or preview images", async () => {
+  it("previews the name and photo for following-restricted links", async () => {
     const token = createShareToken();
     vi.mocked(prisma.userSave.findUnique).mockResolvedValue({
       id: 1,
@@ -281,7 +281,38 @@ describe("share link tokens", () => {
     vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
       userSave: {
         visibility: "following",
-        location: { id: 1, createdBy: 1, name: "Restricted", photos: [] },
+        location: {
+          id: 1,
+          createdBy: 1,
+          name: "Restricted",
+          photos: [{ imagekitFilePath: "/locations/stage.jpg" }],
+        },
+      },
+    } as never);
+    const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("../share-links");
+    expect(await resolveShareLinkMetadata(token)).toEqual({ name: "Restricted", hasPrimaryPhoto: true });
+    expect(await resolveShareOpenGraphImageUrl(token)).toBe("https://images.test/signed-og-photo");
+  });
+
+  it.each([
+    ["a private creator save", "private", "false"],
+    ["account ceilings", "following", "true"],
+  ])("exposes no preview with %s", async (_case, visibility, ceilings) => {
+    vi.stubEnv("FEATURE_LOCATION_PRIVACY_CEILINGS", ceilings);
+    const token = createShareToken();
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue({ id: 1, visibility } as never);
+    vi.mocked(prisma.shareLink.findFirst).mockResolvedValue({
+      userSaveId: 1,
+      createdById: 1,
+      userSave: {
+        visibility: "following",
+        user: { profileVisibility: "followers" },
+        location: {
+          id: 1,
+          createdBy: 1,
+          creator: { profileVisibility: "followers" },
+          photos: [{ imagekitFilePath: "/locations/stage.jpg" }],
+        },
       },
     } as never);
     const { resolveShareLinkMetadata, resolveShareOpenGraphImageUrl } = await import("../share-links");
