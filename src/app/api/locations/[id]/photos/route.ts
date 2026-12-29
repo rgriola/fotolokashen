@@ -92,7 +92,7 @@ export async function GET(
         locationId,
         imagekitFileId: { not: "" }, // Only confirmed uploads
       },
-      orderBy: { uploadedAt: "desc" },
+      orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
       skip,
       take: limit,
       select: {
