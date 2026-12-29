@@ -79,7 +79,7 @@ export async function GET(
               },
             },
             photos: {
-              orderBy: { uploadedAt: "desc" },
+              orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
               select: {
                 id: true,
                 imagekitFilePath: true,

@@ -79,6 +79,34 @@ function makeRequest(body: object) {
   }) as unknown as import("next/server").NextRequest;
 }
 
+describe("GET /api/locations/[id] photo order", () => {
+  it("returns the primary photo first", async () => {
+    vi.mocked(requireAuth).mockResolvedValue({
+      authorized: true,
+      user: { id: 1 },
+    } as never);
+    vi.mocked(prisma.userSave.findUnique).mockResolvedValue(null);
+
+    await GET(new Request("https://example.com/api/locations/1") as never, {
+      params: Promise.resolve({ id: "1" }),
+    });
+
+    expect(prisma.userSave.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: {
+          location: {
+            include: expect.objectContaining({
+              photos: expect.objectContaining({
+                orderBy: [{ isPrimary: "desc" }, { uploadedAt: "asc" }],
+              }),
+            }),
+          },
+        },
+      }),
+    );
+  });
+});
+
 describe("PATCH /api/locations/[id] visibility validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
