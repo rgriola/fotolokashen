@@ -8,6 +8,7 @@ import {
   ReactNode,
   useEffect,
 } from "react";
+import { ONBOARDING_CONFIG } from "@/lib/onboarding/constants";
 
 interface OnboardingContextType {
   isRunning: boolean;
@@ -74,6 +75,7 @@ export function OnboardingProvider({
   // Auto-show welcome modal for eligible users (after terms accepted)
   useEffect(() => {
     if (
+      ONBOARDING_CONFIG.ENABLE_TOURS &&
       userOnboardingStatus &&
       userOnboardingStatus.termsAccepted &&
       !userOnboardingStatus.onboardingCompleted &&

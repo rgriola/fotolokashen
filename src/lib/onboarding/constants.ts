@@ -4,6 +4,8 @@ export const ONBOARDING_CONFIG = {
   ESTIMATED_DURATION_MINUTES: 2,
 
   // Feature flags
+  // Master switch for the map, locations and people tours (not terms acceptance)
+  ENABLE_TOURS: false as boolean,
   ENABLE_WELCOME_MODAL: true,
   ENABLE_COMPLETION_MODAL: true,
   ENABLE_CONFETTI: false, // Can enable with canvas-confetti later
