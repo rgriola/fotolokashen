@@ -15,6 +15,7 @@ import {
   EVENTS,
 } from "react-joyride";
 import { locationsSteps } from "@/lib/onboarding/locationsSteps";
+import { ONBOARDING_CONFIG } from "@/lib/onboarding/constants";
 import {
   getNextTourStepIndex,
   getReadyTooltipStep,
@@ -78,7 +79,7 @@ export function LocationsOnboardingProvider({
 
   // Auto-start tour if not completed
   useEffect(() => {
-    if (user && !isCompleted) {
+    if (ONBOARDING_CONFIG.ENABLE_TOURS && user && !isCompleted) {
       // Small delay to ensure DOM elements are ready
       const timer = setTimeout(() => {
         setRunTour(true);

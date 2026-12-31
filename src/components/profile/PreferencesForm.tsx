@@ -21,6 +21,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { TOAST } from "@/lib/constants/messages";
+import { ONBOARDING_CONFIG } from "@/lib/onboarding/constants";
 import {
   Settings,
   Bell,
@@ -311,6 +312,7 @@ export function PreferencesForm() {
       </Card>
 
       {/* Tour Restart Section */}
+      {ONBOARDING_CONFIG.ENABLE_TOURS && (
       <Card className="max-w-2xl mx-auto">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -410,6 +412,7 @@ export function PreferencesForm() {
           </div>
         </CardContent>
       </Card>
+      )}
 
       {/* Unsaved Changes Banner */}
       {hasChanges && (

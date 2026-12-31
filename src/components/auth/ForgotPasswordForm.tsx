@@ -232,12 +232,22 @@ export function ForgotPasswordForm() {
       <CardFooter className="flex flex-col space-y-2">
         <div className="text-sm text-muted-foreground">
           Remember your password?{" "}
-          <Link
-            href="/login"
-            className="text-primary hover:underline font-medium"
-          >
-            Back to Login
-          </Link>
+          {isIOS ? (
+            // Closes the app's sign-in sheet; a web /login would strand the user in the web app
+            <a
+              href="fotolokashen://login"
+              className="text-primary hover:underline font-medium"
+            >
+              Back to Login
+            </a>
+          ) : (
+            <Link
+              href="/login"
+              className="text-primary hover:underline font-medium"
+            >
+              Back to Login
+            </Link>
+          )}
         </div>
       </CardFooter>
     </Card>

@@ -413,9 +413,16 @@ export function RegisterForm({ returnUrl, message }: RegisterFormProps) {
       <CardFooter>
         <p className="text-sm text-muted-foreground">
           Have an account?{" "}
-          <Link href="/login" className="text-primary underline">
-            Log in
-          </Link>
+          {isIOS ? (
+            // Closes the app's sign-in sheet; a web /login would strand the user in the web app
+            <a href="fotolokashen://login" className="text-primary underline">
+              Log in
+            </a>
+          ) : (
+            <Link href="/login" className="text-primary underline">
+              Log in
+            </Link>
+          )}
         </p>
       </CardFooter>
     </Card>
