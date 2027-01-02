@@ -1,5 +1,30 @@
 # Integration Testing Guide
 
+**Updated**: January 1, 2027, 20:06 EST
+
+## Follow-request badge and email regression tests
+
+```bash
+npx vitest run src/lib/__tests__/follow-request-notifications.test.ts \
+  src/lib/__tests__/follow-request-email.test.ts \
+  src/lib/__tests__/emailCategories.test.ts \
+  src/lib/__tests__/follow-request-polling.test.ts
+```
+
+These tests mock email delivery; they never send real emails. They cover recipient-only
+total counts across pagination, new-versus-repeated requests, approval-versus-rejection,
+provider idempotency keys, notification preferences, verified email eligibility,
+obsolete requests, escaping, suppression, and post-commit delivery failure.
+
+On a test deployment with follow approval enabled, use two verified accounts:
+send a request and check the recipient's badge/email; approve and check the requester's
+email and cleared badge. Repeat the actions and confirm no duplicate notifications.
+Disable Email Notifications and repeat with a new request: the request remains
+available in-app but no email is sent. Do not enable push permission prompts.
+
+Notification metrics: `follow_requests.email` (event/outcome) and
+`follow_requests.email_duration_ms` (event). Existing operation metrics remain.
+
 ## Current visibility regression suite (PostgreSQL)
 
 `src/lib/__tests__/locationVisibility.integration.test.ts` exercises real

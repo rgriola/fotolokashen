@@ -6,6 +6,7 @@ import {
   authErrorResponse,
 } from "@/lib/api-middleware";
 import prisma from "@/lib/prisma";
+import { notifyFollowEvent } from "@/lib/follow-request-email";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 import {
   followApprovalEnabled,
@@ -64,7 +65,8 @@ export async function POST(
 
       if (followApprovalEnabled()) {
         if (
-          request.headers.get(FOLLOW_APPROVAL_HEADER) !== FOLLOW_APPROVAL_VERSION
+          request.headers.get(FOLLOW_APPROVAL_HEADER) !==
+          FOLLOW_APPROVAL_VERSION
         ) {
           return apiError(
             "Update your app to send follow requests",
@@ -89,7 +91,7 @@ export async function POST(
               },
             },
           });
-          if (existing) return "following" as const;
+          if (existing) return { status: "following" } as const;
           const pending = await tx.followRequest.findUnique({
             where: {
               requesterId_recipientId: {
@@ -98,22 +100,30 @@ export async function POST(
               },
             },
           });
-          if (pending) return "pending" as const;
-          await tx.followRequest.create({
+          if (pending) return { status: "pending" } as const;
+          const created = await tx.followRequest.create({
             data: { requesterId: currentUser.id, recipientId: targetUser.id },
           });
-          return "created" as const;
+          return { status: "created", id: created.id } as const;
         });
-        if (result === "following") {
+        if (result.status === "following") {
           return apiError(
             "You are already following this user",
             400,
             "ALREADY_FOLLOWING",
           );
         }
+        if (result.status === "created") {
+          await notifyFollowEvent(
+            "request",
+            result.id,
+            currentUser.id,
+            targetUser.id,
+          );
+        }
         return apiResponse(
           { success: true, status: "pending" },
-          result === "created" ? 201 : 200,
+          result.status === "created" ? 201 : 200,
         );
       }
 

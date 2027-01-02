@@ -12,6 +12,7 @@ import {
   measureFollowRequest,
 } from "@/lib/follow-requests";
 import prisma from "@/lib/prisma";
+import { notifyFollowEvent } from "@/lib/follow-request-email";
 import { enforceRateLimit, RateLimitPresets } from "@/lib/rate-limit";
 
 const requestSchema = z
@@ -90,6 +91,14 @@ export async function PATCH(
       });
       if (!resolved)
         return apiError("Follow request not found", 404, "NOT_FOUND");
+      if (parsed.data.action === "approve") {
+        await notifyFollowEvent(
+          "approved",
+          id,
+          pending.requesterId,
+          recipientId,
+        );
+      }
       const response = apiResponse({
         success: true,
         action: parsed.data.action,

@@ -73,6 +73,15 @@ beforeEach(() => {
 });
 
 describe("sendEmail — suppression enforcement", () => {
+  it("passes a stable notification event key to the provider", async () => {
+    await sendEmail("user@example.test", "Subject", "<p>Notification</p>", {
+      category: "notification",
+      idempotencyKey: "follow-request/10",
+    });
+    expect(resendSend).toHaveBeenCalledWith(expect.any(Object), {
+      idempotencyKey: "follow-request/10",
+    });
+  });
   it("blocks a security email when the address has a hard bounce", async () => {
     emailSuppressionFindUnique.mockResolvedValue({
       reason: "hard_bounce",
@@ -273,17 +282,20 @@ describe("sendEmail — preview text", () => {
   it.each([
     ["absent", "<p>Hello</p>"],
     ["incomplete and repeated", "<body=".repeat(10_000)],
-  ])("prepends the preview when a body tag is %s", async (_description, html) => {
-    await sendEmail("user@example.com", "Subject", html, {
-      category: "transactional",
-      text: "Plain text",
-      previewText: "Preview",
-    });
+  ])(
+    "prepends the preview when a body tag is %s",
+    async (_description, html) => {
+      await sendEmail("user@example.com", "Subject", html, {
+        category: "transactional",
+        text: "Plain text",
+        previewText: "Preview",
+      });
 
-    const [{ html: sentHtml }] = resendSend.mock.calls[0];
-    expect(sentHtml?.startsWith('<div style="display:none')).toBe(true);
-    expect(sentHtml?.endsWith(`Preview</div>${html}`)).toBe(true);
-  });
+      const [{ html: sentHtml }] = resendSend.mock.calls[0];
+      expect(sentHtml?.startsWith('<div style="display:none')).toBe(true);
+      expect(sentHtml?.endsWith(`Preview</div>${html}`)).toBe(true);
+    },
+  );
 
   it("leaves HTML unchanged when preview text is blank", async () => {
     const html = "<html><body>Content</body></html>";
@@ -344,7 +356,8 @@ describe("customer email links", () => {
   it.each([
     {
       template: "verification",
-      send: () => sendVerificationEmail(recipient, "sample-token", "user", "ios"),
+      send: () =>
+        sendVerificationEmail(recipient, "sample-token", "user", "ios"),
       path: "/verify-email?token=sample-token&platform=ios",
     },
     {

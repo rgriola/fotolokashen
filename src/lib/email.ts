@@ -63,6 +63,7 @@ interface SendEmailOptions {
   replyTo?: string;
   headers?: Record<string, string>;
   category?: EmailCategory; // defaults to "notification" — the most restrictive class
+  idempotencyKey?: string;
 }
 
 /** Best-effort EmailLog write; a logging failure must never fail the send itself. */
@@ -177,6 +178,7 @@ export async function sendEmail(
     replyTo,
     headers: extraHeaders,
     category = "notification",
+    idempotencyKey,
   } = options;
   const normalizedTo = normalizeEmail(to);
 
@@ -241,15 +243,18 @@ export async function sendEmail(
       `[Email] Attempting send — mode: ${EMAIL_MODE}, to: ${to}, subject: "${subject}"`,
     );
     const resend = getResendClient();
-    const result = await resend.emails.send({
-      from: `${fromName} <${fromAddress}>`,
-      to,
-      subject,
-      html: htmlWithPreview,
-      text: plainText,
-      headers: deliverabilityHeaders,
-      ...(replyToAddress ? { replyTo: replyToAddress } : {}),
-    });
+    const result = await resend.emails.send(
+      {
+        from: `${fromName} <${fromAddress}>`,
+        to,
+        subject,
+        html: htmlWithPreview,
+        text: plainText,
+        headers: deliverabilityHeaders,
+        ...(replyToAddress ? { replyTo: replyToAddress } : {}),
+      },
+      idempotencyKey ? { idempotencyKey } : undefined,
+    );
     // The Resend SDK reports API failures via `error` rather than throwing.
     if (result.error) {
       throw new Error(`Resend API error: ${result.error.message}`);
