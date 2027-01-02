@@ -82,6 +82,9 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
     vi.stubEnv("FEATURE_FOLLOW_APPROVAL", "true");
     db = new PrismaClient({ datasourceUrl: databaseUrl });
     vi.doMock("@/lib/prisma", () => ({ default: db }));
+    vi.doMock("@/lib/follow-request-email", () => ({
+      notifyFollowEvent: vi.fn(),
+    }));
     vi.doMock("@/lib/rate-limit", async (importOriginal) => ({
       ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
       enforceRateLimit: async () => null,
@@ -115,6 +118,7 @@ describe.skipIf(!databaseUrl)("follow requests (isolated PostgreSQL)", () => {
     } finally {
       await db?.$disconnect();
       vi.doUnmock("@/lib/prisma");
+      vi.doUnmock("@/lib/follow-request-email");
       vi.doUnmock("@/lib/rate-limit");
       vi.unstubAllEnvs();
     }

@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
       }
       const auth = await requireAuth(request);
       if (!auth.authorized || !auth.user) return authErrorResponse(auth);
+      const recipientId = auth.user.id;
       const limited = await enforceRateLimit(request, {
         ...RateLimitPresets.SOCIAL,
         identity: `user:${auth.user.id}`,
@@ -38,29 +39,37 @@ export async function GET(request: NextRequest) {
       ) {
         return apiError("Invalid cursor", 400, "INVALID_CURSOR");
       }
-      const requests = await prisma.followRequest.findMany({
-        where: {
-          recipientId: auth.user.id,
-          ...(cursor !== null && { id: { lt: cursor } }),
-        },
-        orderBy: { id: "desc" },
-        take: 51,
-        select: {
-          id: true,
-          createdAt: true,
-          requester: {
-            select: {
-              username: true,
-              firstName: true,
-              lastName: true,
-              avatar: true,
-            },
-          },
-        },
-      });
+      const [requests, totalCount] = await prisma.$transaction(
+        async (tx) =>
+          Promise.all([
+            tx.followRequest.findMany({
+              where: {
+                recipientId,
+                ...(cursor !== null && { id: { lt: cursor } }),
+              },
+              orderBy: { id: "desc" },
+              take: 51,
+              select: {
+                id: true,
+                createdAt: true,
+                requester: {
+                  select: {
+                    username: true,
+                    firstName: true,
+                    lastName: true,
+                    avatar: true,
+                  },
+                },
+              },
+            }),
+            tx.followRequest.count({ where: { recipientId } }),
+          ]),
+        { isolationLevel: "RepeatableRead" },
+      );
       const page = requests.slice(0, 50);
       const response = apiResponse({
         requests: page,
+        totalCount,
         nextCursor: requests.length > 50 ? page[page.length - 1].id : null,
       });
       response.headers.set("Cache-Control", "private, no-store");

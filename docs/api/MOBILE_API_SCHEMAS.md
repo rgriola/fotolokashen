@@ -17,7 +17,7 @@ a timeout/conflict: explicitly refresh, show the current setting and let the
 user confirm again. New saves start at version 0 without a precondition.
 See [Visibility API](VISIBILITY_API_VERIFICATION.md).
 
-**Last Updated**: December 28, 2026, 2:34 PM EST
+**Last Updated**: January 1, 2027, 20:06 EST
 **Purpose**: Define canonical response structures for `/api/v1/*` endpoints consumed by iOS/Android apps
 
 ---
@@ -49,8 +49,41 @@ and offer an update; do not retry automatically.
 When the flag is off, the header is optional and the endpoint retains its
 immediate-follow response. Older deployments ignore the header and can still
 create immediate follows, so the header alone is not a rollout safety guarantee.
-Existing iOS versions do not support this contract and must be updated and
-tested before the approval flag is enabled.
+Clients that do not support pending requests must be updated and tested before
+the approval flag is enabled.
+
+### Incoming-request badge count
+
+`GET /api/v1/users/me/follow-requests?cursor={id}` returns:
+
+```json
+{
+  "requests": [],
+  "nextCursor": null,
+  "totalCount": 0
+}
+```
+
+`requests` retains its existing requester objects and 50-item pagination.
+`totalCount` is the total number of incoming pending requests for the authenticated
+recipient, independent of the cursor. Count and page are read from the same database
+snapshot. The response remains `private, no-store`; flag-disabled deployments
+return 404. Older servers may omit `totalCount`; clients must not treat a partial
+page's length as the exact badge count.
+
+New pending requests send a notification email to the recipient; approval sends
+one to the requester. Rejections, cancellation, repeat submissions, and repeated
+decisions do not send email. Emails require a verified recipient address, the
+existing `emailNotifications` preference, and suppression checks. Links only open
+authenticated web pages; email clicks do not approve requests. No push permission
+or device push token is involved.
+
+Sending runs after the database commit, uses a stable Resend idempotency key per
+request/event, and logs delivery failures without failing the successful social
+action. This is a single attempted send, not a durable email queue: there is no
+automatic resend after process interruption or provider failure. Development
+email mode logs the event without sending. Delivery events use the existing Resend
+webhook pipeline.
 
 ---
 

@@ -21,6 +21,8 @@ export const EMAIL_SUBJECTS = {
   password_reset: "Reset Password",
   password_changed: "Password Updated",
   account_deletion: "We Deleted Your Fotolokashen Account",
+  follow_request: "New follow request on Fotolokashen",
+  follow_approved: "Your follow request was approved",
 } as const;
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -230,6 +232,42 @@ function detailsTable(rows: Array<{ label: string; value: string }>): string {
 
 // ── Transactional email templates ─────────────────────────────────────────────
 
+function escapeEmailText(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+}
+
+export function followNotificationTemplate(
+  event: "request" | "approved",
+  username: string,
+  actionUrl: string,
+): string {
+  const name = escapeEmailText(username);
+  const url = escapeEmailText(actionUrl);
+  const content =
+    event === "request"
+      ? `<h2>New follow request</h2>
+       <p>@${name} would like to follow you on ${BRAND_NAME}.</p>
+       <p>The request is pending. Review it in your profile's Followers list or in the iOS app's People &gt; Requests screen.</p>
+       ${emailButton(url, "Review follow requests")}`
+      : `<h2>Follow request approved</h2>
+       <p>@${name} approved your follow request on ${BRAND_NAME}.</p>
+       ${emailButton(url, "View profile")}`;
+  return emailWrapper(
+    `${content}<p>You can turn off these emails in Profile &gt; Preferences &gt; Email Notifications.</p>`,
+    event === "request"
+      ? "You have a new follow request."
+      : "Your follow request was approved.",
+  );
+}
 export function verificationEmailTemplate(
   username: string,
   verificationUrl: string,
